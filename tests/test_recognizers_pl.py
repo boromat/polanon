@@ -1440,8 +1440,9 @@ def test_a_dot_after_the_house_number_ends_the_address(text, address):
     """ "mieszkam przy ul. Lipowej 5. Od 5 lat pracuję" went out as "mieszkam przy <ADRES_1> lat
     pracuję": the "5." was read as a number the street's name counts by, as in "83. Pułku", "Od"
     as the next word of the name and the second 5 as the house number, so the start of the next
-    sentence was masked with the address. Where the street's kind or an address label stood
-    right before the number, "Zaułek 26. Od 5" and "Mieszka 74. Od 5" were a second address."""
+    sentence was masked with the address. The same reading started an address at the number
+    itself where the street's kind or an address label stood right before it: "Zaułek 26. Od 5",
+    and "74. Od 5" after "Mieszka"."""
     assert _found(text, "ADDRESS") == [address]
 
 
