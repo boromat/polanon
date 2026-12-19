@@ -7,6 +7,30 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A programming language or a programmer's tool in a Polish case goes out as written.** With
+  the spaCy model and the list of well-known names, as the gateway uses them, "Bibliotekę
+  napisałem w Pythonie" went out as "w <MIEJSCE_1>", "dzięki Pythonowi" as "dzięki <OSOBA_1>",
+  and so did "w Ruście", "w Djangu", "w Reakcie", "w Bashu", "w Postgresie", "na Kubernetesie"
+  and "w PyTorchu": the model reads a declined foreign name as a place, a person or a company,
+  and none of them was on the list. `WELL_KNOWN_NAMES` now holds 74 names of languages,
+  frameworks, databases and tools, Python, Java, JavaScript, Rust, Django, React, PostgreSQL,
+  Git, Kubernetes and AWS among them. Left out are those that name a person or a place in
+  Poland in one of their forms: Kotlin is a village near Jarocin, Ruby, Pascal, Haskell and
+  Julia are first names, Kafka and Jenkins surnames, "Perla" is a woman's name and "Fedora" the
+  genitive of Fedor. A town in the same sentence is masked as before, "Programuję w Pythonie w
+  <MIEJSCE_1>", and so is a person the name guard finds, "pan Python" or "Jan Rust". Without the
+  list nothing changes.
+- **An allowed name matches the forms a thing's name has.** `Allowlist` declined a name as a
+  man's first name is declined, so "na Linuxie" stayed readable and "na Linuksie" was masked.
+  A name in "-x" is now read with "ks" too ("Linuksa", "Wiksie", "Nginksie"), a name in "-o"
+  after a consonant is declined ("Djanga", "Djangu", "Trellem"), a masculine name has its
+  genitive in "-u" ("JavaScriptu") and "React" its "Reakcie", and of a name of several words the
+  last one is declined: "do Home Assistanta" went out as "do <MIEJSCE_1>" and "z Hugging Face'a"
+  as "z <OSOBA_1>". This holds for a caller's own names as well. The 13 sample documents and the
+  agent's calls score as in 0.5.1, in every mode.
+
 ## [0.5.1] - 2026-12-15
 
 A patch release with three fixes to what 0.5.0 masks, each found after it went out: a parcel's
