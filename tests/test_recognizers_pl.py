@@ -1228,6 +1228,31 @@ def test_a_street_and_its_number_in_form_fields_are_masked(text, values):
 
 
 @pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Ulica: Lipowa 5", "Lipowa 5"),
+        ("Ulica: Lipowa 5\nMiasto: Kraków", "Lipowa 5"),
+        ("Ulica: Lipowa 120\nkod pocztowy: 00-950", "Lipowa 120"),
+        ("Ulica: Lipowa 5A/3; Miasto: Kraków", "Lipowa 5A/3"),
+        ("Ulica: Lipowa nr 5, Miasto: Kraków", "Lipowa nr 5"),
+        ("Ulica: Lipowa 5 m. 3", "Lipowa 5 m. 3"),
+        ("Ulica: Jana Pawła II 12.", "Jana Pawła II 12"),
+        ("Ulica: 3 Maja 7", "3 Maja 7"),
+        ("street: Lipowa 5", "Lipowa 5"),
+    ],
+)
+def test_a_house_number_after_the_street_in_its_field_is_masked_with_it(text, value):
+    """A form with no field for the house number has it after the street. "Ulica: Lipowa 5"
+    went out as "Ulica: <ADRES_1> 5", unless the number had one or two digits and the next line
+    began with a capital letter, which read it as the day number of a name such as "3 Maja"."""
+    assert _found(text, "ADDRESS") == [value]
+
+
+def test_a_dotted_number_after_the_street_in_its_field_is_no_house_number():
+    assert _found("Ulica: Lipowa 5.2.1", "ADDRESS") == ["Lipowa"]
+
+
+@pytest.mark.parametrize(
     ("text", "town"),
     [
         ("UL. LIPOWA 5, 26-600 RADOM", "RADOM"),
@@ -1416,6 +1441,130 @@ def test_streets_as_the_teryt_register_names_them_are_masked_whole(text, address
 )
 def test_numbers_and_initials_outside_a_street_are_no_address(text):
     assert _found(text, "ADDRESS") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("Mieszkam przy ul. Lipowej 5. Od 5 lat pracuję jako księgowy.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Od 2019 roku pracuję zdalnie.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Mam 2 dzieci.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. W 2019 roku zmieniłem pracę.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Wcześniej 3 lata w Radomiu.", "ul. Lipowej 5"),
+        ("Biuro: al. Jana Pawła II 12. Na 3 piętrze jest recepcja.", "al. Jana Pawła II 12"),
+        ("Adres: os. Słoneczne 4. Blok 2 stoi obok.", "os. Słoneczne 4"),
+        ("Mieszkam przy ulicy Lipowej nr 5. Od 5 lat pracuję.", "ulicy Lipowej nr 5"),
+        ("Mieszkam przy ul. Lipowej 5 m. 3. Od 5 lat pracuję.", "ul. Lipowej 5 m. 3"),
+        ("Mieszkam przy ul. Lipowej 5 lok. 2. Od 5 lat pracuję.", "ul. Lipowej 5 lok. 2"),
+        ("ADRES: UL. LIPOWA 5. OD 5 LAT BEZ ZMIAN.", "UL. LIPOWA 5"),
+        ("Adres: Zielony Zaułek 26. Od 5 lat bez zmian.", "Zielony Zaułek 26"),
+        ("Adres: ul. Mieszka 74. Od 5 lat bez zmian.", "ul. Mieszka 74"),
+    ],
+)
+def test_a_dot_after_the_house_number_ends_the_address(text, address):
+    """ "mieszkam przy ul. Lipowej 5. Od 5 lat pracuję" went out as "mieszkam przy <ADRES_1> lat
+    pracuję": the "5." was read as a number the street's name counts by, as in "83. Pułku", "Od"
+    as the next word of the name and the second 5 as the house number, so the start of the next
+    sentence was masked with the address. The same reading started an address at the number
+    itself where the street's kind or an address label stood right before it: "Zaułek 26. Od 5",
+    and "74. Od 5" after "Mieszka"."""
+    assert _found(text, "ADDRESS") == [address]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zapłacił za 5. Od 5 lat nie płaci.",
+        "Rozdział 5. Od 5 lat bez zmian.",
+        "Osiedle ma bloków 12. Na 3 z nich są panele.",
+    ],
+)
+def test_a_number_that_ends_a_sentence_starts_no_address(text):
+    assert _found(text, "ADDRESS") == []
+
+
+def test_the_sentence_after_an_address_is_left_as_written():
+    text = (
+        "Popraw moje CV. Nazywam się Jan Kowalski, tel. 600 100 200, e-mail "
+        "jan.kowalski@example.com, mieszkam przy ul. Lipowej 5. Od 5 lat pracuję jako księgowy."
+    )
+    result = Anonymizer([RegexGuard()]).anonymize_sync(text)
+    assert result.anonymized.endswith("mieszkam przy <ADRES_1>. Od 5 lat pracuję jako księgowy.")
+    assert result.mapping["<ADRES_1>"] == "ul. Lipowej 5"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "ul. Lipowa 5 m. 3",
+        "ul. Lipowa 5 lok. 2",
+        "ul. Lipowa 5/3",
+        "al. Jana Pawła II 12",
+        "os. Słoneczne 4",
+        "ul. 3 Maja 7",
+        "ul. Konstytucji 3 Maja 7",
+        "ul. 83. Pułku Strzelców 7",
+        "ul. Żołnierzy 8. Dywizji 5",
+        "ul. Marynarzy 1. Batalionu Pułku Morskiego 12",
+        "rondo 58. Lotniczego Pułku Szkolnego 3",
+        "ul. Ofiar 13. Grudnia 5",
+        "UL. ŻOŁNIERZY 8. DYWIZJI 5",
+    ],
+)
+def test_an_address_with_a_dot_inside_it_is_still_masked_whole(address):
+    """The dot of "m." and "lok." belongs to the flat number, and a number with a dot inside a
+    street's name counts a unit or names a day, as the TERYT register has them."""
+    assert _found(f"Adres: {address}", "ADDRESS") == [address]
+    assert _found(f"Mieszka przy {address}. Od 5 lat pracuje.", "ADDRESS") == [address]
+
+
+@pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("Jan Kowalski\nul. Lipowa 5\nOd 2019 roku pracuję jako księgowy.", "ul. Lipowa 5"),
+        ("ul. Lipowa 5\nOd 5 lat pracuję jako księgowy.", "ul. Lipowa 5"),
+        ("ul. Lipowa 5\r\nMam 2 dzieci.", "ul. Lipowa 5"),
+        ("ul. Lipowa 5\nDoświadczenie 5 lat", "ul. Lipowa 5"),
+        ("Adres: ul. Lipowa 5\nPESEL 44051401359", "ul. Lipowa 5"),
+        ("Adres: ul. Lipowa 5\nNIP 5260000005", "ul. Lipowa 5"),
+        ("ul. Lipowa 5\nTel 600 100 200", "ul. Lipowa 5"),
+        ("ul. Lipowa 5\nKraków 30-001", "ul. Lipowa 5"),
+        ("al. Jana Pawła II 12\nPiętro 3", "al. Jana Pawła II 12"),
+        ("os. Słoneczne 4\nBlok 2 stoi obok.", "os. Słoneczne 4"),
+        ("ul. 3 Maja 5\nOd 2019 roku bez zmian.", "ul. 3 Maja 5"),
+        ("UL. LIPOWA 5\nOD 2019 ROKU BEZ ZMIAN", "UL. LIPOWA 5"),
+        ("Mieszka przy Lipowej 5\nOd 5 lat pracuje.", "Lipowej 5"),
+    ],
+)
+def test_the_end_of_a_line_after_the_house_number_ends_the_address(text, address):
+    """A CV has the address on a line of its own. "ul. Lipowa 5" with "Od 2019 roku" on the next
+    line went out as one address that ran on to the "2019": the 5 was read as the day number of
+    a name such as "3 Maja", the first word of the next line as the name's next word and the
+    number after it as the house number. With "PESEL 44051401359" on the next line, the PESEL
+    was masked as part of the address."""
+    assert _found(text, "ADDRESS") == [address]
+
+
+def test_a_number_on_the_line_after_an_address_keeps_its_own_type():
+    text = "Adres: ul. Lipowa 5\nPESEL 44051401359\nTel 600 100 200"
+    result = Anonymizer([RegexGuard()]).anonymize_sync(text)
+    assert result.anonymized == "Adres: <ADRES_1>\nPESEL <PESEL_1>\nTel <TELEFON_1>"
+    assert result.mapping["<ADRES_1>"] == "ul. Lipowa 5"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "ul. Konstytucji 3\nMaja 5",
+        "ul. Żołnierzy 27\nWołyńskiej Dywizji Piechoty 5",
+        "ul. Bohaterów 14\nBrygady 7",
+        "ul. Jana\nPawła II 12",
+        "ul. Konstytucji 3 Maja 5",
+    ],
+)
+def test_a_street_name_broken_over_two_lines_is_still_masked_whole(address):
+    """A PDF breaks a long name where the line ends, also right after its number."""
+    assert _found(address, "ADDRESS") == [address]
 
 
 @pytest.mark.parametrize(
