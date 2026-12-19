@@ -1419,6 +1419,80 @@ def test_numbers_and_initials_outside_a_street_are_no_address(text):
 
 
 @pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("Mieszkam przy ul. Lipowej 5. Od 5 lat pracuję jako księgowy.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Od 2019 roku pracuję zdalnie.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Mam 2 dzieci.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. W 2019 roku zmieniłem pracę.", "ul. Lipowej 5"),
+        ("Mieszkam przy ul. Lipowej 5. Wcześniej 3 lata w Radomiu.", "ul. Lipowej 5"),
+        ("Biuro: al. Jana Pawła II 12. Na 3 piętrze jest recepcja.", "al. Jana Pawła II 12"),
+        ("Adres: os. Słoneczne 4. Blok 2 stoi obok.", "os. Słoneczne 4"),
+        ("Mieszkam przy ulicy Lipowej nr 5. Od 5 lat pracuję.", "ulicy Lipowej nr 5"),
+        ("Mieszkam przy ul. Lipowej 5 m. 3. Od 5 lat pracuję.", "ul. Lipowej 5 m. 3"),
+        ("Mieszkam przy ul. Lipowej 5 lok. 2. Od 5 lat pracuję.", "ul. Lipowej 5 lok. 2"),
+        ("ADRES: UL. LIPOWA 5. OD 5 LAT BEZ ZMIAN.", "UL. LIPOWA 5"),
+        ("Adres: Zielony Zaułek 26. Od 5 lat bez zmian.", "Zielony Zaułek 26"),
+        ("Adres: ul. Mieszka 74. Od 5 lat bez zmian.", "ul. Mieszka 74"),
+    ],
+)
+def test_a_dot_after_the_house_number_ends_the_address(text, address):
+    """ "mieszkam przy ul. Lipowej 5. Od 5 lat pracuję" went out as "mieszkam przy <ADRES_1> lat
+    pracuję": the "5." was read as a number the street's name counts by, as in "83. Pułku", "Od"
+    as the next word of the name and the second 5 as the house number, so the start of the next
+    sentence was masked with the address. Where the street's kind or an address label stood
+    right before the number, "Zaułek 26. Od 5" and "Mieszka 74. Od 5" were a second address."""
+    assert _found(text, "ADDRESS") == [address]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zapłacił za 5. Od 5 lat nie płaci.",
+        "Rozdział 5. Od 5 lat bez zmian.",
+        "Osiedle ma bloków 12. Na 3 z nich są panele.",
+    ],
+)
+def test_a_number_that_ends_a_sentence_starts_no_address(text):
+    assert _found(text, "ADDRESS") == []
+
+
+def test_the_sentence_after_an_address_is_left_as_written():
+    text = (
+        "Popraw moje CV. Nazywam się Jan Kowalski, tel. 600 100 200, e-mail "
+        "jan.kowalski@example.com, mieszkam przy ul. Lipowej 5. Od 5 lat pracuję jako księgowy."
+    )
+    result = Anonymizer([RegexGuard()]).anonymize_sync(text)
+    assert result.anonymized.endswith("mieszkam przy <ADRES_1>. Od 5 lat pracuję jako księgowy.")
+    assert result.mapping["<ADRES_1>"] == "ul. Lipowej 5"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "ul. Lipowa 5 m. 3",
+        "ul. Lipowa 5 lok. 2",
+        "ul. Lipowa 5/3",
+        "al. Jana Pawła II 12",
+        "os. Słoneczne 4",
+        "ul. 3 Maja 7",
+        "ul. Konstytucji 3 Maja 7",
+        "ul. 83. Pułku Strzelców 7",
+        "ul. Żołnierzy 8. Dywizji 5",
+        "ul. Marynarzy 1. Batalionu Pułku Morskiego 12",
+        "rondo 58. Lotniczego Pułku Szkolnego 3",
+        "ul. Ofiar 13. Grudnia 5",
+        "UL. ŻOŁNIERZY 8. DYWIZJI 5",
+    ],
+)
+def test_an_address_with_a_dot_inside_it_is_still_masked_whole(address):
+    """The dot of "m." and "lok." belongs to the flat number, and a number with a dot inside a
+    street's name counts a unit or names a day, as the TERYT register has them."""
+    assert _found(f"Adres: {address}", "ADDRESS") == [address]
+    assert _found(f"Mieszka przy {address}. Od 5 lat pracuje.", "ADDRESS") == [address]
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "Prosimy o podanie numeru prawa jazdy (AB12345C78).",

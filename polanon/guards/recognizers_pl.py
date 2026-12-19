@@ -217,6 +217,12 @@ def _is_plate_value(value: str) -> bool:
     return not (letters in _NOT_A_PLATE_AREA and value[len(letters) :].strip().isdigit())
 
 
+#: Polish month names in the genitive, as they appear in written dates.
+_MONTHS = (
+    "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|"
+    "wrzesnia|października|pazdziernika|listopada|grudnia"
+)
+
 #: Street prefixes that introduce a Polish address. In prose the word is mostly in an oblique case,
 #: "przy ulicy Długiej 5", "na placu Wolności 2", which the nominative alone let through whole.
 _STREET = (
@@ -226,14 +232,27 @@ _STREET = (
     # "Nabrzeże Wieleckie 5", "Trakt Lubelski 120", "Pasaż Grunwaldzki 3", "bulw. Filadelfijski".
     r"|bulw|bulwar\w*|wybrze[żz]\w*|nabrze[żz]\w*|trak(?:t\w*|cie)|pasa[żz]\w*|zau[łl]\w*)"
 )
+#: What a number with a dot counts in a street's name: a military unit, with its adjective if
+#: any, or a month: "83. Pułku Strzelców", "Żołnierzy 8. Dywizji", "Rondo 58. Lotniczego Pułku
+#: Szkolnego", "Ofiar 13. Grudnia". These are the words GUS's TERYT register has there.
+_COUNTED_BY_A_NAME = (
+    r"(?:[A-ZŁŚŻŹĆÓĄĘŃ]\w*(?i:ego|ej)\s+)?"
+    r"(?i:pułk\w*|dywizj\w+|batalion\w*|brygad\w+|armii|korpus\w*|eskadr\w+|kompanii"
+    rf"|szwadron\w*|{_MONTHS})\b"
+)
 #: A name component: a capitalised word (Roman numerals such as "II" included), in quotes as in
 #: skwer im. "Solidarności", a leading day number as in "3 Maja", or a number the name counts
 #: by: "1000-lecia", "10-go Pułku", "83. Pułku". A separate Roman-numeral branch matched "I" a
 #: second way, and on OCR output with a run of "I" tokens the failed match backtracked through
 #: 2^n combinations.
+#:
+#: A number with a dot is part of the name only before a word such a number counts. Before any
+#: capitalised word it was far more often the house number that ends a sentence: "mieszkam przy
+#: ul. Lipowej 5. Od 5 lat pracuję" was read as a street named "Lipowej 5. Od" with the house
+#: number 5, and the start of the next sentence was masked with the address.
 _NAME_PART = (
     r"(?:[\"„“]?[A-ZŁŚŻŹĆÓĄĘŃ][\w'\u2019-]*[\"”]?|\d{1,2}(?=\s+[A-ZŁŚŻŹĆÓĄĘŃ])"
-    r"|\d{1,4}-(?:lecia|lecie|go|ej|ego|tej|ty|ci|ym)\b|\d{1,3}\.(?=\s+[A-ZŁŚŻŹĆÓĄĘŃ]))"
+    rf"|\d{{1,4}}-(?:lecia|lecie|go|ej|ego|tej|ty|ci|ym)\b|\d{{1,3}}\.(?=\s+{_COUNTED_BY_A_NAME}))"
 )
 #: An abbreviated title in front of the patron's name, or an initial: "ul. gen. Andersa", "al.
 #: Kard. Wyszyńskiego", "ul. inż. Bohdana Łozińskiego", "ul. A. Słonimskiego".
@@ -422,12 +441,6 @@ _SITE_PAGES = frozenset(
 IPV6_PATTERN = re.compile(
     r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{0,4}:){2,7}"
     r"(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4})(?![0-9A-Za-z:.])"
-)
-
-#: Polish month names in the genitive, as they appear in written dates.
-_MONTHS = (
-    "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|"
-    "wrzesnia|października|pazdziernika|listopada|grudnia"
 )
 
 #: English month names and their abbreviations, for dates in a CV or a form written in English.
