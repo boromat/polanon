@@ -67,6 +67,14 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   last one is declined: "do Home Assistanta" went out as "do <MIEJSCE_1>" and "z Hugging Face'a"
   as "z <OSOBA_1>". This holds for a caller's own names as well. The 13 sample documents and the
   agent's calls score as in 0.5.1, in every mode.
+- **The `arbiter` extra installs a `tokenizers` the arbiter can read with.** `tokenizers` 1.0.0,
+  out on 15 December 2026, no longer has the calls polanon reads FastPDN's tokenizer with, and
+  `pip install "polanon[arbiter]"` took it, the extra asking only for 0.19 or later. The checks
+  `default_guards(arbiter=True)` makes at the start passed, the package being there, and masking
+  the first text failed with "'tokenizers.Tokenizer' object has no attribute
+  'enable_truncation'"; the gateway's `--arbiter` builds the same guards. The extra now asks for
+  `tokenizers>=0.19,<1`. An installation made before that day has an older `tokenizers` and
+  reads as it did; one made since is mended by this release or by `pip install "tokenizers<1"`.
 
 ## [0.5.1] - 2026-12-15
 
