@@ -250,8 +250,14 @@ _COUNTED_BY_A_NAME = (
 #: capitalised word it was far more often the house number that ends a sentence: "mieszkam przy
 #: ul. Lipowej 5. Od 5 lat pracuję" was read as a street named "Lipowej 5. Od" with the house
 #: number 5, and the start of the next sentence was masked with the address.
+#:
+#: A day number that ends its line is held to the same words. "ul. Lipowa 5" with "Od 2019 roku"
+#: or "PESEL 44051401359" on the next line was a street named "Lipowa 5 Od" or "Lipowa 5 PESEL",
+#: and the number after it its house number. A name broken after its number still reads on:
+#: "ul. Konstytucji 3" and "Maja 5" on the next line.
 _NAME_PART = (
-    r"(?:[\"„“]?[A-ZŁŚŻŹĆÓĄĘŃ][\w'\u2019-]*[\"”]?|\d{1,2}(?=\s+[A-ZŁŚŻŹĆÓĄĘŃ])"
+    r"(?:[\"„“]?[A-ZŁŚŻŹĆÓĄĘŃ][\w'\u2019-]*[\"”]?"
+    rf"|\d{{1,2}}(?=[ \t]+[A-ZŁŚŻŹĆÓĄĘŃ]|\s+{_COUNTED_BY_A_NAME})"
     rf"|\d{{1,4}}-(?:lecia|lecie|go|ej|ego|tej|ty|ci|ym)\b|\d{{1,3}}\.(?=\s+{_COUNTED_BY_A_NAME}))"
 )
 #: An abbreviated title in front of the patron's name, or an initial: "ul. gen. Andersa", "al.
@@ -324,11 +330,13 @@ ADDRESS_BEFORE_TOWN_PATTERN = re.compile(
 )
 #: A street and its house number in fields of their own, as a form or a CRM export writes them:
 #: "Ulica: Kwiatowa", "Numer domu: 8A", "house number: 5". The colon makes it a field; without
-#: one, "ulica handlowa nr 1" or "numer domu 5 osób" is a sentence.
+#: one, "ulica handlowa nr 1" or "numer domu 5 osób" is a sentence. A form with no field for the
+#: number has it after the street, "Ulica: Kwiatowa 8A", and it is read with the street.
 ADDRESS_STREET_FIELD_PATTERN = re.compile(
     r"(?<![\w.])(?i:ulica|street)[ \t]*:[ \t]*"
     rf"(?P<value>{_NAME_PART}"
-    rf"(?:[ \t]+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}})"
+    rf"(?:[ \t]+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}}"
+    rf"(?:[ \t]+(?:{_HOUSE_NR}[ \t]*)?{_SHORT_HOUSE}(?![\w]|[.,:/-]\d))?)"
 )
 ADDRESS_NUMBER_FIELD_PATTERN = re.compile(
     r"(?<![\w.])(?i:(?:nr|numer)\.?[ \t]+(?:domu|budynku|lokalu|mieszkania)"

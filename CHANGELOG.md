@@ -25,6 +25,27 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   of those 151,536 addresses runs on into the sentence, where 40,787 did. No address changes in
   the 9,290 Polish texts of OpenPII's validation split or in KPWr, and the 13 sample documents
   score as they did.
+- **An address ends where its line ends.** A CV has the address on a line of its own, and "ul.
+  Lipowa 5" with "Od 2019 roku pracuję" on the next line went out as one address that ran on to
+  the "2019". With "PESEL 44051401359" on the next line the whole PESEL was masked as part of
+  the address, with "Tel 600 100 200" the first group of the phone number, and with "Kraków
+  30-001" the town and the first two digits of the postcode. Here the house number was read as
+  the day number of a name such as "3 Maja", the first word of the next line as the next word
+  of the name, and the number after it as the house number. A day number that ends its line now
+  belongs to the name only before the words a number counts, the same units and months as
+  above, so a name a PDF breaks after its number is still read whole: "ul. Konstytucji 3" and
+  "Maja 5" on the next line. On one line nothing changes. Of the register's 151,536 addresses
+  with a line of text after them, none runs on into that line, where 67,306 did.
+- **A house number after the street in a form's field is masked with it.** "Ulica: Lipowa 5"
+  went out as "Ulica: <ADRES_1> 5": the field's rule read the street's name and stopped, and
+  the number was masked only in a field of its own, "Numer domu: 5". It is read with the street
+  now, with a flat number or "nr" if any: "Ulica: Lipowa 5A/3", "Ulica: Lipowa nr 5", "street:
+  Lipowa 5". A number that runs on into a dotted one, "Ulica: Lipowa 5.2.1", is none. In the
+  9,290 Polish texts of OpenPII's validation split eight streets gain their house number and
+  nothing masked before goes out; on the 1,000 texts of the benchmark's test part one more
+  value is masked whole in every configuration measured, 3,765 of 5,255 with `pl_core_news_md`
+  where 0.5.1 had 3,764, with the same 299 spans outside the annotations. KPWr, the 13 sample
+  documents and the agent's calls score as they did.
 
 ## [0.5.1] - 2026-12-15
 
