@@ -1225,9 +1225,10 @@ anonymizer = Anonymizer(default_guards(), allowlist=Allowlist(WELL_KNOWN_NAMES))
 
 `WELL_KNOWN_NAMES` zawiera platformy i narzędzia biurowe, urzędy i programy do rozliczeń, takie
 jak ZUS, Płatnik, NFZ czy KSeF, oraz modele i narzędzia, które wymienia agent AI, takie jak
-OpenRouter, DeepSeek i Home Assistant ze skrótem „HA”, a także sprzęt, taki jak Dell czy
-Roborock. Jednowyrazowa nazwa pasuje też do swoich polskich form
-fleksyjnych („Facebooku”, „Canvie”, „ZUS-ie”). Odrzucane są tylko wykrycia nazw i tylko wtedy, gdy każde ich słowo jest na liście; identyfikatory,
+OpenRouter, DeepSeek i Home Assistant ze skrótem „HA”, sprzęt, taki jak Dell czy Roborock,
+a także języki i narzędzia programistów, takie jak Python, Django, PostgreSQL czy Kubernetes.
+Nazwa pasuje też do swoich polskich form
+fleksyjnych („Facebooku”, „Canvie”, „ZUS-ie”, „Pythonie”, „Linuksie”, „Home Assistanta”). Odrzucane są tylko wykrycia nazw i tylko wtedy, gdy każde ich słowo jest na liście; identyfikatory,
 wpisy z denylisty i wartości zamaskowane już wcześniej w rozmowie pozostają zamaskowane.
 
 Nazwy sądów, prokuratur i urzędów zostają czytelne bez żadnej listy: sąd, jego wydział czy urząd

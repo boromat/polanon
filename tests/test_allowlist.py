@@ -391,3 +391,209 @@ async def test_the_hardware_an_agent_names_goes_out_as_written():
     assert result.anonymized == (
         "Dell czy Lenovo, a może Samsung? Roborock i HACS działają; pyta <OSOBA_1>."
     )
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        "Python",
+        "Pythona",
+        "Pythonowi",
+        "Pythonem",
+        "Pythonie",
+        "PYTHONIE",
+        "Javie",
+        "Javy",
+        "Javą",
+        "JavaScriptu",
+        "JavaScripcie",
+        "TypeScriptem",
+        "Ruście",
+        "Swifcie",
+        "Gicie",
+        "Bashu",
+        "Flasku",
+        "Angularze",
+        "Postgresie",
+        "Kubernetesie",
+        "Elasticsearchu",
+        "Assemblerze",
+        "Fortranie",
+        "PyTorchu",
+        "Azurze",
+        "AWS-ie",
+        "Scali",
+        "Lui",
+        "Pythonie i Ruście",
+        "Pythona, Javy i Rusta",
+    ],
+)
+def test_a_programming_language_or_a_tool_is_allowed_in_its_case_forms(fragment):
+    """ "Bibliotekę napisałem w Pythonie" went out as "w <MIEJSCE_1>"."""
+    assert PLATFORMS.allows(fragment)
+
+
+@pytest.mark.parametrize(
+    ("name", "forms"),
+    [
+        ("Linux", ["Linuksa", "Linuksowi", "Linuksem", "Linuksie", "Linuxie", "Linuxa"]),
+        ("Wix", ["Wiksie", "Wiksa", "Wixie"]),
+        ("Nginx", ["Nginksie", "Nginxa"]),
+        ("React", ["Reakcie", "Reactcie", "Reacta", "Reactem"]),
+        ("Git", ["Gicie", "Gitcie", "Gita", "Gitem"]),
+        ("JavaScript", ["JavaScriptu", "JavaScripcie"]),
+        ("Django", ["Djanga", "Djangu", "Djangiem", "Djangowi"]),
+        ("Trello", ["Trella", "Trellu", "Trellem"]),
+        ("Lua", ["Lui", "Luą"]),
+    ],
+)
+def test_a_name_takes_the_forms_a_thing_s_name_has(name, forms):
+    """ "Serwer stoi na Linuksie" was masked where "na Linuxie" was not: the "x" is spelled "ks"
+    once declined, a name in "-o" is declined on what stands before it, and a thing has a
+    genitive in "-u" that a man's name has not."""
+    allowlist = Allowlist([name])
+    for form in forms:
+        assert allowlist.allows(form), form
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        "Home Assistanta",
+        "Home Assistancie",
+        "Hugging Face'a",
+        "Claude Code'a",
+        "PUE ZUS-ie",
+        "Visual Studio Code",
+        "Spring Boocie",
+    ],
+)
+def test_the_last_word_of_a_longer_name_is_declined(fragment):
+    """ "Wróciłem do Home Assistanta" went out as "do <MIEJSCE_1>"."""
+    assert PLATFORMS.allows(fragment)
+
+
+@pytest.mark.parametrize("fragment", ["Homa Assistant", "Assistanta", "Studio Code", "Boot"])
+def test_only_the_last_word_of_a_longer_name_is_declined_and_only_in_the_whole_name(fragment):
+    assert not PLATFORMS.allows(fragment)
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        "Kotlin",
+        "Kotlinie",
+        "Ruby",
+        "Rubym",
+        "Pascal",
+        "Pascalu",
+        "Haskell",
+        "Julia",
+        "Julii",
+        "Kafka",
+        "Kafce",
+        "Jenkins",
+        "Perl",
+        "Perla",
+        "Fedora",
+    ],
+)
+def test_a_language_or_a_tool_that_names_a_person_or_a_place_too_is_not_on_the_list(fragment):
+    """Kotlin is a village near Jarocin, Ruby, Pascal and Julia are first names, Kafka a surname."""
+    assert not PLATFORMS.allows(fragment)
+
+
+def test_no_form_the_list_allows_is_a_first_name_the_name_guard_knows():
+    """Declined, a name on the list must not turn into somebody's: "Fedora" is Fedor's genitive."""
+    from polanon.allowlist import _case_forms, _words
+    from polanon.guards.names_pl import NAME_FORMS
+
+    first_names = {
+        (name, form)
+        for name in WELL_KNOWN_NAMES
+        for form in _case_forms(_words(name)[-1])
+        if len(_words(name)) == 1 and form in NAME_FORMS
+    }
+    assert not first_names
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Dzwonił pan Python w sprawie faktury.", "Dzwonił pan <OSOBA_1> w sprawie faktury."),
+        ("Pani Java zgłosiła reklamację.", "Pani <OSOBA_1> zgłosiła reklamację."),
+        ("Umowę podpisał Jan Rust.", "Umowę podpisał <OSOBA_1>."),
+    ],
+)
+async def test_a_person_named_like_a_programming_language_stays_masked(text, expected):
+    anonymizer = Anonymizer(default_guards(with_ner=False), allowlist=PLATFORMS)
+    assert (await anonymizer.anonymize(text)).anonymized == expected
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _model_available(), reason="pl_core_news_md is not installed")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bibliotekę napisałem w Pythonie.",
+        "Dzięki Pythonowi mam pracę.",
+        "Naucz się Pythona, Javy i Rusta.",
+        "Projekt napisany w Ruście.",
+        "Stronę zrobiłem w Djangu.",
+        "Stronę zrobiłem w Reakcie.",
+        "Skrypt w Bashu uruchamia testy.",
+        "Program w Swifcie działa szybciej.",
+        "Dane trzymam w Postgresie.",
+        "Dane trzymam w Redisie.",
+        "Klaster działa na Kubernetesie.",
+        "Aplikacja jest we Flasku.",
+        "Aplikacja jest w Laravelu.",
+        "Aplikacja jest w Angularze.",
+        "Modele trenuję w PyTorchu.",
+        "Grę napisałem w Unity.",
+        "Frontend jest w Vue.",
+        "Edytuję w Vimie.",
+        "Mam to w Gicie.",
+        "Piszę w JavaScripcie i TypeScripcie.",
+        "Wdrożenie leży na Azure i w AWS-ie.",
+        "Serwer stoi na Linuksie.",
+        "Znam Pythona, Dockera i Linuksa.",
+        "Wróciłem do Home Assistanta po roku.",
+        "Model pobrałem z Hugging Face'a.",
+        "Kod piszę w Visual Studio Code.",
+        "Stack: Python, Django, PostgreSQL, Redis, Docker, Kubernetes.",
+    ],
+)
+async def test_the_polish_model_leaves_a_programmers_languages_and_tools_alone(text):
+    anonymizer = Anonymizer(default_guards(), allowlist=PLATFORMS)
+    assert (await anonymizer.anonymize(text)).anonymized == text
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _model_available(), reason="pl_core_news_md is not installed")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Mieszkam w Poznaniu.", "Mieszkam w <MIEJSCE_1>."),
+        ("Pracuję w Kielcach.", "Pracuję w <MIEJSCE_1>."),
+        ("Urodziłem się w Lublinie.", "Urodziłem się w <MIEJSCE_1>."),
+        ("Byłem w Krakowie i w Toruniu.", "Byłem w <MIEJSCE_1> i w <MIEJSCE_2>."),
+        ("Mieszkam w Kotlinie pod Jarocinem.", "Mieszkam w <MIEJSCE_1> pod <MIEJSCE_2>."),
+        ("Programuję w Pythonie w Poznaniu.", "Programuję w Pythonie w <MIEJSCE_1>."),
+        (
+            "W Pythonie piszę od 2015 roku, a w Krakowie mieszkam od 2019.",
+            "W Pythonie piszę od 2015 roku, a w <MIEJSCE_1> mieszkam od 2019.",
+        ),
+        (
+            "Projekt w Pythonie robi Anna Nowak z Poznania.",
+            "Projekt w Pythonie robi <OSOBA_1> z <MIEJSCE_1>.",
+        ),
+        ("Jan Python mieszka w Gdyni.", "<OSOBA_1> mieszka w <MIEJSCE_1>."),
+    ],
+)
+async def test_the_polish_model_still_masks_a_town_in_the_sentence_a_language_stands_in(
+    text, expected
+):
+    """The list releases a name it holds, never the place of a sentence built the same way."""
+    anonymizer = Anonymizer(default_guards(), allowlist=PLATFORMS)
+    assert (await anonymizer.anonymize(text)).anonymized == expected
