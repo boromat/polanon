@@ -15,9 +15,10 @@ tokens are assigned, and four limits keep it from becoming a way to unmask perso
   or a form of address in front of the word, so "pani Ziaja" is a woman even where Ziaja is also an
   allowed brand.
 
-Polish declines a brand like any other noun, so a one-word name also matches its case forms:
-"Facebook" covers "Facebooka" and "Facebookiem", "Canva" covers "Canvie", "YouTube" covers
-"YouTubie" and "YouTube'a". Matching ignores letter case and Polish diacritics.
+Polish declines a brand like any other noun, so a name also matches its case forms: "Facebook"
+covers "Facebooka" and "Facebookiem", "Canva" covers "Canvie", "YouTube" covers "YouTubie" and
+"YouTube'a", "Linux" covers "Linuksie", "Django" covers "Djangu". Of a name of several words the
+last one is declined: "Home Assistanta". Matching ignores letter case and Polish diacritics.
 """
 
 from __future__ import annotations
@@ -49,6 +50,13 @@ _PERSON_EVIDENCE_SOURCES = frozenset({"names_pl"})
 #: here once the Polish model masks it: "Word" went out as a person, and "MIT", the licence and
 #: the university, as a company, with the "Mit" that opens a sentence after it. "Teams" and
 #: "Make", which the model leaves alone, are not.
+#:
+#: The languages, frameworks, databases and tools a programmer writes about are here for the same
+#: reason: declined, the Polish model reads them as names, "w Pythonie" and "w Ruście" as places,
+#: "dzięki Pythonowi" as a person. Left out are those that name a person or a place in Poland in
+#: one of their forms: "Kotlin" is a village near Jarocin, "Ruby", "Pascal", "Haskell" and "Julia"
+#: are first names, "Kafka" and "Jenkins" surnames, "Perla", the genitive of "Perl", is a woman's
+#: first name, and "Fedora" the genitive of a man's, Fedor.
 WELL_KNOWN_NAMES: tuple[str, ...] = (
     "Facebook",
     "Instagram",
@@ -166,6 +174,80 @@ WELL_KNOWN_NAMES: tuple[str, ...] = (
     "Ubuntu",
     "MIT",
     "HACS",
+    "Python",
+    "Java",
+    "JavaScript",
+    "TypeScript",
+    "Rust",
+    "Golang",
+    "Swift",
+    "Scala",
+    "Lua",
+    "Bash",
+    "PowerShell",
+    "Matlab",
+    "Elixir",
+    "Erlang",
+    "Fortran",
+    "Cobol",
+    "Assembler",
+    "Markdown",
+    "Django",
+    "Flask",
+    "React",
+    "Angular",
+    "Vue",
+    "Vue.js",
+    "Svelte",
+    "Node.js",
+    "Next.js",
+    "Laravel",
+    "Spring",
+    "Spring Boot",
+    "Bootstrap",
+    "jQuery",
+    "Tailwind",
+    "Unity",
+    "Pandas",
+    "PyTorch",
+    "TensorFlow",
+    "Jupyter",
+    "pytest",
+    "Selenium",
+    "Postgres",
+    "PostgreSQL",
+    "MySQL",
+    "SQLite",
+    "MongoDB",
+    "Redis",
+    "Elasticsearch",
+    "Oracle",
+    "Git",
+    "Kubernetes",
+    "Terraform",
+    "Ansible",
+    "Nginx",
+    "Apache",
+    "Grafana",
+    "Prometheus",
+    "Debian",
+    "AWS",
+    "Azure",
+    "Heroku",
+    "Vercel",
+    "Netlify",
+    "Firebase",
+    "Supabase",
+    "Cloudflare",
+    "Vim",
+    "Emacs",
+    "PyCharm",
+    "Eclipse",
+    "Postman",
+    "Visual Studio",
+    "Visual Studio Code",
+    "VS Code",
+    "Raspberry Pi",
     "Dell",
     "Lenovo",
     "Samsung",
@@ -192,6 +274,8 @@ _ATTACHED_ENDINGS = ("a", "u", "owi", "em", "iem", "ie", "e", "y", "i", "om", "a
 #: A name shorter than this, counted in letters and digits, would allow far more than it names.
 _MIN_NAME_LENGTH = 2
 
+_VOWELS = frozenset("aeiouy")
+
 _SEPARATORS = re.compile(r"[\s/]+")
 _EDGE_PUNCTUATION = ".,;:!?()[]{}\"'„”«»"
 
@@ -210,18 +294,47 @@ def _words(text: str) -> list[str]:
     return words
 
 
+def _masculine_forms(stem: str) -> set[str]:
+    """Return the forms of a name declined as a masculine noun, a thing's among them.
+
+    A name is declined as a man's first name is, which leaves out what only a thing has: the
+    genitive in "-u", "JavaScriptu", and the locative of a stem in "-ct", "Reakcie" of "React".
+    A name in "-t" is also written whole before the ending of its locative, "Reactcie".
+    """
+    forms = {fold(form) for form in decline_masculine(stem)}
+    forms.add(stem + "u")
+    if stem.endswith("t"):
+        forms.add(stem + "cie")
+    if stem.endswith("ct"):
+        forms.add(stem[:-2] + "kcie")
+    return forms
+
+
 def _case_forms(word: str) -> set[str]:
-    """Return a one-word name together with the forms Polish declension gives it."""
+    """Return a one-word name together with the forms Polish declension gives it.
+
+    A name in "-x" is declined as written and as Polish spells its sound, "Linuxie" and
+    "Linuksie". A name in "-o" after a consonant is declined on what stands before the "-o":
+    "Djanga", "Djangu", "Trellem". It gives more forms than Polish has, as the declension of a
+    town does, since a form nobody writes allows nothing.
+    """
     forms = {word}
     forms.update(word + mark + ending for mark in "'-" for ending in _ATTACHED_ENDINGS)
     if not word[-1].isalpha() or len(word) < 3:
         return forms
     if word.endswith("a"):
         forms.update(fold(form) for form in decline_feminine(word))
+        if word[-2] in "eou":
+            forms.add(word[:-1] + "i")  # Lua → Lui
     elif word.endswith("e"):
-        forms.update(fold(form) for form in decline_masculine(word[:-1]))  # YouTube → YouTubie
-    elif word[-1] not in "iouy":
-        forms.update(fold(form) for form in decline_masculine(word))
+        forms.update(_masculine_forms(word[:-1]))  # YouTube → YouTubie
+    elif word.endswith("o"):
+        if len(word) > 3 and word[-2] not in _VOWELS:
+            forms.update(_masculine_forms(word[:-1]) - {word[:-1]})
+    elif word[-1] not in "iuy":
+        forms.update(_masculine_forms(word))
+        if word.endswith("x"):
+            forms.update(_masculine_forms(word[:-1] + "ks"))
     return forms
 
 
@@ -235,10 +348,8 @@ class Allowlist:
             words = _words(name)
             if sum(character.isalnum() for word in words for character in word) < _MIN_NAME_LENGTH:
                 continue
-            if len(words) == 1:
-                self._phrases.update((form,) for form in _case_forms(words[0]))
-            else:
-                self._phrases.add(tuple(words))
+            # The last word of a longer name is the one Polish declines: "Home Assistanta".
+            self._phrases.update((*words[:-1], form) for form in _case_forms(words[-1]))
         self._longest = max((len(phrase) for phrase in self._phrases), default=0)
 
     def __bool__(self) -> bool:
