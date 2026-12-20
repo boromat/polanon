@@ -7,6 +7,31 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+### Changed
+
+- **The arbiter reads FastPDN's tokenizer with `tokenizers` 1.x as well, and the `arbiter` extra
+  allows it**: it asks for `tokenizers>=0.19,<2` where 0.5.2 asked for `<1`, so polanon no longer
+  stands in the way of a package that needs 1.x. `tokenizers` 1.0.0 returns the ids of a text
+  and nothing else: not where in the text a token stands, not which tokens frame the text, and
+  no overlapping chunks of a text longer than the model reads at once. The arbiter needs all
+  three, so with 1.x it works them out itself. It cuts a long text into the chunks the older
+  releases cut, 512 tokens with 128 shared, pads the last one, and places each token by walking
+  the text, asking the tokenizer which characters it drops. With 0.19 to 0.23 the library does
+  all of this as before, and nothing changes. Under 0.23.3 and 1.0.0 the benchmarks give the
+  same numbers, 4,032 of 5,255 values masked whole on OpenPII's test part with 256 spans outside
+  the annotations and 1,502 of 1,557 on KPWr, and over those 5,323 texts FastPDN's 8,035
+  entities have the same place, category and score and the 7,159 masked spans are the same.
+  With FastPDN's tokenizer alone, the chunks worked out here are those 0.23.3 returns, id for id
+  and place for place, on the 13,613 texts of OpenPII's validation split and KPWr's test part,
+  on long texts of up to 14 chunks, on texts of every length around the chunks' edges and on
+  4,000 texts of random characters. The two releases themselves differ in one thing, which no
+  code of polanon's decides: 142 punctuation marks of scripts added to Unicode in recent years,
+  Kawi or Zanabazar Square among them, end a word under 1.0.0 and do not under 0.23.3, so a word
+  written against one without a space has another id for its last piece. No Latin letter and no
+  punctuation mark of a Polish text is among them. The export, `python -m polanon.fastpdn`,
+  needs transformers for its one run, and transformers installs the `tokenizers` it asks for,
+  0.23 today; the arbiter reads the export with either.
+
 ## [0.5.2] - 2026-12-20
 
 A patch release with fixes to what 0.5.1 masks, found in the text of a CV: an address took the
