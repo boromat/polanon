@@ -4,9 +4,18 @@ These tests need neither onnxruntime nor the model. The pipeline's own steps are
 tokens and scores; reading a whole text, with a tokenizer and a session that stand in for the
 real ones. That the runtime returns what the pipeline returns on real texts was checked on 3,140
 of the benchmarks' texts, long ones among them, with no difference.
+
+`tokenizers` from 1.0 on returns the ids of a text and nothing else, so the chunks and the places
+of the tokens are worked out in the runtime. That they are what `tokenizers` 0.23.3 returns was
+checked with FastPDN's tokenizer on the 13,613 texts of OpenPII's validation split and KPWr's
+test part, on long texts of up to 14 chunks, on texts of every length around the chunks' edges
+and on every code point between two words and inside one, with no difference.
 """
 
 import json
+import sys
+import threading
+import types
 
 import pytest
 
@@ -112,6 +121,106 @@ def test_a_directory_without_the_export_says_which_files_are_missing(tmp_path):
         FastPDN(tmp_path)
 
 
+def test_a_long_text_is_cut_where_the_older_tokenizers_cut_it():
+    # 510 tokens beside the two that frame a text, 128 of them shared with the chunk before.
+    assert fp.windows(0, 510, 128) == [(0, 0)]
+    assert fp.windows(510, 510, 128) == [(0, 510)]
+    assert fp.windows(511, 510, 128) == [(0, 510), (382, 511)]
+    assert fp.windows(892, 510, 128) == [(0, 510), (382, 892)]
+    assert fp.windows(893, 510, 128) == [(0, 510), (382, 892), (764, 893)]
+    assert fp.windows(7, 4, 0) == [(0, 4), (4, 7)]
+
+
+#: A vocabulary in the manner of FastPDN's: a piece that ends a word says so.
+PIECES = ["<s>", "<pad>", "</s>", "<unk>", "Jan</w>", "Kowal", "ski</w>", "z</w>", "Gdy", "ni</w>"]
+PIECES += [",</w>", "w</w>"]
+FRAME, PAD, UNKNOWN = (0, 2), 1, 3
+DROPPED = "\u200b"
+
+
+def read(text):
+    """A small tokenizer in the manner of FastPDN's: (id, start, end) of each token of `text`.
+
+    Words end at a space, a comma is a word of its own, a zero-width space is dropped, a
+    character no piece has is the unknown token, and so is that token's name written in the text.
+    """
+    found = []
+    at = 0
+    while at < len(text):
+        if text.startswith("<unk>", at):
+            found.append((UNKNOWN, at, at + 5))
+            at += 5
+            continue
+        end = at + 1
+        if text[at] in " " + DROPPED:
+            at = end
+            continue
+        while text[at] != "," and end < len(text) and text[end] not in " ,<":
+            end += 1
+        kept = [index for index in range(at, end) if text[index] != DROPPED]
+        first = 0
+        while first < len(kept):
+            for last in range(len(kept), first, -1):
+                piece = "".join(text[index] for index in kept[first:last])
+                piece += "</w>" if last == len(kept) else ""
+                if piece in PIECES:
+                    found.append((PIECES.index(piece), kept[first], kept[last - 1] + 1))
+                    first = last
+                    break
+            else:
+                found.append((UNKNOWN, kept[first], kept[first] + 1))
+                first += 1
+        at = end
+    return found
+
+
+def keeps(char):
+    return char not in " " + DROPPED
+
+
+def places(text):
+    return fp.placed(
+        text,
+        [token for token, _, _ in read(text)],
+        token_of=PIECES.__getitem__,
+        keeps=keeps,
+        unknown_id=UNKNOWN,
+        word_end="</w>",
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("Jan Kowalski z Gdyni", [(0, 3), (4, 9), (9, 12), (13, 14), (15, 18), (18, 20)]),
+        # A dropped character inside a token is within its place, one between two is in neither.
+        (f"Jan Ko{DROPPED}wal{DROPPED}ski{DROPPED} z", [(0, 3), (4, 10), (11, 14), (16, 17)]),
+        # A character the vocabulary lacks is the unknown token, one for each.
+        ("Jan Śś, z", [(0, 3), (4, 5), (5, 6), (6, 7), (8, 9)]),
+        # The unknown token's name in the text is that token too, five characters wide; so is
+        # the mark of a word's end written out, read as the characters it is.
+        ("Jan<unk>z <unk>", [(0, 3), (3, 8), (8, 9), (10, 15)]),
+        ("Jan w</w> z", [(0, 3), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (10, 11)]),
+        (f" {DROPPED} ", []),
+    ],
+)
+def test_tokens_are_placed_in_the_text_they_were_read_from(text, want):
+    assert [(start, end) for _, start, end in read(text)] == want
+    assert places(text) == want
+
+
+def test_a_token_the_text_does_not_have_is_an_error_rather_than_a_wrong_place():
+    def place(text, ids):
+        return fp.placed(
+            text, ids, token_of=PIECES.__getitem__, keeps=keeps, unknown_id=UNKNOWN, word_end="</w>"
+        )
+
+    assert place("Jan z", [4, 7]) == [(0, 3), (4, 5)]
+    for ids in ([4, 5], [4, 7, 7], [4, 7, UNKNOWN]):
+        with pytest.raises(RuntimeError, match="a token the text does not have at character"):
+            place("Jan z", ids)
+
+
 class Encoding:
     def __init__(self, ids, offsets, special, overflowing=()):
         self.ids = ids
@@ -119,6 +228,105 @@ class Encoding:
         self.special_tokens_mask = special
         self.attention_mask = [1] * len(ids)
         self.overflowing = list(overflowing)
+
+
+class Before1:
+    """Stands in for `tokenizers` below 1.0: it cuts the chunks and places the tokens."""
+
+    def enable_truncation(self, max_length, stride):
+        self.room, self.stride = max_length - len(FRAME), stride
+
+    def enable_padding(self, pad_id, pad_token):
+        assert (pad_id, pad_token) == (PAD, PIECES[PAD])
+
+    def id_to_token(self, token_id):
+        return PIECES[token_id]
+
+    def encode_batch(self, texts):
+        (text,) = texts
+        tokens = read(text)
+        step = self.room - self.stride
+        more = -(-max(len(tokens) - self.room, 0) // step)  # the chunks after the first
+        chunks = []
+        for start in range(0, (more + 1) * step, step):
+            part = tokens[start : start + self.room]
+            padding = min(self.room, len(tokens)) - len(part)
+            chunk = Encoding(
+                [FRAME[0], *[token for token, _, _ in part], FRAME[1], *[PAD] * padding],
+                [(0, 0), *[(start, end) for _, start, end in part], *[(0, 0)] * (padding + 1)],
+                [1, *[0] * len(part), *[1] * (padding + 1)],
+            )
+            chunk.attention_mask = [1] * (len(part) + 2) + [0] * padding
+            chunks.append(chunk)
+        chunks[0].overflowing = chunks[1:]
+        return chunks[:1]
+
+
+class From1:
+    """Stands in for `tokenizers` from 1.0 on: the ids of a text, once compiled."""
+
+    model = types.SimpleNamespace(end_of_word_suffix="</w>")
+    truncation = padding = "as the file has them"
+
+    def compile(self):
+        assert self.truncation is None
+        assert self.padding is None
+        return self
+
+    def id_to_token(self, token_id):
+        return PIECES[token_id]
+
+    def encode(self, text, add_special_tokens=True):
+        ids = [token for token, _, _ in read(text)]
+        return types.SimpleNamespace(ids=[FRAME[0], *ids, FRAME[1]] if add_special_tokens else ids)
+
+
+#: Six tokens to a chunk with the two that frame it, two shared with the chunk before.
+SETTINGS = {"max_length": 6, "stride": 2, "pad_id": PAD}
+LONG = f"Jan Kowalski z Gdyni, Jan Ko{DROPPED}walski Ż <unk> z Gdyni"
+
+
+def readers():
+    older = fp._Legacy(Before1(), **SETTINGS, pad_token=PIECES[PAD])
+    newer = fp._Compiled(From1(), **SETTINGS, unknown_id=UNKNOWN)
+    return older, newer
+
+
+@pytest.mark.parametrize("text", ["Jan", "Jan Kowalski z", "Jan Kowalski z Gdyni", LONG, DROPPED])
+def test_either_tokenizers_gives_the_same_chunks(text):
+    older, newer = readers()
+    assert newer.chunks(text) == older.chunks(text)
+    assert newer.token_of(5) == older.token_of(5) == "Kowal"
+
+
+def test_a_long_text_s_chunks_overlap_and_the_last_is_padded_to_the_first():
+    chunks = readers()[1].chunks(LONG)
+    assert [chunk.ids for chunk in chunks] == [
+        [0, 4, 5, 6, 7, 2],
+        [0, 6, 7, 8, 9, 2],
+        [0, 8, 9, 10, 4, 2],
+        [0, 10, 4, 5, 6, 2],
+        [0, 5, 6, 3, 3, 2],
+        [0, 3, 3, 7, 8, 2],
+        [0, 7, 8, 9, 2, 1],
+    ]
+    last = chunks[-1]
+    assert last.attention_mask == [1, 1, 1, 1, 1, 0]
+    assert last.special == [1, 0, 0, 0, 1, 1]
+    assert last.offsets == [(0, 0), (44, 45), (46, 49), (49, 51), (0, 0), (0, 0)]
+    assert [LONG[start:end] for start, end in chunks[4].offsets[1:5]] == [
+        f"Ko{DROPPED}wal",
+        "ski",
+        "Ż",
+        "<unk>",
+    ]
+
+
+def test_an_export_that_cannot_be_cut_into_chunks_is_refused():
+    with pytest.raises(
+        RuntimeError, match=r"chunks of 6 tokens that overlap by 4.*polanon\.fastpdn"
+    ):
+        fp._Compiled(From1(), max_length=6, stride=4, pad_id=PAD, unknown_id=UNKNOWN)
 
 
 class Session:
@@ -140,14 +348,13 @@ def reading(encoding, logits_of):
     model.labels = LABELS
     model.unknown_id = 3
     model.subword_prefix = None
-    model._tokenizer = type(
+    tokenizer = type(
         "Tokenizer",
-        (),
+        (Before1,),
         {"encode_batch": lambda self, texts: [encoding], "id_to_token": lambda self, i: ""},
     )()
+    model._reader = fp._Legacy(tokenizer, **SETTINGS, pad_token=PIECES[PAD])
     model._session = Session(logits_of)
-    import threading
-
     model._lock = threading.Lock()
     return model
 
@@ -176,6 +383,80 @@ def test_a_text_is_read_chunk_by_chunk_and_what_two_chunks_found_is_kept_once():
     assert all(0.9 < e.score <= 1.0 for e in found)
     assert len(model._session.fed) == 2
     assert model.entities("   ") == []
+
+
+@pytest.mark.parametrize("tokenizer", [Before1, From1])
+def test_the_model_reads_with_whichever_tokenizers_is_installed(monkeypatch, tmp_path, tokenizer):
+    pytest.importorskip("numpy")
+    labels = ["O", "B-nam_liv_person", "I-nam_liv_person", "B-nam_loc_gpe_city"]
+    config = {**SETTINGS, "labels": labels, "unknown_id": UNKNOWN, "pad_token": PIECES[PAD]}
+    (tmp_path / fp.CONFIG_FILE).write_text(json.dumps(config), encoding="utf-8")
+    (tmp_path / fp.TOKENIZER_FILE).write_text("{}", encoding="utf-8")
+    (tmp_path / fp.MODEL_FILE).write_bytes(b"")
+    by_id = {4: "B-nam_liv_person", 5: "I-nam_liv_person", 8: "B-nam_loc_gpe_city"}
+    session = Session(lambda i: [5.0 if name == by_id.get(i, "O") else 0.0 for name in labels])
+    options = types.SimpleNamespace()
+    runtime = types.SimpleNamespace(
+        SessionOptions=lambda: options, InferenceSession=lambda path, options, providers: session
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", runtime)
+    library = types.SimpleNamespace(
+        Tokenizer=types.SimpleNamespace(from_file=lambda path: tokenizer())
+    )
+    monkeypatch.setitem(sys.modules, "tokenizers", library)
+
+    model = FastPDN(tmp_path, threads=2)
+    assert options.intra_op_num_threads == 2
+    assert isinstance(model._reader, fp._Legacy if tokenizer is Before1 else fp._Compiled)
+    found = model.entities(LONG)
+    assert [(LONG[e.start : e.end], e.group) for e in found] == [
+        ("Jan Kowalski", "nam_liv_person"),
+        ("Gdyni,", "nam_loc_gpe_city"),  # no space before the comma, so it goes on the word
+        (f"Jan Ko{DROPPED}walski", "nam_liv_person"),
+        ("Gdyni", "nam_loc_gpe_city"),
+    ]
+    assert session.fed == [
+        [0, 4, 5, 6, 7, 2],
+        [0, 6, 7, 8, 9, 2],
+        [0, 8, 9, 10, 4, 2],
+        [0, 10, 4, 5, 6, 2],
+        [0, 5, 6, 3, 3, 2],
+        [0, 3, 3, 7, 8, 2],
+        [0, 7, 8, 9, 2, 1],
+    ]
+
+
+def test_the_installed_tokenizers_reads_fastpdn_s_export_as_0_23_3_does():
+    """With the real tokenizer, where FastPDN is exported: what `tokenizers` 0.23.3 returned."""
+    library = pytest.importorskip("tokenizers")
+    if missing_files(fp.DEFAULT_DIRECTORY):
+        pytest.skip("FastPDN is not exported here")
+    config = json.loads((fp.DEFAULT_DIRECTORY / fp.CONFIG_FILE).read_text(encoding="utf-8"))
+    if (config["max_length"], config["stride"]) != (512, 128):
+        pytest.skip("an export with other chunks than these were recorded with")
+    tokenizer = library.Tokenizer.from_file(str(fp.DEFAULT_DIRECTORY / fp.TOKENIZER_FILE))
+    settings = {"max_length": 512, "stride": 128, "pad_id": config["pad_id"]}
+    if hasattr(tokenizer, "enable_truncation"):
+        reader = fp._Legacy(tokenizer, **settings, pad_token=config["pad_token"])
+    else:
+        reader = fp._Compiled(tokenizer, **settings, unknown_id=config["unknown_id"])
+
+    text = "Jan Kowal\u200bski z\u00a0Gdyni, tel. 600 100 200 \u2603 <unk>"
+    (chunk,) = reader.chunks(text)
+    assert chunk.ids == [0, 3650, 11627, 1046, 9740, 1947, 4130, 1899, 7569, 3486, 3820, 3, 3, 2]
+    assert chunk.offsets[:7] == [(0, 0), (0, 3), (4, 13), (14, 15), (16, 21), (21, 22), (23, 26)]
+    assert chunk.offsets[7:] == [(26, 27), (28, 31), (32, 35), (36, 39), (40, 41), (42, 47), (0, 0)]
+    assert chunk.special == [1, *[0] * 12, 1]
+    assert chunk.attention_mask == [1] * 14
+
+    first, second = reader.chunks(" ".join(["Jan Kowalski z Gdyni."] * 150))
+    assert (len(first.ids), len(second.ids)) == (512, 512)
+    assert (sum(first.attention_mask), sum(second.attention_mask)) == (512, 370)
+    assert (first.offsets[1], first.offsets[510]) == ((0, 3), (2242, 2243))
+    assert (second.offsets[1], second.offsets[368]) == ((1685, 1686), (3298, 3299))
+    assert second.ids[1:129] == first.ids[383:511]
+    assert second.ids[369:] == [2, *[config["pad_id"]] * 142]
+    assert second.special[369:] == [1] * 143
 
 
 def test_the_export_command_reports_what_failed_and_where_it_wrote(monkeypatch, tmp_path, capsys):
