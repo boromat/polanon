@@ -14,10 +14,10 @@ start of the next sentence, or of the next line, behind its token, a house numbe
 street in a form's field went out as written, and with the list of well-known names a programming
 language in a Polish case was masked as a place or a person. The `arbiter` extra also installs
 again a `tokenizers` it can read with. No type is new and the tokens are those of 0.5.1. On
-OpenPII's test part one value more, a house number, is masked whole in every configuration
-without the judge: 3,765 of 5,255 with `pl_core_news_md` and 4,032 with the arbiter, with the
-false alarms 0.5.1 had, 299 and 256. KPWr, the streets of TERYT, the 13 sample documents and the
-agent's calls score as in 0.5.1.
+OpenPII's test part one value more, a house number, is masked whole in every configuration:
+3,765 of 5,255 with `pl_core_news_md`, 4,032 with the arbiter and 4,969 with the arbiter and
+its judge, with the false alarms 0.5.1 had, 299, 256 and 256. KPWr, the streets of TERYT, the 13
+sample documents and the agent's calls score as in 0.5.1.
 
 ### Fixed
 
