@@ -100,8 +100,8 @@ pocztowe.
 | Licencja | MIT | MIT | Apache-2.0 | MIT |
 
 Porównanie na podstawie własnej dokumentacji i kodu źródłowego każdego z projektów, stan na
-3 listopada 2026 r.; pomiary z 17 listopada 2026 r., powtórzone 15 grudnia 2026 r. dla polanonu
-0.5.1, z jego sędzią. Uruchomiono tylko Presidio, skryptami z `benchmarks/`.
+3 listopada 2026 r.; pomiary z 17 listopada 2026 r., powtórzone 20 grudnia 2026 r. dla polanonu
+0.5.2, z jego sędzią. Uruchomiono tylko Presidio, skryptami z `benchmarks/`.
 Trzynaście własnych dokumentów biblioteki polanon nie jest neutralnym terenem:
 napisał je jej autor i dostrajał na nich reguły, a Presidio dostał tylko polski model, także do
 trzech faktur z zagranicy. Neutralne są polskie wiersze OpenPII od ai4privacy i KPWr od CLARIN-PL:
@@ -618,7 +618,7 @@ i potrzebuje `POLANON_UPSTREAM_KEY`, klucza dostawcy, który wysyła zamiast nie
 `-p 127.0.0.1:8787:8787` zostawia port na tym komputerze. Każda opcja `polanon-gateway` idzie
 po nazwie obrazu. Model na tym samym komputerze, na przykład Ollama, to `--upstream
 http://host.docker.internal:11434/v1`, a na Linuksie dodatkowo
-`--add-host=host.docker.internal:host-gateway`. Obraz ma tagi z wersją, na przykład `0.5.1`,
+`--add-host=host.docker.internal:host-gateway`. Obraz ma tagi z wersją, na przykład `0.5.2`,
 z wersją pomniejszą, `0.5`, i `latest`.
 
 | Narzędzie | Gdzie wpisać adres bazowy |
@@ -1143,7 +1143,7 @@ nie jest polska, czyli angielski tekst, kod albo JSON, rozstrzyga się tak jak u
 
 | Benchmark | Strażnik spaCy | Arbiter |
 |---|---:|---:|
-| OpenPII, część testowa: wartości zamaskowane w całości, z 5 255 | 3 764 | **4 031** |
+| OpenPII, część testowa: wartości zamaskowane w całości, z 5 255 | 3 765 | **4 032** |
 | to samo: fragmenty poza wartościami | 299 | **256** |
 | OpenPII, część odłożona do samego końca, zmierzona raz, na 0.4.5: wartości w całości | 4 916 | **5 229** |
 | to samo: fragmenty poza wartościami | 401 | **346** |

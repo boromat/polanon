@@ -7,6 +7,18 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-20
+
+A patch release with fixes to what 0.5.1 masks, found in the text of a CV: an address took the
+start of the next sentence, or of the next line, behind its token, a house number after the
+street in a form's field went out as written, and with the list of well-known names a programming
+language in a Polish case was masked as a place or a person. The `arbiter` extra also installs
+again a `tokenizers` it can read with. No type is new and the tokens are those of 0.5.1. On
+OpenPII's test part one value more, a house number, is masked whole in every configuration
+without the judge: 3,765 of 5,255 with `pl_core_news_md` and 4,032 with the arbiter, with the
+false alarms 0.5.1 had, 299 and 256. KPWr, the streets of TERYT, the 13 sample documents and the
+agent's calls score as in 0.5.1.
+
 ### Fixed
 
 - **An address ends at the dot that ends its sentence.** "mieszkam przy ul. Lipowej 5. Od 5 lat
