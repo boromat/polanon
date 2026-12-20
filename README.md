@@ -96,7 +96,7 @@ Plusgiro and sort codes, international phone numbers, street addresses and postc
 | License | MIT | MIT | Apache-2.0 | MIT |
 
 Compared from each project's own documentation and source on 3 November 2026; measured on 17
-November 2026, and again on 15 December 2026 for polanon 0.5.1, with its judge added.
+November 2026, and again on 20 December 2026 for polanon 0.5.2, with its judge added.
 Only Presidio was run, with the scripts in `benchmarks/`. polanon's own thirteen
 documents are not neutral ground: its author wrote them and tuned its rules on them, and Presidio
 had only the Polish model, also for the three invoices from abroad. The Polish rows of ai4privacy's
@@ -599,7 +599,7 @@ Inside a container the gateway listens on every interface, so it starts only wit
 keeps the port on this machine. Every option of `polanon-gateway` goes after the image's
 name. A model on the same machine, such as Ollama, is `--upstream
 http://host.docker.internal:11434/v1`, on Linux with `--add-host=host.docker.internal:host-gateway`.
-The image is tagged with the version, such as `0.5.1`, the minor version, `0.5`, and `latest`.
+The image is tagged with the version, such as `0.5.2`, the minor version, `0.5`, and `latest`.
 
 | Tool | Where the base URL goes |
 |---|---|
@@ -1103,7 +1103,7 @@ code or JSON, is decided as the spaCy guard decides it.
 
 | Benchmark | spaCy guard | Arbiter |
 |---|---:|---:|
-| OpenPII test part: values masked whole, of 5,255 | 3,764 | **4,031** |
+| OpenPII test part: values masked whole, of 5,255 | 3,765 | **4,032** |
 | the same: spans outside the values | 299 | **256** |
 | OpenPII, a part held out until it was done, measured once, with 0.4.5: values masked whole | 4,916 | **5,229** |
 | the same: spans outside the values | 401 | **346** |

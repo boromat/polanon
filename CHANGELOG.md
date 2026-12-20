@@ -7,6 +7,18 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-20
+
+A patch release with fixes to what 0.5.1 masks, found in the text of a CV: an address took the
+start of the next sentence, or of the next line, behind its token, a house number after the
+street in a form's field went out as written, and with the list of well-known names a programming
+language in a Polish case was masked as a place or a person. The `arbiter` extra also installs
+again a `tokenizers` it can read with. No type is new and the tokens are those of 0.5.1. On
+OpenPII's test part one value more, a house number, is masked whole in every configuration:
+3,765 of 5,255 with `pl_core_news_md`, 4,032 with the arbiter and 4,969 with the arbiter and
+its judge, with the false alarms 0.5.1 had, 299, 256 and 256. KPWr, the streets of TERYT, the 13
+sample documents and the agent's calls score as in 0.5.1.
+
 ### Fixed
 
 - **An address ends at the dot that ends its sentence.** "mieszkam przy ul. Lipowej 5. Od 5 lat
@@ -67,6 +79,14 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   last one is declined: "do Home Assistanta" went out as "do <MIEJSCE_1>" and "z Hugging Face'a"
   as "z <OSOBA_1>". This holds for a caller's own names as well. The 13 sample documents and the
   agent's calls score as in 0.5.1, in every mode.
+- **The `arbiter` extra installs a `tokenizers` the arbiter can read with.** `tokenizers` 1.0.0,
+  out on 15 December 2026, no longer has the calls polanon reads FastPDN's tokenizer with, and
+  `pip install "polanon[arbiter]"` took it, the extra asking only for 0.19 or later. The checks
+  `default_guards(arbiter=True)` makes at the start passed, the package being there, and masking
+  the first text failed with "'tokenizers.Tokenizer' object has no attribute
+  'enable_truncation'"; the gateway's `--arbiter` builds the same guards. The extra now asks for
+  `tokenizers>=0.19,<1`. An installation made before that day has an older `tokenizers` and
+  reads as it did; one made since is mended by this release or by `pip install "tokenizers<1"`.
 
 ## [0.5.1] - 2026-12-15
 
