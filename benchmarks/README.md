@@ -185,11 +185,11 @@ On the 1,000 OpenPII texts never read, with 5,255 values:
 
 | Configuration | Masked whole | Spans outside the values |
 |---|---:|---:|
-| polanon, guards only, no model | 2,795 (53%) | 105 |
-| polanon, guards + `pl_core_news_md` | **3,764 (72%)** | **299** |
-| the same with its ML filter off | 3,764 (72%) | 425 |
-| the same, `mode="paranoid"` | 3,811 (73%) | 858 |
-| guards + the [arbiter](#the-arbiter) | 4,031 (77%) | 256 |
+| polanon, guards only, no model | 2,796 (53%) | 105 |
+| polanon, guards + `pl_core_news_md` | **3,765 (72%)** | **299** |
+| the same with its ML filter off | 3,765 (72%) | 425 |
+| the same, `mode="paranoid"` | 3,812 (73%) | 858 |
+| guards + the [arbiter](#the-arbiter) | 4,032 (77%) | 256 |
 | guards + `pl_core_news_md` + polanon's [judge](#a-judge-of-what-is-left) | 4,851 (92%) | 287 |
 | guards + the arbiter + the judge | 4,968 (95%) | 256 |
 | Presidio 2.2.366, set up for Polish with the same model | 3,456 (66%) | 2,640 |
@@ -263,8 +263,8 @@ above never use, and measured on data nothing else read:
 |---|---:|---:|
 | OpenPII held out, 1,290 texts: the hand-written filters alone | 4,878 | 539 |
 | the same with the ML filter | 4,878 | **400** |
-| OpenPII test part above: the hand-written filters alone | 3,764 | 425 |
-| the same with the ML filter | 3,764 | **299** |
+| OpenPII test part above: the hand-written filters alone | 3,765 | 425 |
+| the same with the ML filter | 3,765 | **299** |
 
 On KPWr's test part and its held-out documents it masks the same values whole, and on the sample
 documents it changes nothing. On the agent's calls it drops one token, "Przewodniczącego", the
@@ -325,9 +325,9 @@ for that. On the final part, measured once, with 0.4.5:
 | KPWr, 316 sentences with values: the spaCy guard | 380 | 188 |
 | the same with the arbiter | 430 | 188 |
 
-On OpenPII's test part it masks 4,031 values whole instead of 3,764, with 256 spans outside the
-values instead of 299: 1,439 of 1,558 people instead of 1,231, 479 of 701 streets instead of
-451, 455 of 503 cities instead of 424. On KPWr's test part, 1,502 of 1,557 instead of 1,393: 920
+On OpenPII's test part it masks 4,032 values whole instead of 3,765, with 256 spans outside the
+values instead of 299: 1,439 of 1,558 people instead of 1,231, 480 of 701 streets instead of
+452, 455 of 503 cities instead of 424. On KPWr's test part, 1,502 of 1,557 instead of 1,393: 920
 people instead of 856, 89 streets of 95 instead of 66. (0.4.5 masked 5 and 1 more whole: what is
 only added no longer takes the type or the place of what the spaCy guard masks.) FastPDN learned KPWr's train part, so the
 KPWr numbers flatter it. On the 13 documents and on the agent's calls it changes nothing: their
