@@ -1,0 +1,39 @@
+#!/bin/sh
+# Starts PolAnon from the AppImage.
+#
+# On Linux the page opens in the default browser, so the program has no window of its own to close.
+# It gets a terminal instead: Ctrl+C there, or closing it, ends the program and deletes its files.
+here=$(dirname "$(readlink -f "$0")")
+app="$here/usr/lib/polanon/PolAnon"
+
+# Started by a double click, with no terminal: open one with this same AppImage in it.
+if [ $# -eq 0 ] && [ ! -t 1 ] && [ -n "$APPIMAGE" ]; then
+    if command -v xdg-terminal-exec >/dev/null; then
+        exec xdg-terminal-exec "$APPIMAGE"
+    elif command -v gnome-terminal >/dev/null; then
+        exec gnome-terminal -- "$APPIMAGE"
+    fi
+    for terminal in konsole xfce4-terminal x-terminal-emulator xterm; do
+        if command -v "$terminal" >/dev/null; then
+            exec "$terminal" -e "$APPIMAGE"
+        fi
+    done
+fi
+
+# A terminal that is closed sends HUP, which would end the program at once and leave the files of the
+# case behind. The program ignores it, and gets TERM from here, at which it deletes them.
+(
+    trap '' HUP
+    exec "$app" "$@"
+) &
+child=$!
+trap 'kill -TERM "$child" 2>/dev/null' HUP TERM
+trap : INT # Ctrl+C reaches the program by itself
+wait "$child"
+status=$?
+# A signal ends the wait before the program has ended.
+while kill -0 "$child" 2>/dev/null; do
+    wait "$child"
+    status=$?
+done
+exit "$status"
