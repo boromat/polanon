@@ -28,24 +28,27 @@ setting RFC 9106 recommends: the first 32 are the AES-256 key, the last 16 the c
 not needed to open the file. It is compared only when the file does not open, to say whether the
 password was wrong or the file was damaged, so a file whose check is damaged still opens with the
 right password. Each password an attacker tries against a stolen file costs that same Argon2id
-run; a long passphrase is what keeps it shut, and a short one does not.
+run, about a tenth of a second: four digits fall in some twenty minutes. A long passphrase is what
+keeps it shut, and :func:`save_mapping` warns about a password that does not.
 
 A later format with other settings will get another version number, and format 1 stays readable.
 """
 
 from __future__ import annotations
 
-import contextlib
 import hmac
 import importlib
 import json
 import os
+import re
 import secrets
-import tempfile
 import unicodedata
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+
+from polanon._private_file import write_whole
+from polanon.types import as_path, mapping_hint
 
 #: The first bytes of every key file.
 MAGIC = b"POLANON-KEY"
@@ -62,6 +65,32 @@ _TAG_BYTES = 16
 _HEADER_BYTES = len(MAGIC) + 1 + _SALT_BYTES + _NONCE_BYTES
 #: The shortest file that can hold a mapping: the header, the check and the tag.
 _SHORTEST = _HEADER_BYTES + _CHECK_BYTES + _TAG_BYTES
+
+#: A password shorter than this gets a warning, and so does a longer one of digits alone.
+SHORT_PASSWORD = 12
+_SHORT_NUMBER = 16
+_FEW_CHARACTERS = 5
+#: Characters a password has to add to a common word and to a row of keys: "password1234" adds none.
+_ADDED = 5
+#: The words lists of leaked passwords begin with, Polish and English, without Polish letters.
+_COMMON = (
+    "administrator", "password", "football", "baseball", "sunshine", "princess", "internet",
+    "samsung", "superman", "kochanie", "welcome", "letmein", "trustno", "komputer", "polska",
+    "master", "dragon", "monkey", "shadow", "secret", "haslo", "admin", "login", "wiosna",
+    "jesien", "lato", "zima", "misiek", "kasia", "basia", "bartek", "lukasz", "michal", "marcin",
+    "mateusz", "iloveyou", "kocham", "test", "user", "root", "pass",
+)  # fmt: skip
+#: Keys side by side, in rows and in columns, the alphabet and the digits; read backwards as well.
+_ROWS = (
+    "qwertyuiop", "qwertzuiop", "asdfghjkl", "zxcvbnm", "yxcvbnm", "abcdefghijklmnopqrstuvwxyz",
+    "01234567890", "1qaz2wsx3edc4rfv5tgb6yhn7ujm", "zaq12wsxcde34rfvbgt56yhnmju7",
+    "zaq1xsw2cde3vfr4bgt5nhy6", "1q2w3e4r5t6y7u8i9o0p",
+)  # fmt: skip
+_SHORTEST_ROW = 3
+_YEAR = re.compile(r"(?:19|20)[0-9]{2}")
+#: Letters often written as a sign or a digit: "P@ssw0rd". Polish letters lose their marks.
+_READ_AS = str.maketrans("@$ąćęłńóśźż", "asacelnoszz")
+_DIGIT_AS_LETTER = str.maketrans("013457", "oieast")
 
 _INSTALL = 'pip install "polanon[keyfile]"'
 
@@ -106,7 +135,13 @@ def save_mapping(
 
     The file is written whole or not at all: a new file takes the place of an existing one only
     once everything is on disk, so a failed save leaves the old key file as it was. It is readable
-    by its owner only where the operating system allows.
+    by its owner only where the operating system allows. Where `path` is a symbolic link, the file
+    it points to is replaced and the link stays.
+
+    A password that is quick to guess, one shorter than 12 characters, a number shorter than 16
+    digits, a few characters repeated or a common word such as "password1234", gets a
+    ``UserWarning``, and the file is written: whoever has the file can try passwords against it for
+    as long as they like.
 
     Args:
         mapping: token -> original value, such as ``result.mapping`` or ``turn.mapping``.
@@ -121,9 +156,77 @@ def save_mapping(
         OSError: when the file cannot be written.
     """
     plaintext = _serialised(mapping)
+    path = as_path("path", path)
     secret = _password_bytes(password)
     _require_cryptography()
-    _write_whole(Path(path), _sealed(plaintext, secret))
+    weakness = password_weakness(password)
+    if weakness is not None:
+        warnings.warn(weakness, UserWarning, stacklevel=2)
+    write_whole(os.path.realpath(path), _sealed(plaintext, secret))
+
+
+def password_weakness(password: str | bytes) -> str | None:
+    """Say why a password is quick to guess, without quoting it, or None when nothing shows it.
+
+    It catches the plainest cases only: a short one, a number, a few characters repeated, and a
+    common word or a row of keys with little added, "password1234", "qwertyuiop12". "None" is no
+    praise: a list of leaked passwords holds many that pass, and so does a book of quotations.
+    """
+    if not isinstance(password, str | bytes):
+        raise TypeError(f"the password is text or bytes, not {type(password).__name__}")
+    if len(password) < SHORT_PASSWORD:
+        why = f"is shorter than {SHORT_PASSWORD} characters"
+    elif len(password) < _SHORT_NUMBER and password.isdigit():
+        why = "is a short number"
+    elif len(set(password)) < _FEW_CHARACTERS:
+        why = "repeats a few characters"
+    elif _adds_little(password):
+        why = "is a common word or a row of keys with little added"
+    else:
+        return None
+    return (
+        f"the key file's password {why}: whoever gets the file can guess it offline; "
+        "use a passphrase of several words"
+    )
+
+
+def _adds_little(password: str | bytes) -> bool:
+    """Whether common words, rows of keys and years leave but a few characters of a password."""
+    if isinstance(password, bytes):
+        try:
+            password = password.decode("utf-8")
+        except UnicodeDecodeError:
+            return False  # bytes drawn at random, not typed
+    plain = unicodedata.normalize("NFC", password).lower().translate(_READ_AS)
+    return any(
+        len(_without_common(read)) < _ADDED for read in (plain, plain.translate(_DIGIT_AS_LETTER))
+    )
+
+
+def _without_common(text: str) -> str:
+    """The text without common words, years and rows of keys, the longest at each place."""
+    left = []
+    at = 0
+    while at < len(text):
+        words = [len(word) for word in _COMMON if text.startswith(word, at)]
+        year = 4 if _YEAR.match(text, at) else 0
+        length = max([*words, year, _row_at(text, at)])
+        if not length:
+            left.append(text[at])
+        at += length or 1
+    return "".join(left)
+
+
+def _row_at(text: str, at: int) -> int:
+    """How many characters from `at` on are one key, or keys side by side, or 0 for under three."""
+    same = len(text) - at - len(text[at:].lstrip(text[at]))
+    longest = same if same >= _SHORTEST_ROW else 0
+    for row in (*_ROWS, *(row[::-1] for row in _ROWS)):
+        size = max(longest + 1, _SHORTEST_ROW)
+        while at + size <= len(text) and text[at : at + size] in row:
+            longest = size
+            size += 1
+    return longest
 
 
 def load_mapping(path: str | os.PathLike[str], password: str | bytes) -> dict[str, str]:
@@ -145,9 +248,10 @@ def load_mapping(path: str | os.PathLike[str], password: str | bytes) -> dict[st
         ValueError: for an empty password. Every error above is a ValueError too.
         OSError: when the file cannot be read.
     """
+    path = as_path("path", path)
     secret = _password_bytes(password)
     _require_cryptography()
-    return _opened(Path(path).read_bytes(), secret, os.fspath(path))
+    return _opened(path.read_bytes(), secret, os.fspath(path))
 
 
 def _require_cryptography() -> None:
@@ -162,20 +266,30 @@ def _require_cryptography() -> None:
 
 
 def _serialised(mapping: Mapping[str, str]) -> bytes:
-    """The mapping as compact UTF-8 JSON, the Polish letters as they are."""
+    """The mapping as compact UTF-8 JSON, the Polish letters as they are.
+
+    Half a character, a surrogate without its pair, has no bytes in UTF-8: it is written as its
+    escape in JSON, which reads back as it was.
+    """
     if not isinstance(mapping, Mapping):
-        raise TypeError(f"save_mapping takes a mapping of tokens, not {type(mapping).__name__}")
+        raise TypeError(
+            f"save_mapping takes a mapping of tokens, not {type(mapping).__name__}"
+            f"{mapping_hint(mapping)}"
+        )
     for token, value in mapping.items():
         if not isinstance(token, str) or not isinstance(value, str):
             # The pair itself stays out of the message: it may be an original value.
             raise TypeError("a mapping holds text tokens and text values only")
-    return json.dumps(dict(mapping), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    written = json.dumps(dict(mapping), ensure_ascii=False, separators=(",", ":"))
+    return written.encode("utf-8", "backslashreplace")
 
 
 def _password_bytes(password: str | bytes) -> bytes:
     """The password as bytes: text in NFC, encoded as UTF-8."""
     if isinstance(password, str):
-        secret = unicodedata.normalize("NFC", password).encode("utf-8")
+        # A byte of the environment that is no UTF-8 comes as a surrogate; the error it raised
+        # held the password.
+        secret = unicodedata.normalize("NFC", password).encode("utf-8", "surrogatepass")
     elif isinstance(password, bytes):
         secret = password
     else:
@@ -256,23 +370,3 @@ def _mapping_in(plaintext: bytes, name: str) -> dict[str, str]:
     ):
         raise CorruptKeyFileError(f"{name} opens, but holds no mapping")
     return mapping
-
-
-def _write_whole(path: Path, data: bytes) -> None:
-    """Write `data` to `path` in one step, readable by its owner only where the OS allows.
-
-    The bytes go to a new file beside `path` first, created for its owner alone, and that file
-    then takes the place of `path`: a crash or a full disk leaves either the old file or the new
-    one, never half of either.
-    """
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with open(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
-        raise

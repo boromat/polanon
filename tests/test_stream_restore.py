@@ -37,7 +37,7 @@ def test_a_token_with_its_case_split_anywhere_restores_identically(split_at):
 
 def test_a_case_that_never_closes_is_let_go():
     restorer = StreamRestorer(CASED)
-    text = "<OSOBA_1:" + "a" * 40
+    text = "<OSOBA_1:" + "a" * 70
     assert restorer.feed(text) == text
     assert restorer.buffer == ""
 
@@ -59,7 +59,7 @@ def test_a_surname_s_token_split_anywhere_restores_identically(split_at):
 
 def test_a_surname_s_case_that_never_closes_is_let_go():
     restorer = StreamRestorer(SURNAMES)
-    text = "<OSOBA_1:nazwisko:" + "a" * 40
+    text = "<OSOBA_1:nazwisko:" + "a" * 70
     assert restorer.feed(text) == text
     assert restorer.buffer == ""
 

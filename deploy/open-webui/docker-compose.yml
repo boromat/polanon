@@ -10,12 +10,23 @@ name: polanon-open-webui
 
 services:
   gateway:
-    image: ghcr.io/boromat/polanon-gateway:0.5
+    image: ghcr.io/boromat/polanon-gateway:0.6
     # Every option of polanon-gateway goes here; see the README beside this file.
     command: ["--upstream", "${POLANON_UPSTREAM:-https://api.openai.com/v1}"]
     environment:
       POLANON_UPSTREAM_KEY: ${POLANON_UPSTREAM_KEY:?set POLANON_UPSTREAM_KEY in .env}
       POLANON_GATEWAY_KEY: ${POLANON_GATEWAY_KEY:?set POLANON_GATEWAY_KEY in .env}
+    # The gateway writes nothing to disk and needs no privilege. Its memory: about 340 MB, 350 MB
+    # more for every process of --workers, and the calls it holds; raise the limit with them.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     restart: unless-stopped
 
   open-webui:

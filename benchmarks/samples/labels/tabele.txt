@@ -1,0 +1,14 @@
+imie;nazwisko;pesel;miasto
+Szczepan;Żółw;50810112354;Karlino;
+Zyta;Pstrąg;;Lipiany;
+
+imie,nazwisko,miasto
+Ewald,Gżegżółka,Pasym,
+Bogumił,"Szczygieł, jun.",Ryn,
+
+nazwisko;miasto;
+Czyżyk;Gniew
+Dudek, dr;Jeziorany
+
+Kod klienta;Nr ubezpieczenia
+70441901;70441902;;

@@ -9,7 +9,22 @@ import re
 from collections.abc import Callable, Iterator
 from itertools import takewhile
 
-from polanon.guards.base import Guard
+from polanon.guards import (
+    _beside_names,
+    _claims_and_papers,
+    _everyday_numbers,
+    _fields,
+    _hashes,
+    _labelled_numbers,
+    _letters_abroad,
+    _papers_abroad,
+    _personal_numbers,
+    _plates,
+    _tables,
+    _trade_papers,
+)
+from polanon.guards._first_look import Needed, distinct_words, lowered, may_hold
+from polanon.guards.base import Guard, check_detect, not_found_yet
 from polanon.types import Span
 
 
@@ -37,6 +52,27 @@ def is_valid_pesel(s: str) -> bool:
     month = int(s[2:4]) % 20  # century encoded by adding 20/40/60/80 to month
     day = int(s[4:6])
     return 1 <= month <= 12 and 1 <= day <= 31
+
+
+def pesel_with_its_zeros(digits: str, *, labelled: bool) -> str:
+    """Give a PESEL back the zeros a spreadsheet took from it, or return the digits as they are.
+
+    Everybody born in the years 2000-2009 has a PESEL that starts with a zero, and a program that
+    reads it as a number keeps ten digits. Ten are such a PESEL when they pass its checksum, are no
+    NIP and give a birth date before 2100: a moment counted in seconds, 1701234567, has a month of
+    the years 2200. Eight or nine digits, and any that could be something else, need the word
+    "PESEL" beside them.
+
+    Args:
+        digits: the number as it was found, without its zeros.
+        labelled: whether the word "PESEL" names it.
+    """
+    whole = digits.zfill(11)
+    if not 8 <= len(digits) <= 10 or not is_valid_pesel(whole):
+        return digits
+    if labelled or (len(digits) == 10 and int(whole[2:4]) <= 32 and not is_valid_nip(digits)):
+        return whole
+    return digits
 
 
 def is_valid_nip(s: str) -> bool:
@@ -71,7 +107,7 @@ def is_valid_regon(s: str) -> bool:
 
 def is_valid_pl_id(s: str) -> bool:
     """Return True for a Polish ID card number: three letters, a check digit and five digits."""
-    s = s.replace(" ", "").upper()
+    s = re.sub(r"[\s-]", "", s).upper()
     if not re.fullmatch(r"[A-Z]{3}\d{6}", s):
         return False
     values = [ord(c) - 55 for c in s[:3]] + [int(c) for c in s[3:]]
@@ -79,14 +115,16 @@ def is_valid_pl_id(s: str) -> bool:
     return sum(v * w for v, w in zip(values, weights, strict=True)) % 10 == values[3]
 
 
+#: The letters of an IBAN as its checksum counts them: "A" is 10 and "Z" is 35.
+_IBAN_LETTERS = str.maketrans({chr(55 + number): str(number) for number in range(10, 36)})
+
+
 def is_valid_iban(s: str) -> bool:
     """Return True for an IBAN whose mod-97 checksum holds; spaces and hyphens are ignored."""
     s = re.sub(r"[\s-]", "", s).upper()
     if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", s):
         return False
-    rearranged = s[4:] + s[:4]
-    numeric = "".join(str(ord(c) - 55) if c.isalpha() else c for c in rearranged)
-    return int(numeric) % 97 == 1
+    return int((s[4:] + s[:4]).translate(_IBAN_LETTERS)) % 97 == 1
 
 
 def is_valid_luhn(s: str) -> bool:
@@ -225,8 +263,9 @@ _MONTHS = (
 
 #: Street prefixes that introduce a Polish address. In prose the word is mostly in an oblique case,
 #: "przy ulicy Długiej 5", "na placu Wolności 2", which the nominative alone let through whole.
+#: "pl" after a dot and with none of its own is the end of a domain: "biuro@firma.pl", over "NIP".
 _STREET = (
-    r"(?:ul|al|pl|os|ulic[aąęy]|ale(?:ja|je|i|ją|ję|jach)|plac(?:u|em)?|osiedl(?:e|a|u|em)"
+    r"(?:ul|al|(?<!\w\.)pl|pl(?=\.)|os|ulic[aąęy]|ale(?:ja|je|i|ją|ję|jach)|plac(?:u|em)?|osiedl(?:e|a|u|em)"
     r"|rond(?:o|a|em|zie)|skwer(?:u|em|ze)?"
     # Streets the TERYT register files under other kinds: "Wybrzeże Kościuszkowskie 20",
     # "Nabrzeże Wieleckie 5", "Trakt Lubelski 120", "Pasaż Grunwaldzki 3", "bulw. Filadelfijski".
@@ -255,8 +294,11 @@ _COUNTED_BY_A_NAME = (
 #: or "PESEL 44051401359" on the next line was a street named "Lipowa 5 Od" or "Lipowa 5 PESEL",
 #: and the number after it its house number. A name broken after its number still reads on:
 #: "ul. Konstytucji 3" and "Maja 5" on the next line.
+#:
+#: A word is no longer than any name's: "Aa-Aa-Aa-..." is one word and begins a name at every
+#: hyphen, so without a limit 16 KB of it took two seconds.
 _NAME_PART = (
-    r"(?:[\"„“]?[A-ZŁŚŻŹĆÓĄĘŃ][\w'\u2019-]*[\"”]?"
+    r"(?:[\"„“]?[A-ZŁŚŻŹĆÓĄĘŃ][\w'\u2019-]{0,80}[\"”]?"
     rf"|\d{{1,2}}(?=[ \t]+[A-ZŁŚŻŹĆÓĄĘŃ]|\s+{_COUNTED_BY_A_NAME})"
     rf"|\d{{1,4}}-(?:lecia|lecie|go|ej|ego|tej|ty|ci|ym)\b|\d{{1,3}}\.(?=\s+{_COUNTED_BY_A_NAME}))"
 )
@@ -266,8 +308,10 @@ _TITLE = (
     r"(?:(?i:gen|ks|św|sw|prof|kard|marsz|płk|plk|ppłk|pplk|abp|bp|bł|dr|mjr|kpt|ppor|por|hetm"
     r"|inż|inz|mgr|adw|asp|kmdr|hm|phm|kpr|plut|sierż|sierz|adm)|[A-ZŁŚŻŹĆÓĄĘŃ])\."
 )
-#: A house number, optionally with a flat number: "43A", "12/4", "15 m. 3", "5 lok. 12".
-_HOUSE = r"\d+[A-Za-z]?(?:\s*/\s*\d+[A-Za-z]?)?(?:\s*(?:m|lok(?:al)?)\.?\s*\d+[A-Za-z]?)?"
+#: A house number, optionally with a flat number: "43A", "12/4", "15 m. 3", "5 lok. 12", "5
+#: mieszkania 7".
+_FLAT = r"(?:mieszkani[ea]|mieszk|m|lokalu|lokal|lok)\.?"
+_HOUSE = rf"\d+[A-Za-z]?(?:\s*/\s*\d+[A-Za-z]?)?(?:\s*{_FLAT}\s*\d+[A-Za-z]?)?"
 #: The most words a street's name takes, and the most titles in front of it: "Jana Pawła II",
 #: "Jana III Sobieskiego" and "gen. Józefa Bema" have three. The bound keeps every address rule
 #: linear: without it, each capitalised word of a long run started a street that ran to the end of
@@ -282,22 +326,52 @@ _STREET_LINKS = (
 )
 #: The words of a street's name after its first one.
 _MORE_STREET_WORDS = rf"(?:\s+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}}"
+#: Whose a labelled value is, between the label and its colon: "PESEL klienta:", "KRS spółki
+#: matki:". Words in lowercase of three letters or more, so "NIP i numer zamówienia:" is no NIP.
+_WHOSE = r"(?:(?:[ \t]+[a-ząćęłńóśźż]{3,20}){1,2}(?=[ \t]*:))?"
 #: "nr" or "numer" written between a street and its house number: "przy ulicy Długiej nr 36".
 #: It ended the street, and the street with its number went out in clear.
 _HOUSE_NR = r"(?i:nr|numer)\.?"
+#: The same, or the word for a block of flats, "os. Kolorowe bl. 3 m. 5".
+_HOUSE_OR_BLOCK_NR = rf"(?:{_HOUSE_NR}|(?i:blok|bl)\.?)"
 
 ADDRESS_PATTERN = re.compile(
     # The word boundary matters: without it the "al" at the end of "TOTAL" reads as "al." (aleja),
     # and an invoice line such as "TOTAL M0061 Catalyst 1" became an address cut mid-word.
     # PDF output and quick typing drop the space after the prefix's dot: "ul.Długa 5".
-    rf"\b(?i:{_STREET})(?:\.\s*|\s+)(?:(?:{_TITLE}|im\.|imienia)\s+){{0,{_TITLES}}}{_NAME_PART}"
-    rf"{_MORE_STREET_WORDS}\s+(?:{_HOUSE_NR}\s*)?{_HOUSE}"
+    # A file's name glues it to a word with "_": "skan_ul. Lipowa 5_v2.pdf".
+    # "Mac OS X 10" is a system and no housing estate, "Aleja Gwiazd 5 gwiazdek" a rating.
+    rf"(?<![^\W_])(?<!(?i:mac) )(?i:{_STREET})(?:\.\s*|\s+)"
+    rf"(?:(?:{_TITLE}|im\.|imienia)\s+){{0,{_TITLES}}}{_NAME_PART}"
+    rf"{_MORE_STREET_WORDS}\s+(?:{_HOUSE_OR_BLOCK_NR}\s*)?{_HOUSE}(?!\d|[ ]gwiazd(?:ek|k[ai])\b)"
+)
+#: Right after a number, what it counts: "na ul. mieszka 5 osób", "mieszkam na Mokotowie 5 lat".
+_COUNTED_THING = (
+    r"(?![ \t]*(?:lat|lata|rok\w*|miesi[ąęe]\w*|tygod\w*|dni|dnia|godz\w*|os[óo]b\w*|dom[óo]w|domy"
+    r"|sklep\w*|mieszka[ńn]\w*|metr\w*|km|kilometr\w*|z[łl]|proc\w*|%)(?!\w))"
+)
+#: A street typed in lowercase, as a chat has it: "przy ul. lipowej 5 m 3". Only after "ul.", or
+#: after the whole word when the name has an adjective's ending, "ulica lipowa 5": "na ulicy stoi
+#: 5 osób" is a sentence.
+ADDRESS_IN_LOWERCASE_PATTERN = re.compile(
+    r"(?<![^\W_])(?:(?i:ul)\.\s*(?=[a-ząćęłńóśźż])(?:[^\W\d_]{3,20}\s+){0,2}[^\W\d_]{3,20}"
+    r"|(?i:ul|ulic[aąęy])\s+(?=[a-ząćęłńóśźż])(?:[^\W\d_]{3,20}\s+)?[^\W\d_]{2,18}"
+    r"(?:owa|owej|ska|skiej|cka|ckiej|na|nej))"
+    rf"\s+{_HOUSE}(?!\d){_COUNTED_THING}"
 )
 
 #: A short house number of a street written without its prefix, with a flat number if any.
 _SHORT_HOUSE = (
     r"\d{1,4}[A-Za-z]?(?:[ \t]*/[ \t]*\d{1,4}[A-Za-z]?)?"
-    r"(?:[ \t]*(?:m|lok(?:al)?)\.?[ \t]*\d{1,4}[A-Za-z]?)?(?!\d)"
+    rf"(?:[ \t]*{_FLAT}[ \t]*\d{{1,4}}[A-Za-z]?)?(?!\d)"
+)
+
+#: Right after "10-200", what makes it a range of numbers and no postcode: "10-200 sztuk", "50-100
+#: osób". "m." and "os." are left out, as "30-001 m. Kraków" and "30-001 os. Kolorowe" are written.
+_NOT_A_RANGE = (
+    r"(?![ \t]*(?:(?:sztuk[ai]?|szt|os[óo]b\w*|uczestnik\w*|go[śs]ci|pracownik\w*|z[łl]|z[łl]ot\w+"
+    r"|PLN|EUR|USD|GBP|CHF|euro|tys|mln|km|cm|mm|nm|kg|ml|MB|GB|TB|kB|KB|ms|[khM]Pa|bar|kW|[kMG]?Hz|mA|lat|dni|godzin\w*|minut\w*"
+    r"|stron\w*|s[łl][óo]w|znak[óo]w|wierszy|punkt[óo]w|pkt|razy)(?!\w)|%))"
 )
 
 #: A street written without its prefix, as forms and CVs often do: "Długa 5 m. 4, 00-238
@@ -307,7 +381,7 @@ _SHORT_HOUSE = (
 ADDRESS_BEFORE_POSTCODE_PATTERN = re.compile(
     rf"(?<![\w.]){_NAME_PART}"
     rf"(?:[ \t]+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}}[ \t]+"
-    rf"(?:{_HOUSE_NR}[ \t]*)?{_SHORT_HOUSE}(?=[ \t]*,?[ \t]*\d{{2}}-\d{{3}}\b)"
+    rf"(?:{_HOUSE_NR}[ \t]*)?{_SHORT_HOUSE}(?=[ \t]*(?:,[ \t]*)?\d{{2}}-\d{{3}}\b{_NOT_A_RANGE})"
 )
 
 #: A street without its prefix that a sentence names: "Adres: Japczaka 17", "zam. Długa 5",
@@ -320,9 +394,33 @@ _STREET_WITHOUT_PREFIX = (
     rf"(?:[ \t]+(?:{_NAME_PART}|{_TITLE})){{0,{_STREET_WORDS - 1}}}?"
     rf"[ \t]+(?:(?P<nr>{_HOUSE_NR})[ \t]*)?(?P<house>{_SHORT_HOUSE})(?![\w]|[.,:/-]\d)"
 )
+#: One word of a town's name, capitalised or in capitals, with its hyphenated parts:
+#: "Kraków", "RADOM", "Bielsko-Biała", "Kędzierzyn-Koźle", "Lądek-Zdrój".
+_TOWN_WORD = r"[A-ZŁŚŻŹĆÓĄĘŃ][^\W\d_]*(?:-[^\W\d_]+)*"
+#: A town's name, up to four words with the small words between them: "Zielona Góra", "Nowe
+#: Miasto nad Pilicą", "Stare Babice k. Warszawy". A trailing dot is left out: "30-001 Kraków."
+#: ends a sentence, and in "Mińsk Maz." it hides nothing.
+_TOWN = rf"{_TOWN_WORD}(?:[ \t]+(?:(?i:nad|pod|n\.|k\.)[ \t]+)?{_TOWN_WORD}){{0,3}}"
+#: Whose address it is or what it is for: "Adres zamieszkania:", "adres do korespondencji".
+_ADDRESS_KIND = (
+    r"(?:[ \t]+(?i:do|dla|zamieszkania|zameldowania|pobytu|korespondencj[ai]|korespondencyjny"
+    r"|dor[ęe]cze[ńn]|dostawy|wysy[łl]ki|rozliczeniowy|siedziby|sta[łl]y|tymczasowy|domowy"
+    r"|prywatny|klient(?:a|ki)|pacjent(?:a|ki)|pracownika|odbiorcy|nadawcy|wnioskodawcy)){0,3}"
+)
+#: The town between the label and the street: "26-600 Radom, Lipowa 5", "w Radomiu przy Lipowej 5".
+_TOWN_FIRST = (
+    rf"(?:(?:\d{{2}}-\d{{3}}[ \t]+)?{_TOWN}[ \t]*,[ \t]*"
+    rf"|(?i:we?)[ \t]+{_TOWN}[ \t]*(?:,[ \t]*|(?=[ \t](?i:przy|na)[ \t])[ \t]+))?"
+)
 ADDRESS_AFTER_LABEL_PATTERN = re.compile(
-    r"(?<![\w.])(?i:adres|zam\.|zamieszka[łl][aey]|mieszka(?:[ \t]+(?:przy|na))?)(?!\w)"
-    rf"[ \t]*:?[ \t]*(?P<value>{_STREET_WITHOUT_PREFIX})"
+    r"(?<![\w.])(?:(?i:adres(?:u|em)?|siedziba(?=[ \t]*:))"
+    + _ADDRESS_KIND
+    + r"|(?i:zam\.|zamieszka[łl]\w{1,3}"
+    r"|zameldowan\w{1,3}|mieszka(?:m|my|j[ąa]|[łl]\w{0,3})?))(?!\w)[ \t]*"
+    # a form on paper has the address on the line under its label
+    + r"(?::[ \t]*(?:\r?\n[ \t]*)?|[-\u2013\u2014][ \t]+|to[ \t]+)?"
+    + _TOWN_FIRST
+    + rf"(?:(?i:przy|na)[ \t]+)?(?P<value>{_STREET_WITHOUT_PREFIX}){_COUNTED_THING}"
 )
 ADDRESS_BEFORE_TOWN_PATTERN = re.compile(
     rf"(?<![\w.])(?i:z|ze|na|przy|do)[ \t]+(?P<value>{_STREET_WITHOUT_PREFIX})"
@@ -332,24 +430,22 @@ ADDRESS_BEFORE_TOWN_PATTERN = re.compile(
 #: "Ulica: Kwiatowa", "Numer domu: 8A", "house number: 5". The colon makes it a field; without
 #: one, "ulica handlowa nr 1" or "numer domu 5 osób" is a sentence. A form with no field for the
 #: number has it after the street, "Ulica: Kwiatowa 8A", and it is read with the street.
-ADDRESS_STREET_FIELD_PATTERN = re.compile(
-    r"(?<![\w.])(?i:ulica|street)[ \t]*:[ \t]*"
-    rf"(?P<value>{_NAME_PART}"
-    rf"(?:[ \t]+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}}"
-    rf"(?:[ \t]+(?:{_HOUSE_NR}[ \t]*)?{_SHORT_HOUSE}(?![\w]|[.,:/-]\d))?)"
+_STREET_VALUE = (
+    rf"{_NAME_PART}(?:[ \t]+(?:{_NAME_PART}|{_TITLE}|{_STREET_LINKS})){{0,{_STREET_WORDS - 1}}}"
+    rf"(?:[ \t]+(?:{_HOUSE_NR}[ \t]*)?{_SHORT_HOUSE}(?![\w]|[.,:/-]\d))?"
 )
+ADDRESS_STREET_FIELD_PATTERN = re.compile(
+    rf"(?<![\w.])(?i:ulica|street){_WHOSE}(?:[ \t]*:|[ \t]+to(?=[ \t]))[ \t]*"
+    rf"(?P<value>{_STREET_VALUE})"
+)
+#: The value of a field for a street or an address, read under its name. An address has its number.
+_STREET_FIELD_VALUE = re.compile(_STREET_VALUE)
+_ADDRESS_FIELD_VALUE = re.compile(rf"{_TOWN_FIRST}(?P<value>{_STREET_WITHOUT_PREFIX})")
 ADDRESS_NUMBER_FIELD_PATTERN = re.compile(
     r"(?<![\w.])(?i:(?:nr|numer)\.?[ \t]+(?:domu|budynku|lokalu|mieszkania)"
     r"|(?:house|building|flat|apartment)[ \t]+(?:no|number)\.?)[ \t]*:[ \t]*"
     rf"(?P<value>{_SHORT_HOUSE})(?![\w]|[.,:/-]\d)"
 )
-#: One word of a town's name, capitalised or in capitals, with its hyphenated parts:
-#: "Kraków", "RADOM", "Bielsko-Biała", "Kędzierzyn-Koźle", "Lądek-Zdrój".
-_TOWN_WORD = r"[A-ZŁŚŻŹĆÓĄĘŃ][^\W\d_]*(?:-[^\W\d_]+)*"
-#: A town's name, up to four words with the small words between them: "Zielona Góra", "Nowe
-#: Miasto nad Pilicą", "Stare Babice k. Warszawy". A trailing dot is left out: "30-001 Kraków."
-#: ends a sentence, and in "Mińsk Maz." it hides nothing.
-_TOWN = rf"{_TOWN_WORD}(?:[ \t]+(?:(?i:nad|pod|n\.|k\.)[ \t]+)?{_TOWN_WORD}){{0,3}}"
 #: The town after a Polish postcode on the same line: "26-600 Radom", "UL. LIPOWA 5, 26-600 RADOM".
 #: Places came from the language model alone, which does not read a town written in capitals
 #: unless it knows it, so the town of an address printed in capitals went out in clear.
@@ -358,14 +454,90 @@ TOWN_AFTER_POSTCODE_PATTERN = re.compile(rf"\b\d{{2}}-\d{{3}}[ \t]+(?P<value>{_T
 #: RADOM", "City: Bristol". The colon makes it a field, as with a street; a value in lowercase,
 #: "Miasto: do ustalenia", is none.
 TOWN_FIELD_PATTERN = re.compile(
-    r"(?<![\w.])(?i:miejscowo[śs][ćc]|miasto|miejsce[ \t]+urodzenia|city|town"
+    r"(?<![\w.])(?i:miejscowo[śs][ćc]|miasto|miejsce[ \t]+ur(?:odzenia\b|\.)|city|town"
     r"|place[ \t]+of[ \t]+birth|birthplace)"
-    rf"[ \t]*:[ \t]*(?P<value>{_TOWN})"
+    rf"{_WHOSE}[ \t]*:[ \t]*(?P<value>{_TOWN})"
 )
+_LIST_ITEM = r"(?:[-*+\u2022]|\d{1,2}[.)])[ \t]+"
+#: The same field without its colon, "Miasto Radom", from the start of a line or after a comma to
+#: the end of the line or the next comma: "Miasto Radom ogłosiło przetarg" is an office. What the
+#: line holds may still be one, so :func:`_town_of_a_form` looks at the town and the lines beside.
+#: "City Hall" over a phone number is no town, so the English "city" needs its colon.
+TOWN_WITHOUT_COLON_PATTERN = re.compile(
+    rf"(?m)(?:^|(?<=[,;|]))[ \t]*(?P<item>{_LIST_ITEM})?"
+    r"(?i:miejscowo[śs][ćc]|miasto|miejsce[ \t]+ur(?:odzenia\b|\.)"
+    rf"|place[ \t]+of[ \t]+birth|birthplace)[ \t]+(?P<value>{_TOWN})(?=[ \t]*(?:[,;|\r]|$))"
+)
+#: The seat of a company, "z siedzibą w Kielcach" or "Siedziba: Kielce", and where a contract was
+#: made, "zawarta 3 marca 2025 r. w Radomiu pomiędzy". See _locate_town.
+TOWN_OF_A_SEAT_PATTERN = re.compile(
+    rf"(?:(?i:\bz\s+siedzib[ąa]\s+we?)\s+|(?i:\bzawart(?:a|y|e|ej|ego)\b)[^\n;]{{0,40}}?\s(?i:we?)\s+"
+    rf"(?={_TOWN}\s*+(?:,\s*+)?+(?i:po)?(?i:między)\b))(?P<seat>{_TOWN})"
+    rf"|(?i:\bsiedziba){_WHOSE}[ \t]*:[ \t]*(?P<value>{_TOWN})"
+    rf"(?![\w-]|[ \t]+(?:{_TOWN_WORD}[ \t]+){{0,3}}\d)"
+)
+#: The date line of a letter, "Kielce, dnia 4 marca 2026 r.", which holds nothing else. Without
+#: "dnia" the town has a comma after it and is one of the list. See :func:`_locate_town`.
+_WRITTEN_DAY = (
+    rf"\d{{1,2}}(?:[ \t]+(?i:{_MONTHS})[ \t]+|\.\d{{2}}\.)(?:19|20)\d\d(?:[ \t]*(?:r\.|roku))?"
+)
+TOWN_OF_A_LETTER_PATTERN = re.compile(
+    rf"(?m)^[ \t]*(?P<value>{_TOWN})(?:[ \t]{{0,3}},[ \t]{{1,3}}(?P<day>(?i:dnia|dn\.)[ \t]+)?"
+    rf"|[ \t]{{1,3}}(?P<bare>(?i:dnia|dn\.)[ \t]+)){_WRITTEN_DAY}[ \t]*\r?$"
+)
+#: The seat and the address in an extract of the court register: "kraj POLSKA, woj. ŚWIĘTOKRZYSKIE,
+#: gmina KARLINO, miejsc. KARLINO", "ul. OGRODOWA, nr 7, lok. 2, miejsc. KARLINO, kod 78-230, poczta
+#: KARLINO". Its other fields on the line are what makes the words labels.
+ADDRESS_OF_AN_EXTRACT_PATTERN = re.compile(
+    rf"(?<![^\W_])(?P<value>(?i:{_STREET})(?:\.\s*|\s+){_NAME_PART}{_MORE_STREET_WORDS}"
+    r"\s?,\s?(?i:nr)\s+\d{1,4}[A-Za-z]?(?:\s?,\s?(?i:lok)\.?\s+\d{1,4}[A-Za-z]?)?)(?=\s?,)"
+)
+TOWN_OF_AN_EXTRACT_PATTERN = re.compile(
+    rf"(?<=,)[ \t]*(?i:miejsc\.|miejscowo[śs][ćc]|gmina|powiat|poczta)[ \t]+"
+    rf"(?P<value>{_TOWN})(?=[ \t]*(?:,|\r?$))",
+    re.MULTILINE,
+)
+_FIELD_OF_AN_EXTRACT = re.compile(r"(?i)\b(?:woj\.|kod[ \t]+\d{2}-\d{3})")
+_SEAT_WORD = re.compile(r"[Ss]iedzib|SIEDZIB|[Zz]awart|ZAWART")
+_ENDS_IN_A_DAY = re.compile(r"(?:19|20)\d\d(?:[ \t]*(?:r\.|roku))?[ \t]*\r?(?:\n|\Z)")
+#: What a text must hold for a rule to find anything in it, for rules most texts have no use for.
+_LOOKED_FOR_FIRST: dict[re.Pattern[str], Needed] = {
+    TOWN_OF_A_SEAT_PATTERN: _SEAT_WORD,
+    TOWN_OF_AN_EXTRACT_PATTERN: _FIELD_OF_AN_EXTRACT,
+    ADDRESS_OF_AN_EXTRACT_PATTERN: _FIELD_OF_AN_EXTRACT,
+    TOWN_OF_A_LETTER_PATTERN: _ENDS_IN_A_DAY,
+}
+#: The towns of the list beside first names, by their first word and folded.
+_LISTED_TOWNS = frozenset(_words(_beside_names.TOWNS))
+_WITHOUT_POLISH_LETTERS = str.maketrans("ąćęłńóśźż", "acelnoszz")
+#: The whole names of the other towns, for a line that says no more than "Miasto Karlino". Of the
+#: words that are adjectives too, "Miasto Nowe", none is a town there.
+_OTHER_TOWNS = (
+    frozenset(_words(_beside_names.SMALLER_TOWNS))
+    | frozenset(" ".join(name.split()) for name in _beside_names.TOWNS_AFTER_THEIR_LABEL.split(","))
+) - {"czarne", "dobra", "dobre", "nowe", "wysoka"}
+#: Words before a date that name no town: "Uwaga, dnia 5 maja 2026".
+_OPENS_A_NOTE = frozenset(
+    _words("uwaga termin data spotkanie zebranie protokół umowa pismo decyzja uchwała witam proszę")
+)
+#: What a person's form has beside the town, and what the letterhead or the contract of a town
+#: council has: "Miasto Radom, reprezentowane przez Prezydenta", "Miasto Radom" over its NIP.
+_FIELD_OF_A_PERSON = re.compile(
+    r"(?i)(?:ulica|adres|kod(?:[ \t]+pocztowy)?|(?:nr|numer)[ \t]+(?:domu|lokalu|mieszkania)|kraj"
+    r"|wojew[óo]dztwo|imi[ęe]|imiona|nazwisko|pesel|data[ \t]+urodzenia|tel(?:efon)?|e-?mail"
+    r"|obywatelstwo|street|address|postcode|zip|country|name|surname|phone|\d{2}-\d{3})(?!\w)"
+)
+_BESIDE_AN_OFFICE = re.compile(
+    r"(?i)(?:nip|regon|krs|urz[ąa]d|prezydent|burmistrz|rada|reprezentowan\w*|zwan\w*"
+    r"|z[ \t]+siedzib|zamawiaj|wykonawc|sprzeda|nabywc|kupuj|wynajmuj|umow|zarz[ąa]dzeni|uchwa[łl])"
+)
+#: How much of the text on either side of such a field is looked at.
+_BESIDE_A_TOWN = 120
 #: Words that start no town: units after a number range, "10-200 PLN", "50-100 MB", and the
 #: pronouns a form capitalises to address its reader, "kod pocztowy 50-223 Twojego miejsca".
 _NEVER_A_TOWN = frozenset(
-    {"pln", "zł", "eur", "usd", "gbp", "chf", "sek", "nok", "dkk", "czk", "huf", "uah"}
+    {"kraj"}  # "Siedziba: kraj POLSKA, woj. ..." in an extract of the court register
+    | {"pln", "zł", "eur", "usd", "gbp", "chf", "sek", "nok", "dkk", "czk", "huf", "uah"}
     | {"kb", "mb", "gb", "tb", "kbps", "mbps", "gbps", "hz", "khz", "mhz", "ghz", "kw", "kwh"}
     | {"km", "kg", "szt", "sztuk", "osób", "lat", "dni", "min", "zl", "ms"}
     | {"ty", "ciebie", "tobie", "tobą", "twój", "twoja", "twoje", "twojego", "twojej", "twojemu"}
@@ -384,7 +556,7 @@ _NOT_PART_OF_A_TOWN = frozenset(
 _STREET_IN_AN_OBLIQUE_CASE = re.compile(r"(?:ej|a|ego|i|y|u|ów)$")
 #: The endings of a town after "w": "Krakowie", "Gdańsku", "Łodzi", "Katowicach", "Zielonej Górze",
 #: "Nowym Sączu". "Polsce" and "Teams" have none; countries in -ii or -ji are left out as well.
-_TOWN_IN_THE_LOCATIVE = re.compile(r"(?:ie|u|i|y|ach|ej|ym|im)$")
+_TOWN_IN_THE_LOCATIVE = re.compile(r"(?:ie|u|i|y|ach|ej|ym|im|zakopanem)$")
 _NOT_A_TOWN = frozenset(
     {"europie", "litwie", "łotwie", "ukrainie", "kanadzie", "chinach", "indiach", "czechach"}
     | {"stanach", "emiratach", "niemczech", "włoszech", "węgrzech"}
@@ -467,11 +639,141 @@ _DATE_VALUE = (
     rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+(?i:{_EN_MONTHS})\.?,?\s+\d{{4}}"
     rf"|(?i:{_EN_MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}"
 )
+#: A year of two digits after a month's name, "12 maja 85", from 1930 on: "urodziny 12 maja 18:00"
+#: is an hour, and "urodziny 12 maja 40 osób" a count.
+_SHORT_YEAR = (
+    r"['\u2019]?[3-9]\d(?![\d:]|[.,]\d|[ ]?%"
+    r"|[ ]+(?:os[óo]b|lat|z[łl]|go[śs]ci|dzieci|sztuk|minut|km|PLN)(?!\w))"
+)
+_ROMAN_MONTH = r"(?:XI{0,2}|IX|IV|VI{0,3}|I{1,3})"
+#: A birth date is also written in capitals, "12 MARCA 1985", with the month in Roman numerals,
+#: "12 III 1985", with a year of two digits, "12.03.85", or from the year, "1985/03/12". Such text
+#: is a date only after its label: "10.12.24" is a version or a section as often.
+_BIRTH_DATE_VALUE = (
+    rf"{_DATE_VALUE}|\d{{1,2}}\s+(?i:{_MONTHS})\s+\d{{4}}"
+    r"|\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)\d\d"
+    rf"|\d{{1,2}}(?:-?go|\.)\s+(?i:{_MONTHS})\s+\d{{4}}"
+    rf"|\d{{1,2}}[. ]\s?{_ROMAN_MONTH}[. ]\s?(?:\d{{4}}|{_SHORT_YEAR})"
+    r"|(?:19|20)\d\d[./-]\d{1,2}[./-]\d{1,2}"
+    r"|(?:0?[1-9]|[12]\d|3[01])(?P<between>[.\-/])(?:0?[1-9]|1[0-2])(?P=between)\d{2}"
+    rf"|\d{{1,2}}\s+(?i:{_MONTHS})\s+{_SHORT_YEAR}"
+)
+#: Days in front of a date that lend them its year and mostly its month too: "12 i 14 maja 1985",
+#: "12, 13 oraz 14.05.1985", "12 maja i 14 czerwca 1985", "12/13 maja 1985". They are one value
+#: with that date: "12" as a value of its own would be masked as every 12 of the conversation.
+_DAY = r"(?:[12]\d|3[01]|0?[1-9])(?!\d)"
+_LENT_DAY = (
+    rf"{_DAY}(?:-?go\b|(?:st|nd|rd|th)\b|\.(?=[ ]))?"
+    rf"(?:[ ]+(?i:{_MONTHS}|{_EN_MONTHS})\b|\.(?:1[0-2]|0?[1-9])\b\.?)?"
+)
+_LENDING_DATE = (
+    rf"{_DAY}(?:(?:-?go|\.)?\s+(?i:{_MONTHS})\s+"
+    rf"|(?:st|nd|rd|th)?\s+(?i:{_EN_MONTHS})\.?,?\s+|\.\s?(?:0?[1-9]|1[0-2])\.\s?)(?:19|20)\d\d"
+)
+_DAYS_JOINED = r"(?:\s+(?i:i|oraz|lub|albo|and|or|und)\s+|[ ]?[/\u2013-][ ]?)"
+_DAYS_OF_ONE_DATE = (
+    rf"(?:{_LENT_DAY}(?:{_DAYS_JOINED}|,\s*)){{0,9}}{_LENT_DAY}{_DAYS_JOINED}{_LENDING_DATE}"
+)
+#: The same with a comma alone before the last day, "urodzeni 12, 14 maja 1985". Only after the
+#: words for a birth: in "Sala 5, 14 maja 1985 urodził się Jan" the 5 is no day.
+#: There too a month may be in Roman numerals, "12 V i 14 V 1985", the year of two digits, "12 i 14
+#: maja 85", and the days the ends of a span, "między 12 a 14 maja 1985".
+_BORN_DAY = rf"(?:{_DAY}[. ][ ]?{_ROMAN_MONTH}\b|{_LENT_DAY})"
+_BORN_DATE = (
+    rf"(?:{_LENDING_DATE}|{_DAY}[. ][ ]?{_ROMAN_MONTH}[. ][ ]?(?:19|20)\d\d"
+    rf"|{_DAY}\s+(?i:{_MONTHS})\s+{_SHORT_YEAR})"
+)
+_LISTED_DAYS = (
+    rf"(?:(?:{_BORN_DAY}(?:{_DAYS_JOINED}|,\s*)){{1,10}}|{_BORN_DAY}\s+(?i:a|do)\s+){_BORN_DATE}"
+)
 #: Words that introduce a birth date: "ur.", "urodzona", "data urodzenia:", "DOB", "geb.", and
 #: the names code gives them, "birthday", "birth_date" or "dateOfBirth".
 _BIRTH_LABEL = (
     r"(?i:\b(?:data[\s_]+urodzenia|urodzon[aey]?|urodz\.|ur\.|urodziny|date[\s_]+of[\s_]+birth"
     r"|dateofbirth|birth[\s_-]?(?:date|day)|born|dob|geburtsdatum|geboren|geb\.))"
+)
+#: The same as a sentence declines and a form widens them: "urodzonego", "urodziła się", "Data i
+#: miejsce urodzenia", "data urodzenia pacjenta (dd.mm.rrrr):".
+_BIRTH_WORDS = (
+    rf"(?:{_BIRTH_LABEL}(?!\w)|(?i:\burodz(?:on(?:ego|emu|ym|ych|ymi|ej|ą)|eni)\b"
+    r"|\b(?:si[ęe][ \t]+)?urodzi[łl](?:am|em|a|y|o)?\b(?:[ \t]+si[ęe]\b)?"
+    r"|\b(?:dat[aęąy][ \t]+i[ \t]+miejsc[ea]m?|miejsc[ea][ \t]+i[ \t]+dat[aęąy]"
+    r"|dat[ęąy]|dacie|dzie[ńn])"
+    r"[ \t]+urodzenia|\bdata[ \t]+ur(?:\.|(?=[ \t]*[:=]))))"
+)
+#: Whose date it is and how to write it, before the colon.
+_BIRTH_WHOSE = (
+    r"(?:[ \t]+to(?=[ \t])|(?:[ \t]+(?!i\b|w\b|na\b)[a-ząćęłńóśźż]{3,20}){1,2}(?=[ \t]*[:(]))?"
+    r"(?:[ \t]*\([^()\n]{1,30}\))?"
+)
+#: The place that may stand between the words and the date, "urodzony w Radomiu 12.03.1985", or
+#: whose date it is, "urodzeni: Anna - 12.03.1985", on their line: in a table the line under "Data
+#: urodzenia" starts with another column.
+_BIRTH_PLACE = rf"(?:(?<![\n\t])(?:(?i:we?)[ ]+)?{_TOWN}[ ]*+(?:[,:-][ ]*+)?+)?"
+
+#: The words above where they speak of more than one person, so of more than one date: "urodzeni
+#: 12.03.1985 i 14.05.1987", "Daty urodzenia: ...".
+_BIRTHS = re.compile(
+    r"(?i:urodz(?:eni|one|onych|onymi?)\b|urodzi[łl][yi]\b|dat(?:y|ach|ami|om)?[ \t]+urodzenia)"
+)
+#: The year's abbreviation after a date, and a remark in brackets, "12.03.1985 r. (córka)".
+_AFTER_DATE = r"(?:[ \t\u00a0]*(?i:r\.|(?:roku|r)\b))?(?:[ \t\u00a0]*\([^()\n]{1,30}\))?"
+#: One more date in the list a birth date opens.
+_NEXT_BIRTH_DATE = re.compile(
+    rf"{_AFTER_DATE}(?:[ \t\u00a0]*(?P<comma>[,;&/])(?:[ \t\u00a0]*(?P<and>(?i:i|oraz|and|und)\b))?"
+    r"|[ \t\u00a0]*(?:[ \t\u00a0]|\r?\n[ \t\u00a0]*)(?P<or>(?i:i|oraz|a[ ]+tak[żz]e|and|und)\b))"
+    r"\s{1,4}(?i:(?:w[ ]+)?dni(?:u|ach)[ ]+|dnia[ ]+)?"
+    rf"(?P<name>{_NAME_PART}(?:[ ]+{_NAME_PART})?[ ]*[:\u2013-]?[ ]+)?"
+    rf"(?P<value>{_DAYS_OF_ONE_DATE}|{_BIRTH_DATE_VALUE})(?!\d)"
+)
+#: What may follow the last date of a list: its end, or where the people live. "ur. 12.03.1985
+#: i 14.05.2024 zatrudniony" goes on with a date of something else.
+_LIST_ENDS = re.compile(
+    rf"{_AFTER_DATE}[ \t\u00a0]*(?:$|[\r\n,;.:)|\]\"']|(?i:i|oraz|and|und|zam)\b)"
+)
+
+#: A date in front of the words that say what day it was: "W dniu 12.03.1985 r. urodził się Jan",
+#: "12 marca 1985 roku w Radomiu urodziła się Anna", "12.03.1985 (data urodzenia)". The verb is in
+#: lowercase or all in capitals, since "Umowa z 12.03.2024 r. Urodziła się w Radomiu" is two
+#: sentences, and no date of its own follows it: "umowa z 12.03.2024 urodził się 5.04.1985". A
+#: count of births, "12.03.2024 urodziło się 15 dzieci", and an idea that was born are nobody's.
+_SPACED = r"(?:[ \t\u00a0]+(?:\r?\n[ \t\u00a0]*)?|[ \t\u00a0]*\r?\n[ \t\u00a0]*)"
+_BORN_AFTER = (
+    r"(?:(?:si[ęe][ ]+)?urodzi[łl](?:[ao]|[ay]m|em|y|i)?(?:[ ]+si[ęe])?\b"
+    r"|(?:SI[ĘE][ ]+)?URODZI[ŁL](?:[AO]|[AY]M|EM|Y|I)?(?:[ ]+SI[ĘE])?\b"
+    r"|przy(?:szed[łl]|sz[łl][aoy])[ ]+na[ ]+[śs]wiat\b"
+    r"|na[ ]+[śs]wiat[ ]+przy(?:szed[łl]|sz[łl][aoy])\b"
+    r"|PRZY(?:SZED[ŁL]|SZ[ŁL][AOY])[ ]+NA[ ]+[ŚS]WIAT\b"
+    r"|urodz(?:on[yae]|eni)[ ]+zosta(?:[łl][ao]?|li)\b"
+    r"|zosta(?:[łl][ao]?|li)[ ]+urodz(?:on[yae]|eni)\b)"
+)
+_NOBODYS_BIRTH = (
+    rf"(?!(?i:[ ]+si[ęe]\b)?{_SPACED}"
+    rf"(?:(?i:pomys[łl]|projekt|ide[ai]|plan)\b"
+    rf"|(?:(?i:we?)[ ]+{_NAME_PART},?[ ]+)?(?i:(?:w[ ]+)?dniu[ ]+|dnia[ ]+)?\d))"
+)
+_BIRTH_DATE_BEFORE = re.compile(
+    r"(?P<day>(?i:\bw[ \u00a0]+dniu[ \u00a0]+))?(?<![\w./-])"
+    rf"(?P<value>{_DAYS_OF_ONE_DATE}|{_BIRTH_DATE_VALUE})(?!\d)"
+    r"(?:[ \t\u00a0]*(?i:r\.|(?:roku|rok|r)\b))?"
+    r"(?:"
+    rf"(?:,?{_SPACED}(?i:we?)[ ]+{_TOWN},?)?"
+    # "W dniu 12.03.1985 r. Jan Nowak urodził się": the name stands between
+    rf"(?:(?(day){_SPACED}{_NAME_PART}(?:[ ]+{_NAME_PART}){{0,2}}|(?!)))?"
+    rf"{_SPACED}(?:[-\u2014][ ]+)?{_BORN_AFTER}{_NOBODYS_BIRTH}"
+    r"|[ \t\u00a0]*(?:\(|[ ](?:to|jest|[-\u2013\u2014])[ ]+(?:jest[ ]+)?)"
+    r"(?i:(?:jego|jej|ich)[ ]+)?(?i:dat[aą]|dzie[ńn]|dniem)[ ]+(?i:urodzenia|urodzin)\b"
+    r"(?![ \t]*[:=]|[ \t]+\d)"
+    r"|[ \t\u00a0]*\((?i:ur\.|urodz\.|born)\)"
+    r")"
+)
+#: The same in English, "On 12 March 1985 Jan Nowak was born": who was born is a pronoun or has two
+#: names at least, since "On 12 March 2024 Polanon was born" is a product's day.
+_BORN_IN_ENGLISH = re.compile(
+    rf"(?<![\w./-])(?P<value>{_DATE_VALUE})(?!\d),?[ ]+"
+    rf"(?:(?i:he|she|I|they)"
+    rf"|(?!(?:The|Our|Project|Team|Company)\b){_NAME_PART}(?:[ ]+{_NAME_PART}){{1,3}})"
+    r"[ ]+(?:was|were)[ ]+born\b(?![ ]+(?:on|in)[ ]+\d)"
 )
 
 #: Registered IBAN length per country (ISO 13616 / the SWIFT IBAN registry). An IBAN is often
@@ -505,37 +807,61 @@ _DOCUMENT_SERIES = frozenset(
     | {"ZK", "ZD", "ZW", "ZO", "RK", "WB", "NK"}
 )
 
-#: Words that end right before an ID card number: "dowód osobisty nr", "seria i numer:".
+#: What may stand between a label and its value: a word for a number, "to", or whose it is and a
+#: colon, "PESEL klienta:". See _WHOSE.
+_LABEL_END = (
+    r"(?:[ \t]+to|(?:[ \t]+[a-ząćęłńóśźż]{3,20}){1,2}(?=[ \t]*:))?\.?"
+    r"(?:[ \t]*\([^()\n]{1,30}\)(?=[ \t]*:))?\s*(?:(?:[-=]>|[:(-])\s*)?$"
+)
+#: Words that end right before an ID card number: "dowód osobisty nr", "seria i numer:", "dowodem
+#: osobistym o numerze", "dow. os.".
 _ID_CARD_LABEL = re.compile(
-    r"(?i)(?:dow[oó]d\w*|seri[aięy]\w*|identity\s+card|id\s+card)"
-    r"(?:\s+(?:osobist\w*|i\s+numer\w*|nr|no|number|numer\w*|to))*\.?\s*[:-]?\s*$"
+    r"(?i)(?:dow[oó]d\w*|dow\.(?:\s*os(?:ob)?\.)?|seri[aięy]\w*|identity\s+card|id\s+card)"
+    r"(?:[\s:,]+(?:osobist\w*|seri[aięy]|(?:i|o)\s+(?:numer\w*|nr)|nr|no|number|numer\w*|to)\.?){0,4}"
+    rf"{_LABEL_END}"
 )
 #: Words that end right before a passport number: "nr paszportu:", "passport no.".
 _PASSPORT_LABEL = re.compile(
-    r"(?i)(?:paszport\w*|passport)(?:\s+(?:nr|no|numer|number|to))?\.?\s*[:-]?\s*$"
+    r"(?i)(?:paszport\w*|passport)"
+    r"(?:[\s:,]+(?:seri[aięy]|(?:i|o)\s+numer\w*|nr|no|numer\w*|number|to)\.?){0,3}"
+    rf"{_LABEL_END}"
+)
+#: Words that end right before a product's code: "SKU AB1234567", "nr kat. AB1234567", "kod
+#: produktu: AB1234567", "EAN 5901234123457". A passport or a card is never called so.
+_PRODUCT_LABEL = re.compile(
+    r"(?i)(?<!\w)(?:sku|ean(?:-?(?:8|13))?|gtin|upc|isbn|p/n|part\s+(?:no|number)\.?"
+    r"|(?:nr|numer|kod)\.?\s+(?:kat\.|katalogow\w+|produktu|towaru|cz[ęe][śs]ci|artyku[łl]u)"
+    r"|kod\s+kreskowy|symbol\s+(?:produktu|towaru))"
+    r"(?:\s+(?:nr|numer|to))?\s*[:=#]?\s*\Z"
 )
 #: Words that end right before a PESEL: "PESEL:", "nr PESEL", "numer PESEL to", and the social
 #: insurance number a translated form asks for, which in Poland is the PESEL.
 _PESEL_LABEL = re.compile(
     r"(?i)(?:pesel\w*|(?:nr|numer\w*)\.?\s+ubezpieczenia(?:\s+społeczn\w*)?)"
-    r"(?:\s+(?:nr|numer|to))?\.?\s*[:(-]?\s*$"
+    rf"(?:\s+(?:nr|numer))?{_LABEL_END}"
+)
+#: A KRS number after its label, with its leading zeros or without: "KRS nr 123456".
+LABELLED_KRS = re.compile(
+    r"(?i)\bKRS(?:\s*(?:pod\s+)?(?:nr|numer\w*|no|number)\.?|\s+to"
+    r"|(?:\s+[a-ząćęłńóśźż]{3,20}){1,2}(?=\s*:))?[\s:=#-]*"
+    r"(?P<value>\d{5,10})\b"
 )
 #: Words that end right before a KRS number: "KRS", "KRS nr", "wpisana do KRS pod numerem".
-_KRS_LABEL = re.compile(r"(?i)\bKRS(?:\s*(?:pod\s+)?(?:nr|numer\w*|no|number)\.?)?[\s:#-]*$")
+_KRS_LABEL = re.compile(r"(?i)\bKRS(?:\s*(?:pod\s+)?(?:nr|numer\w*|no|number)\.?|\s+to)?[\s:#-]*$")
 #: Words that end right before a NIP: "NIP:", "nr NIP", "NIP UE". A label starts a word.
-_NIP_LABEL = re.compile(r"(?i)(?<![^\W\d_])nip(?:\s+(?:ue|nr|numer|to))?\.?\s*[:(-]?\s*$")
+_NIP_LABEL = re.compile(rf"(?i)(?<![^\W\d_])nip(?:\s+(?:ue|nr|numer))?{_LABEL_END}")
 #: Words that end right before a payment card's number: "numer karty kredytowej", "nr karty:",
 #: "karta płatnicza nr", "card number".
 _CARD_LABEL = re.compile(
     r"(?i)(?:(?:nr|numer\w*)\.?\s+kart\w*(?:\s+(?:kredytow|płatnicz|debetow)\w*)?"
     r"|kart[aą]\s+(?:kredytow|płatnicz|debetow)\w*(?:\s+(?:nr|numer))?"
-    r"|(?:credit\s+|debit\s+)?card\s+(?:no|number))\.?\s*[:(-]?\s*$"
+    rf"|(?:credit\s+|debit\s+)?card\s+(?:no|number)){_LABEL_END}"
 )
 #: Phone labels: a nine-digit REGON-looking number after these is a phone (#8). A label starts a
 #: word, so the "tel" that ends "hotel" is none.
 _PHONE_LABEL = re.compile(
     r"(?i)(?<![^\W\d_])(?:tel(?:\.\s*kom\.?|\.)?|kom\.?|telefon\w*|komórk\w*|fax|phone)"
-    r"\s*[:-]?\s*$"
+    r"\s*(?:[:-]\s*)?$"
 )
 #: How far back a label is looked for: one short phrase, never the previous sentence.
 _LABEL_REACH = 40
@@ -547,6 +873,7 @@ _PLATE_LABEL = (
     r"|tablic\w*(?:\s+rejestracyjn\w*)?"
     r"|rejestracj\w*)"
     r"(?:\s+(?:pojazdu|samochodu|auta|motocykla|przyczepy))?"
+    r"(?:\s+to(?=\s)|(?:\s+[a-ząćęłńóśźż]{3,20}){1,2}(?=\s*:))?"
 )
 
 #: A land register number in its electronic form, the slashes perhaps spaced: "WA1M/00012345/6".
@@ -555,7 +882,7 @@ _LAND_REGISTER_VALUE = r"[A-Za-z]{2}\d[A-Za-z]\s?/\s?\d{8}\s?/\s?\d"
 #: "w księdze wieczystej KW o numerze".
 _LAND_REGISTER_LABEL = (
     r"(?i:(?:\b(?:nr|numer)\.?\s+)?(?:\bKW\b|\bksi[ęe]g\w*\s+wieczyst\w*)"
-    r"(?:\s+(?:KW|nr|numer\w*|o\s+numerze)\.?)*)\s*[:-]?\s*"
+    r"(?:\s+(?:KW|nr|numer\w*|o\s+numerze)\.?){0,4})\s*(?:[:-]\s*)?"
 )
 
 #: One parcel number: the parcel and its divisions, "123", "123/4" or "123/4/2". Not the start of
@@ -576,7 +903,7 @@ _SLASHED_PARCEL_LIST = rf"{_SLASHED_PARCEL}(?:{_PARCEL_JOINT}{_SLASHED_PARCEL})*
 _PARCEL_NAME = r"dzia[łl](?:k\w*|ce|ek)"
 #: The register a parcel's number is kept in, cut short as it is next to "dz.": "ew.", "ewid.",
 #: "geod.".
-_PARCEL_REGISTER_SHORT = r"(?:(?:ew(?:id)?|geod)\.\s*)?"
+_PARCEL_REGISTER_SHORT = r"(?:(?:ew(?:id)?|geod)\.\s*+)?"
 #: The same written out too, next to "działka" or to the word for a number: "ewidencyjna",
 #: "o numerze ewidencyjnym", "numer geodezyjny", "nr ew.".
 _PARCEL_REGISTER = r"(?:ewidencyjn\w*|geodezyjn\w*|(?:ew(?:id)?|geod)\.)"
@@ -605,7 +932,7 @@ _PARCEL_NUMBER_WORD = (
 #: with a slash that are none either.
 _PARCEL_AFTER_NAME = (
     rf"(?i:\b{_PARCEL_NAME}{_PARCEL_KIND})"
-    rf"(?:(?i:{_PARCEL_NUMBER_WORD})\s*:?\s*(?P<value>{_PARCEL_LIST})"
+    rf"(?:(?i:{_PARCEL_NUMBER_WORD})\s*(?::\s*)?(?P<value>{_PARCEL_LIST})"
     rf"|(?:\s*:\s*|\s+)(?P<slashed>{_SLASHED_PARCEL_LIST}))"
 )
 #: The abbreviation and the reversed order: "dz. nr 123/4", "dz. ew. 12/3", "dz. nr ewid. 123/4",
@@ -613,9 +940,9 @@ _PARCEL_AFTER_NAME = (
 #: 45/7", "numer ewidencyjny działki: 245".
 _PARCEL_AFTER_ABBREVIATION = (
     r"(?i:"
-    rf"\bdz\.\s*{_PARCEL_REGISTER_SHORT}(?:(?:o\s+)?nr\.?\s*)?{_PARCEL_REGISTER_SHORT}"
-    rf"|\bdz\s+{_PARCEL_REGISTER_SHORT}nr\.?\s*{_PARCEL_REGISTER_SHORT}"
-    rf"|\b(?:nr|numer\w*)\.?(?:\s+{_PARCEL_REGISTER})?\s+{_PARCEL_NAME}{_PARCEL_KIND}\s*"
+    rf"\bdz\.\s*+{_PARCEL_REGISTER_SHORT}(?:(?:o\s+)?nr\.?\s*+)?{_PARCEL_REGISTER_SHORT}"
+    rf"|\bdz\s+{_PARCEL_REGISTER_SHORT}nr\.?\s*+{_PARCEL_REGISTER_SHORT}"
+    rf"|\b(?:nr|numer\w*)\.?(?:\s+{_PARCEL_REGISTER})?\s+{_PARCEL_NAME}{_PARCEL_KIND}\s*+"
     r")"
     rf":?\s*(?P<value>{_PARCEL_LIST})"
 )
@@ -642,7 +969,7 @@ _PROSECUTOR_CASE = (
 #: sygnaturą", "nr akt".
 _CASE_LABEL = (
     r"(?i:\bsyg(?:n|natur\w*)?\.?(?:\s+akt)?(?:\s+(?:sprawy|post[ęe]powania))?"
-    r"(?:\s+(?:nr|numer))?|\bnr\s+akt)\.?\s*[:-]?\s*"
+    r"(?:\s+(?:nr|numer))?|\bnr\s+akt)\.?\s*(?:[:-]\s*)?"
 )
 #: After its label a case number needs no Roman numeral: a bailiff's "Km 123/24", a
 #: Constitutional Tribunal's "K 12/23", an electronic writ's "Nc-e 1234/25".
@@ -665,14 +992,16 @@ _BAILIFF_CASE = rf"\b(?<!\d[ \t\u00a0]){_BAILIFF_REPERTORY}\.?[ \t\u00a0]*{_CASE
 #: km 1532/23", "komornik km 1532/23". Without them "km 12/24" is a kilometre.
 _BAILIFF_LABEL = (
     rf"(?:{_CASE_LABEL}|(?i:\b(?:spraw(?:ie|ach|om|[ayęeą])?|egzekuc\w*|komorni(?:k|cz)\w*)\b"
-    r"(?:\s+(?:egzekucyjn\w*|komornicz\w*))?(?:\s+(?:nr|numer)\b\.?)?)\s*[:-]?\s*)"
+    r"(?:\s+(?:egzekucyjn\w*|komornicz\w*))?(?:\s+(?:nr|numer)\b\.?)?)\s*(?:[:-]\s*)?)"
 )
 _LABELLED_BAILIFF_CASE = (
     rf"{_BAILIFF_LABEL}(?P<value>(?i:{_BAILIFF_REPERTORY})\.?[ \t\u00a0]*{_CASE_TAIL})"
 )
 #: A notarial deed's number in the notary's repertory A: "Repertorium A nr 1234/2024", "Rep. A
 #: 1234/2024".
-_NOTARIAL_DEED = r"(?i:\brep(?:ertorium)?\.?\s*A)\s*(?i:nr|numer)?\.?\s*(?P<value>\d{1,6}/\d{4})"
+_NOTARIAL_DEED = (
+    r"(?i:\brep(?:ertorium)?\.?\s*A)\s*(?:(?:(?i:nr|numer)\.?|\.)\s*)?(?P<value>\d{1,6}/\d{4})"
+)
 
 #: A degree to the third decimal or finer, a point to a hundred metres or closer: a house. A
 #: sign, the typographic minus too, may stand before it, and a degree sign after it.
@@ -718,11 +1047,14 @@ ARC_COORDINATE_PAIR_PATTERN = re.compile(
 )
 #: Words that end right before a point's coordinates: "GPS:", "współrzędne geograficzne",
 #: "lokalizacja (WGS84):", "lat/lng". "lat" alone is the Polish for "years": "67 lat".
+#: The repeats are possessive and few: read in two ways each, "gps(geograficzn1" written 22 times
+#: took 5 s, twice as long with every further one. Letters only follow "geograficzn", so a number
+#: glued to the label is still read.
 _COORDINATES_LABEL = (
     r"(?i:\b(?:gps|wsp[óo][łl]rz[ęe]dn\w*|koordynat\w*|lokalizacj\w*"
     r"|lat\s*[/,]\s*(?:lng|lon|long)|coordinates|coords)\b"
-    r"(?:\s*\(?(?:gps|wgs\s?-?84|geograficzn\w*|geogr\.)\)?)*)"
-    r"\s*(?:[:=]|-(?!\d))?\s*[(\[]?\s*"
+    r"(?:\s*\(?(?:gps|wgs\s?-?84|geograficzn[^\W\d]*+|geogr\.)\)?){0,6}+)"
+    r"\s*+(?:(?:[:=]|-(?!\d))\s*+)?(?:[(\[]\s*+)?"
 )
 #: After its label a pair may take a Polish decimal comma, and only a space between its numbers:
 #: "współrzędne: 50,0413 21,9990".
@@ -744,9 +1076,9 @@ _COORDINATE_KEY = (
 #: A latitude and a longitude under keys of their own, in either order: "lat": 50.0413, "lng":
 #: 21.9990, as a smart home's or a weather service's JSON gives a place.
 KEYED_COORDINATES_PATTERN = re.compile(
-    rf"(?i:(?P<first_key>{_COORDINATE_KEY}))[\"']?\s*[:=]?\s*[\"']?"
-    r"(?P<first>[-+\u2212]?\d{1,3}[.,]\d{3,15})(?!\d)[\"']?\s*[,;&]?\s*[\"']?"
-    rf"(?i:(?P<second_key>{_COORDINATE_KEY}))[\"']?\s*[:=]?\s*[\"']?"
+    rf"(?i:(?P<first_key>{_COORDINATE_KEY}))[\"']?\s*(?:[:=]\s*)?[\"']?"
+    r"(?P<first>[-+\u2212]?\d{1,3}[.,]\d{3,15})(?!\d)[\"']?\s*(?:[,;&]\s*)?[\"']?"
+    rf"(?i:(?P<second_key>{_COORDINATE_KEY}))[\"']?\s*(?:[:=]\s*)?[\"']?"
     r"(?P<second>[-+\u2212]?\d{1,3}[.,]\d{3,15})(?![\w]|[.,]\d)"
 )
 #: Coordinates in a map's link: "maps?q=50.0413,21.9990", "@50.0413,21.9990,17z",
@@ -762,7 +1094,7 @@ MAP_LINK_COORDINATES_PATTERN = re.compile(
 #: characters and two of a checksum, "5260000005-20250626-0A1B2C3D4E5F-F9".
 _KSEF_VALUE = r"\d{10}-20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-(?i:[0-9A-F]{12}-[0-9A-F]{2})"
 #: Words that end right before a KSeF number: "KSeF", "numer KSeF:", "nr KSeF faktury".
-_KSEF_LABEL = r"(?i:\bKSeF\b(?:\s+(?:nr|numer\w*|no|number|id|faktury))*\.?)\s*[:#-]?\s*"
+_KSEF_LABEL = r"(?i:\bKSeF\b(?:\s+(?:nr|numer\w*|no|number|id|faktury))*\.?)\s*(?:[:#-]\s*)?"
 
 #: Letters of a department's symbol, the Polish ones included.
 _UPPER = "A-ZĄĆĘŁŃÓŚŹŻ"
@@ -787,7 +1119,7 @@ _CASE_REFERENCE = (
 #: znaku", "znak pisma".
 _CASE_REFERENCE_LABEL = (
     r"(?i:\b(?:(?:nasz|wasz|pana|pani|państwa)\s+)?znak(?:u|iem)?"
-    r"(?:\s+(?:sprawy|pisma|akt))?)\s*[:-]?\s*"
+    r"(?:\s+(?:sprawy|pisma|akt))?)\s*(?:[:-]\s*)?"
 )
 #: After its label a case reference may be in lowercase, its initials too, lack its department's
 #: symbol or end in a year of two digits: "znak: gk.6730.123.2024.ab", "znak sprawy: 6730.123.24".
@@ -804,6 +1136,13 @@ def _boxed(digits: int) -> str:
     return rf"(?<!\d)(?<!\d )\d(?: \d){{{digits - 1}}}(?! ?\d)"
 
 
+#: The area codes of Polish landlines and the first two digits of Polish mobiles.
+_AREA_CODE = r"(?:1[2-8]|2[2-59]|3[2-4]|4[1-46]|5[24-689]|6[1-35-8]|7[14-7]|8[1-79]|9[145])"
+_MOBILE_PREFIX = r"(?:45|5[0137]|6[069]|7[2389]|88)"
+#: "nr" between the letters and the digits of a document's number: "serii ABC nr 123456", "seria
+#: ABC, numer: 123456".
+_SERIES_NR = r"(?:\s?,)?\s{1,3}(?i:nr|numer|(?:i|o)\s{1,3}numer\w{0,3})\.?\s{0,3}:?\s{0,3}"
+
 # ---------- regex guard ----------
 
 #: One detection rule: entity type, pattern, and an optional checksum validator.
@@ -813,41 +1152,93 @@ Rule = tuple[str, re.Pattern[str], Callable[[str], bool] | None]
 #: returns the extents to mask. For rules whose answer is more than yes or no on the matched text.
 Locator = Callable[[str, re.Match[str]], list[tuple[int, int]]]
 
+
+def _where(needed: Needed | str, pattern: re.Pattern[str]) -> re.Pattern[str]:
+    """Return the pattern of a rule, tried only on texts that hold what every match of it does.
+
+    A shape starts with a digit, a dot or a slash, which :mod:`re` looks for without trying the
+    rest: the rule itself, with its lookbehind or its label first, takes ten times as long.
+    """
+    _LOOKED_FOR_FIRST[pattern] = re.compile(needed) if isinstance(needed, str) else needed
+    return pattern
+
+
+#: Pieces of the words before a birth date, one of which all of :data:`_BIRTH_WORDS` hold. "DOB" is
+#: also how "dobrze" starts, and "data ur:" holds none of the others.
+_ANY_BIRTH: tuple[str | re.Pattern[str], ...] = (
+    *("urodz", "ur.", "birth", "born", "gebur", "gebor", "geb."),
+    re.compile(r"dob(?!\w)"),
+    re.compile(r"data[\s_]+ur"),
+)
+#: "lat/lng:" before a pair of coordinates, in lowercase.
+_LATITUDE_AND_LONGITUDE = re.compile(r"lat\s*[/,]")
 PATTERNS: list[Rule] = [
-    ("PESEL", re.compile(r"(?<!\d)\d{11}(?!\d)"), is_valid_pesel),
+    ("PESEL", _where(r"\d{11}", re.compile(r"(?<!\d)\d{11}(?!\d)")), is_valid_pesel),
     # In groups, as the birth date and the serial number, one digit per box, 3-3-3-2 or split
     # anywhere else by a space or a dash: only after a PESEL label, because a date-prefixed order
     # number ("202410-00106") has that shape and passes the checksum one time in ten. See
     # _LOCATORS. Neither neighbour may be another grouped digit, so a longer number is no PESEL.
-    ("PESEL", re.compile(r"(?<!\d)(?<!\d[ -])(?=\d{1,10}[ -])\d(?:[ -]?\d){10}(?![ -]?\d)"), None),
+    (
+        "PESEL",
+        _where(
+            r"\d(?<!\d\d)(?=\d{0,9}[ -])(?:[ -]?\d){10}(?![ -]?\d)",
+            re.compile(r"(?<!\d)(?<!\d[ -])(?=\d{1,10}[ -])\d(?:[ -]?\d){10}(?![ -]?\d)"),
+        ),
+        None,
+    ),
+    # Without the zeros in front, as a spreadsheet or a program that read it as a number leaves it.
+    ("PESEL", _where(r"\d{8}", re.compile(r"(?<!\d)[1-9]\d{7,9}(?!\d)")), None),
     (
         "NIP",
-        re.compile(
-            r"(?<!\d)(?:PL)?\d{3}[- ]?\d{3}[- ]?\d{2}[- ]?\d{2}(?!\d)"
-            r"|(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{2}[- ]?\d{3}(?!\d)"
+        _where(
+            r"\d(?<!\d\d)\d\d[- ]?(?:\d{3}[- ]?\d\d[- ]?\d\d|\d\d[- ]?\d\d[- ]?\d{3})(?!\d)",
+            re.compile(
+                r"(?<!\d)(?:PL)?\d{3}[- ]?\d{3}[- ]?\d{2}[- ]?\d{2}(?!\d)"
+                r"|(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{2}[- ]?\d{3}(?!\d)"
+            ),
         ),
         is_valid_nip,
     ),
-    ("NIP", re.compile(_boxed(10)), is_valid_nip),
-    ("REGON", re.compile(r"(?<!\d)\d{9}(?:\d{5})?(?!\d)"), is_valid_regon),
+    ("NIP", _where(r"\d(?: \d){9}", re.compile(_boxed(10))), is_valid_nip),
+    ("REGON", _where(r"\d{9}", re.compile(r"(?<!\d)\d{9}(?:\d{5})?(?!\d)")), is_valid_regon),
     # A branch REGON written as the company's nine digits and the five-digit branch code apart.
     # A separate rule, so a nine-digit REGON followed by some other number is still found.
-    ("REGON", re.compile(r"(?<!\d)\d{9}[ -]\d{5}(?!\d)"), is_valid_regon),
+    (
+        "REGON",
+        _where(r"\d{9}[ -]\d{5}", re.compile(r"(?<!\d)\d{9}[ -]\d{5}(?!\d)")),
+        is_valid_regon,
+    ),
     # No public checksum, so the label is what makes the match trustworthy. A KRS number is also
     # written without its leading zeros.
     # "KRS 0000123456", "KRS nr 123456", "wpisana do KRS pod numerem 0000123456", "KRS No. 123456".
     (
         "KRS",
-        re.compile(
-            r"(?i)\bKRS(?:\s*(?:pod\s+)?(?:nr|numer\w*|no|number)\.?)?[\s:#-]*"
-            r"(?P<value>\d{5,10})\b"
-        ),
+        _where(("krs",), LABELLED_KRS),
         None,
     ),
     # A lowercase ID card is only taken written together, "abc412345": with a space, a short
     # Polish word and a six-figure number ("dla 120000 osób") would pass the check one time in ten.
-    ("PL_ID", re.compile(r"\b(?:[A-Z]{3} ?|[a-z]{3})\d{6}\b"), None),  # see _LOCATORS
-    ("PL_PASSPORT", re.compile(r"\b(?:[A-Z]{2} ?|[a-z]{2})\d{7}\b"), None),  # see _LOCATORS
+    # A file's name glues one to a word with "_", "skan_ABC412345.pdf". A dash or "nr" between the
+    # letters and the digits counts only after a label: "serii ABC nr 123456", "ABC-123456".
+    (
+        "PL_ID",
+        _where(
+            r"\d{3} ?\d{3}(?!\d)",
+            re.compile(
+                rf"(?<![^\W_])(?:[A-Z]{{3}}(?: ?|[-/]|{_SERIES_NR})\d{{3}} ?\d{{3}}(?![A-Z\d])"
+                r"|[a-z]{3}\d{6}(?![^\W_]))"
+            ),
+        ),
+        None,
+    ),  # see _LOCATORS
+    (
+        "PL_PASSPORT",
+        _where(
+            r"\d{7}\b",
+            re.compile(rf"\b(?:[A-Z]{{2}}(?: ?|-|{_SERIES_NR})|[a-z]{{2}})\d{{7}}\b"),
+        ),
+        None,
+    ),  # see _LOCATORS
     # A driving licence number has a different shape in every country, "01234/15/1234" in Poland,
     # so only its label makes a run of letters and digits one, and so does the label of a
     # tachograph's driver card. It must hold a digit: "prawo jazdy kategorii B" or "prawo jazdy:
@@ -855,84 +1246,174 @@ PATTERNS: list[Rule] = [
     # B"), a remark in brackets ("(jeśli dotyczy)"), a colon, a dash or an opening bracket.
     (
         "DRIVING_LICENCE",
-        re.compile(
-            r"(?i:\b(?:praw(?:o|a|em)\s+jazdy|driv(?:ing|er'?s|er\u2019s)\s+licen[cs]e"
-            r"|kart(?:a|y|ę|ą|cie)\s+kierowcy)"
-            r"(?:\s+kat(?:\.|egorii)\s*[A-Z][A-Z0-9+]*(?:\s*,\s*[A-Z][A-Z0-9+]*)*)?"
-            r"(?:\s+(?:nr|numer|no|number))?\.?)"
-            r"(?:\s*\([^()\n]{1,30}\))?\s*[:#(\u2013\u2014-]?\s*"
-            r"(?P<value>(?=[A-Za-z0-9/-]*\d)[A-Za-z0-9][A-Za-z0-9/-]{3,18}[A-Za-z0-9])(?![\w/-])"
+        _where(
+            ("jazdy", "driv", "kierowcy"),
+            re.compile(
+                r"(?i:\b(?:praw(?:o|a|em)\s+jazdy|driv(?:ing|er'?s|er\u2019s)\s+licen[cs]e"
+                r"|kart(?:a|y|ę|ą|cie)\s+kierowcy)"
+                r"(?:\s+kat(?:\.|egorii)\s*[A-Z][A-Z0-9+]{0,4}(?:\s{0,3},\s{0,3}[A-Z][A-Z0-9+]{0,4}){0,16})?"
+                r"(?:\s+(?:nr|numer|no|number))?\.?)"
+                r"(?:\s*\([^()\n]{1,30}\))?\s*(?:[:#(\u2013\u2014-]\s*)?"
+                r"(?P<value>(?=[A-Za-z0-9/-]*\d)[A-Za-z0-9][A-Za-z0-9/-]{3,18}[A-Za-z0-9])(?![\w/-])"
+            ),
         ),
         None,
     ),
     (
         "IBAN",
-        re.compile(
-            # Groups apart by a space, or by a hyphen as some banks and Word's dashes write them,
-            # or wrapped onto the next line, as a narrow column in a PDF or an e-mail does.
-            r"\b(?i:[A-Z]{2}\d{2}(?:(?:[ -]|\r?\n)?[A-Z0-9]{4}){2,7}"
-            r"(?:(?:[ -]|\r?\n)?[A-Z0-9]{1,4})?)\b"
-            r"|\b\d{2}(?:[ -]?\d{4}){6}\b"
+        _where(
+            r"\d\d(?:(?<=[^\W\d_]{2}\d\d)(?:[ -]|\r?\n)?[^\W_]{4}|(?:[ -]?\d{4}){6})",
+            re.compile(
+                # Groups apart by a space, or by a hyphen as some banks and Word's dashes write
+                # them, or wrapped onto the next line, as a narrow column in a PDF or an e-mail
+                # does. A file's name glues an account to a word with "_". Polish ones hold digits
+                # alone, so one ends where they do, whatever is glued on: "PL57...678zł".
+                r"(?<![^\W_])(?i:PL)\d{2}(?:(?:[ -]|\r?\n)?\d{4}){6}(?!\d)"
+                r"|(?<![^\W_])(?i:[A-Z]{2}\d{2}(?:(?:[ -]|\r?\n)?[A-Z0-9]{4}){2,7}"
+                r"(?:(?:[ -]|\r?\n)?[A-Z0-9]{1,4})?)(?![^\W_])"
+                r"|(?<![^\W_])\d{2}(?:[ -]?\d{4}){6}(?!\d)"
+            ),
         ),
         None,
     ),  # see _LOCATORS
-    ("IBAN", re.compile(_boxed(26)), None),
-    # Every run of digit groups; the locator picks out what is shaped like a card inside it.
-    ("CREDIT_CARD", re.compile(r"(?<!\d)\d+(?:[ -]\d+)*"), None),
+    ("IBAN", _where(r"\d(?: \d){25}", re.compile(_boxed(26))), None),
+    # Every run of digit groups with the twelve digits the shortest card has after its label; the
+    # locator picks out what is shaped like a card inside it. A table has a short number in every
+    # cell, and the locator took a tenth of its time to turn each down.
+    (
+        "CREDIT_CARD",
+        _where(
+            r"\d(?:[ -]?\d){11}",
+            re.compile(r"(?<!\d)(?=\d(?:[ -]?\d){11})\d+(?:[ -]\d+)*"),
+        ),
+        None,
+    ),
     # The lookbehind starts a match only where a run of address characters starts. Without it a
     # long run with no "@" — a hex dump, a base64 blob — was rescanned from every position.
     # Letters of any alphabet are allowed in the local part and in every domain label (#7).
     (
         "EMAIL",
-        re.compile(rf"(?<![{_EMAIL_LOCAL}])[{_EMAIL_LOCAL}]+@[\w.\-]+\.{_EMAIL_TLD}"),
+        _where(
+            ("@",),
+            re.compile(rf"(?<![{_EMAIL_LOCAL}])[{_EMAIL_LOCAL}]+@[\w.\-]+\.{_EMAIL_TLD}"),
+        ),
         None,
     ),
     # An address written to slip past harvesters: "jan.kowalski [at] example.com", "(małpa)",
     # "[dot]". Only the bracketed forms: a bare "at" between two words is ordinary English.
-    ("EMAIL", OBFUSCATED_EMAIL_PATTERN, None),
+    ("EMAIL", _where(r"[\[({]\s*(?i:at|małpa|malpa)\s*[\])}]", OBFUSCATED_EMAIL_PATTERN), None),
     # A link to a person's own page: LinkedIn puts the name in it, and a GitHub login reappears in
     # every repository and in the user's pages. Only the part up to the handle is masked, so
     # "<LINK_1>/weather-app" still tells the model which project it is. See _LOCATORS.
-    ("LINK", PROFILE_LINK_PATTERN, None),
+    (
+        "LINK",
+        _where((".com/", ".org/", ".net/", ".to/", ".co/", ".io"), PROFILE_LINK_PATTERN),
+        None,
+    ),
     (
         "PHONE",
-        re.compile(
-            r"\(\d{2,3}\)[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)"
-            # "0048" is how a Polish number is dialled from abroad; bare "48" is also used in
-            # SMS gateway output and CRM exports (#6). The lookbehind avoids taking a time's ":48".
-            r"|(?<!\d)(?:\+48[ -]?|0048[ -]?|(?<!\d:)48[ -]?(?=[1-9]))?"
-            r"(?:\d{3}[ -]?\d{3}[ -]?\d{3}|\d{2}[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}"
-            r"|\d{2}[ -]?\d{7})(?!\d)"
+        _where(
+            r"\d\d[ -]?\d{2,3}[ -]?\d\d",
+            re.compile(
+                r"\(\d{2,3}\)[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)"
+                # "0048" is how a Polish number is dialled from abroad; bare "48" is also used
+                # in SMS gateway output and CRM exports (#6). The lookbehind avoids taking a
+                # time's ":48".
+                r"|(?<!\d)(?:\+48[ -]?|0048[ -]?|(?<!\d:)48[ -]?(?=[1-9]))?"
+                r"(?:\d{3}[ -]?\d{3}[ -]?\d{3}|\d{2}[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}"
+                r"|\d{2}[ -]?\d{7})(?!\d)"
+            ),
         ),
         None,
     ),
-    ("POSTAL_CODE", re.compile(r"\b\d{2}-\d{3}\b"), None),
-    ("IP_ADDRESS", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), is_valid_ipv4),
-    ("IP_ADDRESS", IPV6_PATTERN, is_valid_ipv6),
+    # Grouped as only a phone is, with no label: "22/123-45-67", "022 123 45 67", "601.234.567".
+    # Dots group the thousands of an amount too, so with them the number must start as a mobile's.
+    (
+        "PHONE",
+        _where(
+            r"\d(?:(?:/ ?|[ -])\d{3}[ -]?\d\d[ -]?\d\d(?![\d/-])|\.\d{3}\.\d{3})",
+            re.compile(
+                rf"(?<![\w.,/-])(?:0?{_AREA_CODE}/ ?|0{_AREA_CODE}[ -])"
+                r"\d{3}[ -]?\d{2}[ -]?\d{2}(?![\d/-])"
+                rf"|(?<![\w.,/-]){_MOBILE_PREFIX}\d\.\d{{3}}\.\d{{3}}(?![\d/-]|[.,]\d)"
+            ),
+        ),
+        None,
+    ),
+    ("POSTAL_CODE", re.compile(rf"\b\d{{2}}-\d{{3}}\b{_NOT_A_RANGE}"), None),
+    # Glued to a word with "_" too, "log_10.1.2.3.txt", but not a version, "1.2.3.4rc1".
+    (
+        "IP_ADDRESS",
+        _where(
+            r"\d\.\d{1,3}\.\d{1,3}\.\d",
+            re.compile(
+                r"(?<![^\W_])(?:\d{1,3}\.){3}\d{1,3}(?!\d|(?i:a|b|c|rc|alpha|beta|dev|post)\d*(?![^\W_]))"
+            ),
+        ),
+        None,
+    ),  # see _LOCATORS
+    ("IP_ADDRESS", IPV6_PATTERN, None),  # see _LOCATORS
     ("MAC_ADDRESS", re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"), None),
     # Cisco's dotted notation, the default in "show mac address-table" output. Digits alone in
     # that shape are a build or version number ("2024.1015.0001") far more often than a MAC.
     (
         "MAC_ADDRESS",
-        re.compile(r"(?<![\w.])[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}(?!\.?\w)"),
+        _where(
+            r"\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}",
+            re.compile(r"(?<![\w.])[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}(?!\.?\w)"),
+        ),
         lambda value: any(c.isalpha() for c in value),
     ),
     ("ADDRESS", ADDRESS_PATTERN, None),
+    ("ADDRESS", ADDRESS_IN_LOWERCASE_PATTERN, None),
     ("ADDRESS", ADDRESS_BEFORE_POSTCODE_PATTERN, None),
-    ("ADDRESS", ADDRESS_AFTER_LABEL_PATTERN, None),
+    (
+        "ADDRESS",
+        _where(
+            ("adres", "siedziba", "zam.", "zamieszka", "zameldowan", "mieszka"),
+            ADDRESS_AFTER_LABEL_PATTERN,
+        ),
+        None,
+    ),
     ("ADDRESS", ADDRESS_BEFORE_TOWN_PATTERN, None),
-    ("ADDRESS", ADDRESS_STREET_FIELD_PATTERN, None),
-    ("ADDRESS", ADDRESS_NUMBER_FIELD_PATTERN, None),
+    ("ADDRESS", _where(("ulica", "street"), ADDRESS_STREET_FIELD_PATTERN), None),
+    (
+        "ADDRESS",
+        _where(
+            (
+                *("domu", "budynku", "lokalu", "mieszkania"),
+                *("house", "building", "flat", "apartment"),
+            ),
+            ADDRESS_NUMBER_FIELD_PATTERN,
+        ),
+        None,
+    ),
     ("LOCATION", TOWN_AFTER_POSTCODE_PATTERN, None),
-    ("LOCATION", TOWN_FIELD_PATTERN, None),
+    (
+        "LOCATION",
+        _where(("miejscowo", "miasto", "miejsce", "city", "town", "place"), TOWN_FIELD_PATTERN),
+        None,
+    ),
+    (
+        "LOCATION",
+        _where(("miejscowo", "miasto", "miejsce", "place"), TOWN_WITHOUT_COLON_PATTERN),
+        None,
+    ),
+    ("LOCATION", TOWN_OF_A_SEAT_PATTERN, None),
+    ("LOCATION", TOWN_OF_A_LETTER_PATTERN, None),
+    ("LOCATION", TOWN_OF_AN_EXTRACT_PATTERN, None),
+    ("ADDRESS", ADDRESS_OF_AN_EXTRACT_PATTERN, None),
     ("VIN", re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b"), is_valid_vin),
     # A lowercase VIN only after its label: seventeen lowercase letters and digits are a request
     # id, a session key or a hash far more often, and a European VIN carries no check digit.
     (
         "VIN",
-        re.compile(
-            r"(?i:\bVIN\b(?:\s+(?:auta|samochodu|pojazdu|nr|no|numer|number))*)\.?\s*[:#-]?\s*"
-            r"(?P<value>(?i:[A-HJ-NPR-Z0-9]{17}))\b"
+        _where(
+            ("vin",),
+            re.compile(
+                r"(?i:\bVIN\b(?:\s+(?:auta|samochodu|pojazdu|nr|no|numer|number))*)\.?\s*(?:[:#-]\s*)?"
+                r"(?P<value>(?i:[A-HJ-NPR-Z0-9]{17}))\b"
+            ),
         ),
         is_valid_vin,
     ),
@@ -949,21 +1430,30 @@ PATTERNS: list[Rule] = [
     # shape is enough: a number copied with a wrong check digit still points at the property.
     (
         "LAND_REGISTER",
-        re.compile(rf"(?<![\w/])(?:{_LAND_REGISTER_VALUE})(?![\w/])"),
+        _where(
+            r"\d{8}\s?/\s?\d",
+            re.compile(rf"(?<![\w/])(?:{_LAND_REGISTER_VALUE})(?![\w/])"),
+        ),
         is_valid_land_register,
     ),
     (
         "LAND_REGISTER",
-        re.compile(rf"{_LAND_REGISTER_LABEL}(?P<value>{_LAND_REGISTER_VALUE})(?![\w/])"),
+        _where(
+            r"/\s?\d{8}\s?/",
+            re.compile(rf"{_LAND_REGISTER_LABEL}(?P<value>{_LAND_REGISTER_VALUE})(?![\w/])"),
+        ),
         None,
     ),
     # A register kept before the electronic one has a plain number. Only the words "księga
     # wieczysta" and a number word make it one: "KW nr 1234" is also a cash voucher.
     (
         "LAND_REGISTER",
-        re.compile(
-            r"(?i:\bksi[ęe]g\w*\s+wieczyst\w*(?:\s+KW)?\s+(?:nr|numer\w*|o\s+numerze)\.?)"
-            r"\s*:?\s*(?P<value>\d{3,8})(?![\w/]|[.,]\d)"
+        _where(
+            ("wieczyst",),
+            re.compile(
+                r"(?i:\bksi[ęe]g\w*\s+wieczyst\w*(?:\s+KW)?\s+(?:nr|numer\w*|o\s+numerze)\.?)"
+                r"\s*(?::\s*)?(?P<value>\d{3,8})(?![\w/]|[.,]\d)"
+            ),
         ),
         None,
     ),
@@ -976,24 +1466,45 @@ PATTERNS: list[Rule] = [
     # A bailiff's register tells its case without "sygn.", which courts and lawyers often leave
     # out: "w sprawie Km 1532/23". In lowercase only after a word that names a case.
     ("CASE_NUMBER", re.compile(_BAILIFF_CASE), None),
-    ("CASE_NUMBER", re.compile(_LABELLED_BAILIFF_CASE), None),
+    ("CASE_NUMBER", _where(r"\d/\d\d", re.compile(_LABELLED_BAILIFF_CASE)), None),
     ("CASE_NUMBER", re.compile(_NOTARIAL_DEED), None),
     # A point to a hundred metres or closer is a house. See _locate_coordinates.
-    ("COORDINATES", COORDINATE_PAIR_PATTERN, None),
-    ("COORDINATES", ARC_COORDINATE_PAIR_PATTERN, None),
-    ("COORDINATES", LABELLED_COORDINATES_PATTERN, None),
-    ("COORDINATES", KEYED_COORDINATES_PATTERN, None),
+    ("COORDINATES", _where(r"\.\d{3}", COORDINATE_PAIR_PATTERN), None),
+    ("COORDINATES", _where(r"[°º˚]", ARC_COORDINATE_PAIR_PATTERN), None),
+    (
+        "COORDINATES",
+        _where(
+            ("gps", "rzędn", "rzedn", "koordynat", "lokalizacj", "coord", _LATITUDE_AND_LONGITUDE),
+            LABELLED_COORDINATES_PATTERN,
+        ),
+        None,
+    ),
+    ("COORDINATES", _where(r"\d[.,]\d{3}", KEYED_COORDINATES_PATTERN), None),
     ("COORDINATES", MAP_LINK_COORDINATES_PATTERN, None),
     # A KSeF number carries a checksum, so it is found anywhere, a file's name included,
     # "UPO_5260000005-…-F9.xml"; after its name the shape is enough. The seller's NIP it starts
     # with is masked with the rest of it, as one value.
-    ("KSEF", re.compile(rf"(?<!\d){_KSEF_VALUE}(?![^\W_])"), is_valid_ksef),
-    ("KSEF", re.compile(rf"{_KSEF_LABEL}(?P<value>{_KSEF_VALUE})(?![^\W_])"), None),
+    (
+        "KSEF",
+        _where(r"\d{10}-20", re.compile(rf"(?<!\d){_KSEF_VALUE}(?![^\W_])")),
+        is_valid_ksef,
+    ),
+    (
+        "KSEF",
+        _where(("ksef",), re.compile(rf"{_KSEF_LABEL}(?P<value>{_KSEF_VALUE})(?![^\W_])")),
+        None,
+    ),
     # A case reference's full shape is found anywhere; after "znak sprawy" a part of it too.
-    ("CASE_REFERENCE", re.compile(_CASE_REFERENCE), None),
     (
         "CASE_REFERENCE",
-        re.compile(rf"{_CASE_REFERENCE_LABEL}(?P<value>{_LABELLED_CASE_REFERENCE})"),
+        _where(r"\.\d{3,4}\.\d{1,6}\.(?:19|20)\d\d", re.compile(_CASE_REFERENCE)),
+        None,
+    ),
+    (
+        "CASE_REFERENCE",
+        _where(
+            ("znak",), re.compile(rf"{_CASE_REFERENCE_LABEL}(?P<value>{_LABELLED_CASE_REFERENCE})")
+        ),
         None,
     ),
     # Before the DATE rule, so a birth date read by both keeps this type. A deadline identifies
@@ -1002,9 +1513,14 @@ PATTERNS: list[Rule] = [
     # word boundary there let a labelled birth date go out whole.
     (
         "BIRTH_DATE",
-        re.compile(
-            rf"{_BIRTH_LABEL}[\"']?\s*[:=-]?\s*[\"']?(?:(?:w\s+)?dniu\s+|dnia\s+|on\s+|am\s+)?"
-            rf"(?P<value>{_DATE_VALUE})(?!\d)"
+        _where(
+            _ANY_BIRTH,
+            re.compile(
+                rf"{_BIRTH_WORDS}{_BIRTH_WHOSE}[\"']?\s*+(?:[:=-]\s*+)?+[\"']?{_BIRTH_PLACE}(?:odpowiednio\s+)?"
+                r"(?i:(?:w\s+)?dni(?:u|ach)\s+|dnia\s+|dn\.\s*|on\s+|am\s+)?(?i:(?:po)?mi[ęe]dzy\s+|od\s+)?"
+                # and 19850312, as databases keep a date
+                rf"(?P<value>{_LISTED_DAYS}|{_BIRTH_DATE_VALUE}|(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?!\d)"
+            ),
         ),
         None,
     ),
@@ -1083,6 +1599,8 @@ def _locate_cards(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     # Right after "numer karty" the run is the card, its checksum broken by a typo or not.
     if _follows(_CARD_LABEL, text, match) and 12 <= sum(_width(g) for g in groups) <= 19:
         return [match.span()]
+    if _follows(_PRODUCT_LABEL, text, match):
+        return []
     found: list[tuple[int, int]] = []
     first = 0
     while first < len(groups):
@@ -1140,13 +1658,17 @@ def _longest_card(run: str, groups: list[tuple[int, int]], first: int) -> int | 
 
     A card is one compact group of 13-19 digits, or a four-digit group followed by groups of four
     to six digits, the last of which may be shorter. No issuer number starts with 0, which is
-    what keeps a phone number dialled as "0048 ..." from passing for a card.
+    what keeps a phone number dialled as "0048 ..." from passing for a card. Thirteen digits
+    together are the bar code of a product, and one in ten passes the checksum; the only cards
+    that short were Visa's, which start with 4.
     """
     if run[groups[first][0]] == "0":
         return None
     width = _width(groups[first])
     if width != 4:
         compact = 13 <= width <= 19 and is_valid_luhn(run[slice(*groups[first])])
+        if width == 13 and run[groups[first][0]] != "4":
+            return None
         return first if compact else None
     candidates: list[int] = []
     total = width
@@ -1176,6 +1698,8 @@ def _locate_pl_id(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     value = match.group()
     if _follows(_ID_CARD_LABEL, text, match):
         return [match.span()]  # its label names it, typo or not, as with a PESEL
+    if re.fullmatch(r"[A-Za-z]{3} ?\d{6}", value) is None:
+        return []  # "ABC-123456" is a product's code as often, and "ABC 123 456" an amount
     if not is_valid_pl_id(value) or value[:3].upper() in _NOT_AN_ID_SERIES:
         return []
     return [match.span()]
@@ -1203,8 +1727,11 @@ def _locate_passport(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     """
     if _follows(_PASSPORT_LABEL, text, match):
         return [match.span()]
-    series = match.group()[:2]
-    if series.islower() or series in _DOCUMENT_SERIES:
+    value = match.group()
+    series = value[:2]
+    if series.islower() or series in _DOCUMENT_SERIES or not value[2:].strip(" ").isdigit():
+        return []
+    if _follows(_PRODUCT_LABEL, text, match):
         return []
     return [match.span()]
 
@@ -1215,16 +1742,52 @@ def _locate_pesel(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     Eleven digits right after "PESEL" are someone's number even with a typo in them, a wrong check
     digit or day 99, and such a number went out in clear. Without the label the checksum decides,
     and a PESEL in parts needs the label, since a date-prefixed order number has that shape.
+
+    One without the zeros in front has to pass the checksum with them, after the label too.
     """
+    if len(match.group()) < 11:
+        return [match.span()] if _lost_its_zeros(text, match) else []
     if _follows(_PESEL_LABEL, text, match):
         return [match.span()]
     return [match.span()] if match.group().isdigit() and is_valid_pesel(match.group()) else []
 
 
+#: What ends right before a number that is something else than a PESEL, or before a part of one:
+#: "nr zamówienia: ", "order_id=", "faktura nr ", "#", "/offers/", "+". One ten-digit number in 250
+#: passes for a PESEL that lost its zero, and shops, couriers and logs number things with ten.
+_OTHER_NUMBER = re.compile(
+    r"(?i)(?:[\w.,/#=+-]"
+    r"|(?:zam[oó]wieni|faktur|ofert|aukcj|przesył|paczk|zgłosze|umow|polis|transakcj|reklamacj"
+    r"|produkt|towar|licznik|identyfikator|order|invoice|ticket|tracking|offer"
+    r"|timestamp|parcel|shipment|transaction|serial|(?:nr|numer)\s+[^\W\d_])\w*"
+    r"[\"']?(?:\s+(?:nr|numer\w*|no|number|id)\.?)?\s*(?:[:(-]\s*)?[\"']?"
+    r"|(?:\b|_)(?:id|ean|isbn|sku|krs|regon|nip|ref)\.?[\"']?\s*(?:[:(-]\s*)?[\"']?)\Z"
+)
+#: What follows a number that goes on, or that counts something: "/2024", ",50", " zł", " szt.".
+_GOES_ON = re.compile(r"(?i)[\w/=-]|[.,]\d|\s?(?:zł|pln|eur|usd|gbp|[€$£%]|szt|kwh|km|kg|ms)\b")
+
+
+def _lost_its_zeros(text: str, match: re.Match[str]) -> bool:
+    """Whether eight to ten digits are a PESEL that lost the zeros in front.
+
+    After "PESEL" they are when they pass its checksum and give a date. Without the label they
+    also have to be ten, no NIP, stand on their own, and give a birth in the years 2000-2009:
+    nobody born in 1900-1909 is left, and read so, "2023051201", a date and a number, would be one.
+    """
+    digits = match.group()
+    if _follows(_PESEL_LABEL, text, match):
+        return pesel_with_its_zeros(digits, labelled=True) != digits
+    if pesel_with_its_zeros(digits, labelled=False) == digits or int(digits[1:3]) <= 12:
+        return False
+    if _follows(_OTHER_NUMBER, text, match):
+        return False
+    return _GOES_ON.match(text, match.end()) is None
+
+
 #: Words that introduce a bank account: "konto", "nr konta", "rachunek bankowy", "IBAN".
 _ACCOUNT_LABEL = re.compile(
-    r"(?i)\b(?:kont[aou]?|koncie|kontem|rachun\w*|iban|account|acct)"
-    r"(?:\s+(?:bankow\w*|bank|number|no\.?|nr\.?|numer))*\s*[:-]?\s*$"
+    r"(?i)\b(?:kont[aou]?|koncie|kontem|rachun\w{0,30}|iban|account|acct)"
+    rf"(?:\s+(?:bankow\w*|bank|number|no\.?|nr\.?|numer))*{_LABEL_END}"
 )
 
 
@@ -1244,7 +1807,90 @@ def _locate_regon(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
         return []
     if _follows(_PHONE_LABEL, text, match):
         return []
+    if _everyday_numbers.follows_an_invoice(text, match.start()):
+        return []  # "Faktura č. 250100417"
     return [match.span()]
+
+
+#: An amount or a count in the shape of a phone number: nine digits together or in threes.
+_AMOUNT_SHAPE = re.compile(r"[1-9]\d{2}([ .]?)\d{3}\1\d{3}")
+#: A phone label with a few words after it, "telefon kontaktowy", "Tel. do Jana:", or a verb that
+#: calls: a number there is a phone whatever stands after it.
+_PHONE_WORDS_BEFORE = re.compile(
+    r"(?i)(?<![^\W\d_])(?:tel|telefon\w*|kom|kom[óo]rk\w*|fax|phone|mobile|sms|whatsapp|kontakt\w*"
+    r"|(?:za|od)?dzwo[nń]\w*)(?![^\W\d_])[^\d\n]*$"
+)
+#: The currency or the counted thing right after it: "123 456 789 zł", "123 456 789 osób". A number
+#: after the currency makes it the start of the next field, "601234567 PLN 1500", not a unit, and
+#: so does a tab before it: that is the next column of a table.
+_COUNTED_AFTER = re.compile(
+    r"[ ]?(?:(?:(?i:zł|zl|złotych|euro|dolarów)|PLN|EUR|USD|GBP|CHF|osób|mieszkańców|sztuk)(?!\w)"
+    r"|[€$£])(?![ \t]*\d)"
+)
+
+
+#: A word that calls right after a number: "Order: 600100200 (call me)". Before it,
+#: `_PHONE_WORDS_BEFORE` says the same: "Kontakt w sprawie zamówienia: 600100200".
+_CALLED_AFTER = re.compile(
+    r"(?i)[^\w\n]{0,3}(?:call|phone|tel|telefon\w*|sms|whatsapp|kom[óo]rk\w*|(?:za|od)?dzwo[nń]\w*)"
+    r"(?![^\W\d_])"
+)
+
+
+def _locate_phone(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
+    """Return a phone number unless its unit makes it an amount or a count.
+
+    Any nine digits are taken for a phone, so "Budżet: 123 456 789 zł" lost its amount. A number
+    after a phone label, with a country code, or grouped as only phones are stays a phone.
+    """
+    if (
+        _AMOUNT_SHAPE.fullmatch(match.group())
+        and _COUNTED_AFTER.match(text, match.end())
+        and not _follows(_PHONE_WORDS_BEFORE, text, match)
+    ):
+        return []
+    if (
+        re.fullmatch(r"\d{9}", match.group())
+        and _everyday_numbers.follows_an_invoice(text, match.start())
+        and not _follows(_PHONE_WORDS_BEFORE, text, match)
+        and not _CALLED_AFTER.match(text, match.end())
+    ):
+        return []  # "Zamówienie 100200300 wysłano."
+    return [match.span()]
+
+
+#: Words that end right before the number of a chapter or a version: "zgodnie z rozdziałem 1.2.3.4".
+_SECTION_LABEL = re.compile(
+    r"(?i)(?:(?<!\w)(?:rozdzia[łl]\w*|rozdz\.|podrozdzia[łl]\w*|sekcj\w+|section|chapter|punk(?:t|tu|cie|tem)"
+    r"|pkt\.?|ust\.|paragraf\w*|wersj\w+|version|wer\.|ver\.)|§)(?:[ ](?:nr|numer))?[ ]?\Z"
+)
+#: The masks of a subnet, 255.0.0.0 to 255.255.255.255, are the same in every network.
+_NETMASKS = frozenset(
+    str(ipaddress.IPv4Address(0xFFFFFFFF << zeros & 0xFFFFFFFF)) for zeros in range(25)
+)
+
+
+def _locate_ip(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
+    """Return an IP address unless it is the same on every machine or the number of a chapter.
+
+    The mask of a subnet, 127.0.0.1 and 0.0.0.0 point to nobody, and without them a model cannot
+    read a configuration. Any other four numbers are an address, but for "rozdział 1.2.3.4".
+    """
+    value = match.group()
+    if match.re is IPV6_PATTERN:
+        return [match.span()] if is_valid_ipv6(value) else []
+    if not is_valid_ipv4(value) or value in _NETMASKS or value in ("127.0.0.1", "0.0.0.0"):  # noqa: S104
+        return []
+    return [] if _follows(_SECTION_LABEL, text, match) else [match.span()]
+
+
+def _is_a_town_in_the_locative(town: str) -> bool:
+    """Whether a lowercased word after "w" is a town rather than a country: "krakowie"."""
+    return (
+        _TOWN_IN_THE_LOCATIVE.search(town) is not None
+        and not town.endswith(("ii", "ji"))
+        and town not in _NOT_A_TOWN
+    )
 
 
 def _locate_address(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
@@ -1267,11 +1913,8 @@ def _locate_address(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
         street_end = match.start("nr") if match.group("nr") else match.start("house")
         street = text[match.start("value") : street_end].split()[-1].lower()
         town = match.group("town").lower()
-        if (
-            _STREET_IN_AN_OBLIQUE_CASE.search(street) is None
-            or _TOWN_IN_THE_LOCATIVE.search(town) is None
-            or town.endswith(("ii", "ji"))
-            or town in _NOT_A_TOWN
+        if _STREET_IN_AN_OBLIQUE_CASE.search(street) is None or not _is_a_town_in_the_locative(
+            town
         ):
             return []
         return [match.span("value")]
@@ -1291,7 +1934,16 @@ def _locate_town(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     "RADOM", so the label after it stays readable, and in "20-204 Miasto: Łódź" the word after
     the postcode is the label of the next field.
     """
-    start, end = match.span("value")
+    if match.re is TOWN_WITHOUT_COLON_PATTERN and not _town_of_a_form(text, match):
+        return []
+    if match.re is TOWN_OF_A_LETTER_PATTERN and not _town_of_a_letter(match):
+        return []
+    if match.re is TOWN_OF_AN_EXTRACT_PATTERN and not _in_an_extract(text, match):
+        return []
+    seat = match.re is TOWN_OF_A_SEAT_PATTERN and match["seat"] is not None
+    if seat and not _is_a_town_in_the_locative(match["seat"].split()[0].lower()):
+        return []  # "z siedzibą w Unii Europejskiej"
+    start, end = match.span("seat" if seat else "value")
     words = list(re.finditer(r"\S+", text[start:end]))
     if text[end:].lstrip(" \t").startswith(":"):
         words.pop()
@@ -1303,6 +1955,48 @@ def _locate_town(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
             break
         kept.append(word)
     return [(start, start + kept[-1].end())]
+
+
+def _town_of_a_letter(match: re.Match[str]) -> bool:
+    """Whether the words before a letter's date are a town: a listed one, or any before "dnia"."""
+    first = match["value"].split()[0].lower()
+    return first.translate(_WITHOUT_POLISH_LETTERS) in _LISTED_TOWNS or (
+        (match["day"] or match["bare"]) is not None and first not in _OPENS_A_NOTE
+    )
+
+
+def _in_an_extract(text: str, match: re.Match[str]) -> bool:
+    """Whether another field of a register's extract stands on the line of a match."""
+    before = text[max(0, match.start() - 300) : match.start()].rpartition("\n")[2]
+    after = text[match.end() : match.end() + 200].partition("\n")[0]
+    line = before + match[0] + after
+    return _FIELD_OF_AN_EXTRACT.search(line) is not None
+
+
+def _town_of_a_form(text: str, match: re.Match[str]) -> bool:
+    """Whether "Miasto Radom" with no colon is a field of a form, not an office or a title.
+
+    It is one beside another field of a person's form, "Ulica Lipowa 5, Miasto Karlino", and on a
+    line of its own where the town is a known one, so "Miasto Kobiet" stays. Neither counts beside
+    what an office's name stands with.
+    """
+    start, end = match.start(), match.end()
+    before = re.split(r"[\n,;|]", text[max(0, start - _BESIDE_A_TOWN) : start])
+    after = re.split(r"[\n,;|]", text[end : end + _BESIDE_A_TOWN])
+    above = next((piece.strip() for piece in reversed(before) if piece.strip()), "")
+    below = next((piece.strip() for piece in after if piece.strip()), "")
+    if match["item"]:
+        above, below = (re.sub(rf"\A{_LIST_ITEM}", "", piece) for piece in (above, below))
+    if _BESIDE_AN_OFFICE.match(above) or _BESIDE_AN_OFFICE.match(below):
+        return False
+    if _FIELD_OF_A_PERSON.match(above) or _FIELD_OF_A_PERSON.match(below):
+        return True
+    if match["item"]:
+        return False  # "Partnerzy:", then "- Miasto Radom" is a list of offices
+    town = " ".join(match["value"].lower().translate(_WITHOUT_POLISH_LETTERS).split())
+    listed = town.split()[0] in _LISTED_TOWNS or town in _OTHER_TOWNS
+    alone = text[start - 1 : start] in ("", "\n") and not after[0].strip()
+    return alone and text[end:].lstrip(" \t")[:1] in ("", "\r", "\n") and listed
 
 
 def _locate_profile_link(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
@@ -1461,6 +2155,15 @@ _AMOUNT_AFTER = re.compile(r"\s?(?:z[łl]\w*|pln|eur|usd|gbp|chf|tys\w*|mln|mld)
 _AMOUNT_BEFORE = re.compile(r"(?:\b(?:z[łl]|pln|eur|usd|gbp|chf)|[€$])\s?:?\s?$", re.I)
 
 
+#: Words of a measurement right before a pair, and its unit after it: "wymiary 12.345, 23.456",
+#: "12.345, 23.456 mm". "szerokość" and "długość" are a latitude and a longitude too.
+_MEASURED_BEFORE = re.compile(
+    r"(?i)\b(?:wymiar\w*|rozmiar\w*|gabaryt\w*|pomiar\w*|dimensions?|size)"
+    r"(?:[ ]\(?\w{1,12}\)?)?[ ]?[:=]?[ ]?[(\[]?\Z"
+)
+_MEASURED_AFTER = re.compile(r"[ ]?(?:mm|cm|µm|um|kg|mg|ms)\b")
+
+
 def _locate_coordinates(text: str, match: re.Match[str]) -> list[tuple[int, int]]:
     """Return a point's coordinates when they are a latitude and a longitude.
 
@@ -1545,6 +2248,8 @@ def _stands_as_a_point(text: str, match: re.Match[str], letters: tuple[str, str]
     for neighbour in (_DECIMAL_BEFORE.search(before), _DECIMAL_AFTER.match(after)):
         if neighbour is not None and neighbour.group("joint") != between_points:
             return False
+    if _MEASURED_AFTER.match(after) or _MEASURED_BEFORE.search(before):
+        return False
     return _AMOUNT_AFTER.match(after) is None and _AMOUNT_BEFORE.search(before) is None
 
 
@@ -1557,7 +2262,9 @@ _LOCATORS: dict[str, Locator] = {
     "PESEL": _locate_pesel,
     "NIP": _locate_nip,
     "REGON": _locate_regon,
+    "PHONE": _locate_phone,
     "IBAN": _locate_iban,
+    "IP_ADDRESS": _locate_ip,
     "CREDIT_CARD": _locate_cards,
     "PL_ID": _locate_pl_id,
     "PL_PASSPORT": _locate_passport,
@@ -1585,15 +2292,426 @@ class RegexGuard(Guard):
 
     def detect(self, text: str, enabled: set[str]) -> list[Span]:
         """Return spans for every enabled identifier pattern that also passes its validator."""
-        spans: list[Span] = []
+        check_detect(text, enabled)
+        # First, so that a contract's nine digits are its number and not a phone, which is as long.
+        spans = [
+            Span(start, end, entity_type, 1.0, self.name)
+            for read in (
+                _labelled_numbers.labelled_numbers,
+                _personal_numbers.personal_numbers,
+                _claims_and_papers.claims_and_papers,
+                _papers_abroad.papers_abroad,
+                _letters_abroad.letters_abroad,
+                _plates.plates,
+                _everyday_numbers.everyday_numbers,
+                _trade_papers.trade_papers,
+            )
+            for entity_type, start, end in read(text, enabled)
+        ]
+        lowercase, words = lowered(text), distinct_words(text)
         for entity_type, pattern, validator in PATTERNS:
             if entity_type not in enabled:
+                continue
+            if not may_hold(_LOOKED_FOR_FIRST.get(pattern), text, lowercase, words):
                 continue
             spans.extend(
                 Span(start, end, entity_type, 1.0, self.name)
                 for start, end in _extents(text, entity_type, pattern, validator)
             )
-        return spans
+        if "BIRTH_DATE" in enabled:
+            spans.extend(
+                Span(start, end, "BIRTH_DATE", 1.0, self.name)
+                for found_in in (_birth_date_columns, _birth_dates_in_a_list, _birth_dates_before)
+                for start, end in found_in(text)
+            )
+        found = [
+            Span(start, end, entity_type, 1.0, self.name)
+            for entity_type, start, end in (
+                *_values_of_fields(text),
+                *_codes_beside_towns(text),
+                *_numbers_in_loose_groups(text),
+            )
+            if entity_type in enabled
+        ]
+        # A label may name what a pattern above finds too, "KRS: 0000123456": one value, one span.
+        spans = list(dict.fromkeys(spans))
+        return _hashes.without_pieces_of_hashes(text, spans + not_found_yet(found, spans))
+
+
+#: Four digits, together or apart: what a number after a label in a sentence has at least.
+_FOUR_DIGITS = r"(?=(?:[^ \d]{0,20}\d){4})"
+#: What the value of a field must look like, when the name of the field says what it holds. The
+#: check digit is not asked for, as it is not after the same label in a sentence.
+_FIELD_VALUES: dict[str, re.Pattern[str]] = {
+    "BIRTH_DATE": re.compile(rf"({_LISTED_DAYS}|{_BIRTH_DATE_VALUE}|(?:19|20)\d{{6}})(?!\d)"),
+    "PESEL": re.compile(r"(\d(?:[ -]?\d){10}|[1-9]\d{7,9})(?![ -]?\d)"),
+    "NIP": re.compile(r"((?:PL ?)?\d(?:[ -]?\d){9})(?![ -]?\d)"),
+    "KRS": re.compile(r"(\d{5,10})(?!\d)"),
+    "IBAN": re.compile(r"((?:[A-Z]{2} ?)?\d(?:[ -]?\d){25})(?![ -]?\d)", re.IGNORECASE),
+    "CREDIT_CARD": re.compile(r"(\d(?:[ -]?\d){11,18})(?![ -]?\d)"),
+    "PL_ID": re.compile(rf"([A-Z]{{3}}(?:[ -]?|{_SERIES_NR})\d{{6}})(?!\w)", re.IGNORECASE),
+    "PL_PASSPORT": re.compile(rf"([A-Z]{{2}}(?:[ -]?|{_SERIES_NR})\d{{7}})(?!\w)", re.IGNORECASE),
+    "PLATE": re.compile(
+        r"([A-Za-z]{2,3} ?[A-Za-z0-9]{4,5}(?!\w)"
+        r"|(?=[^\d\n]{0,9}\d)[A-ZÄÖÜ\d][A-ZÄÖÜ\d -]{4,9}[A-Z\d])"
+        r"(?![\w/-])"
+    ),
+    "LAND_REGISTER": re.compile(r"([A-Za-z]{2}\d[A-Za-z][ /-]?\d{8}[ /-]?\d)(?!\w)"),
+    "DRIVING_LICENCE": re.compile(
+        r"(\d{5}[ /-]?\d{2}[ /-]?\d{4}|(?=[A-Z]{0,8}\d)[A-Z0-9]{7,16})(?![\w/-])"
+    ),
+    "DOCUMENT_NUMBER": re.compile(
+        rf"({_FOUR_DIGITS}[A-Z0-9]{{1,16}}(?:[ /.-][A-Z0-9]{{1,16}}){{0,4}})(?![\w/.-])"
+    ),
+    "LOCATION": re.compile(
+        rf"({_TOWN}|[À-ÖØ-ÞČĎĚŇŘŠŤŮŽ][\w'\u2019-]{{1,30}}(?: [\w'\u2019-]{{2,20}}){{0,3}})"
+        r"[ \t]*(?=$|[,(/])"
+    ),
+    "TAX_ID": re.compile(
+        r"((?:[A-Z]{2} ?)?\d(?:[ ./-]?\d){7,13}[A-Z]{0,2}|[A-HJ-NP-SUVWXYZ]\d{7}[0-9A-Z]"
+        r"|(?i:[A-Z]{2}(?:[ -]?\d{2}){3}[ -]?[A-D]))(?![\w/-])"  # the British "QQ 12 34 56 C"
+    ),
+    "CUSTOMER_NUMBER": re.compile(
+        r"((?:[A-Z]{1,5}[ /-]?)?\d{4,18}"
+        rf"|{_FOUR_DIGITS}[A-Z0-9]{{1,16}}(?:[/.-][A-Z0-9]{{1,16}}){{1,5}})(?![\w/.-])"
+    ),
+    "CONTRACT_NUMBER": re.compile(
+        rf"((?:(?=[^ ]{{0,20}}\d{{3}})|{_FOUR_DIGITS})"
+        r"[A-Z0-9]{1,16}(?:[/.-][A-Z0-9]{1,16}){0,5})(?![\w/.-])"
+    ),
+    "POSTAL_CODE": re.compile(
+        r"((?:[A-Z]{2} )?\d{5}(?:-\d{4})?|\d{2}-\d{3}|\d{4}-\d{3}|\d{4}(?:[ ]?[A-Z]{2})?"
+        r"|\d{3} \d{2}"
+        r"|[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}|[A-Z]\d[A-Z] ?\d[A-Z]\d)(?![\w-])"
+    ),
+}
+
+
+def _values_of_fields(text: str) -> Iterator[tuple[str, int, int]]:
+    """Yield what stands under the name of its field in JSON, code or a table: ``krs=0000123456``.
+
+    A label before a colon or a space is for the rules above; see :mod:`polanon.guards._fields`.
+    """
+    for kind, (name, start, end) in _fields.fields(text):
+        value = text[start:end]
+        if kind == "PERSON" and _fields.names_a_customer(name):
+            kind = "CUSTOMER_NUMBER"  # {"klient": "88140-519"}
+        elif kind == "CREDIT_CARD" and _fields.names_a_card(name) and _is_no_banks_card(value):
+            kind = "CUSTOMER_NUMBER"
+        if kind == "ADDRESS":
+            street = _fields.names_a_street(name)
+            match = (
+                _STREET_FIELD_VALUE.match(value) if street else _ADDRESS_FIELD_VALUE.match(value)
+            )
+            group: str | int = 0 if street else "value"
+            if street and _WHOLE_STREET.fullmatch(value) is not None:
+                yield kind, start, end  # "Via dei Mille 7/B", with all that follows the number
+                continue
+        else:
+            pattern = _FIELD_VALUES.get(kind)
+            match = None if pattern is None else pattern.match(value)
+            group = 1
+        if match is None or not _may_fill_a_field(kind, match[group], value):
+            continue
+        if _fields.needs_a_telling_number(name) and not _claims_and_papers.tells_enough(match[1]):
+            continue
+        if (
+            kind in ("CUSTOMER_NUMBER", "CONTRACT_NUMBER")
+            and _fields.may_count_rows(name)
+            and not _labelled_numbers.is_a_number_given(match[group])
+        ):
+            continue
+        yield kind, start + match.start(group), start + match.end(group)
+
+
+#: The whole value of a field for a street, in any country's order, when it has a house number.
+_WHOLE_STREET = re.compile(
+    r"(?=[^\d\n]{0,50}\d)(?=.{0,20}[^\W\d_]{3})(?:[^\W\d_]|\d{1,4}[A-Za-z]?,? )"
+    r"[\w .,/'\u2019\u00ba\u00aa-]{2,60}(?<=[\w.\u00ba])"
+)
+#: The heading of a column of postcodes that says "code" alone, which a town's column explains.
+_CODE_COLUMN = frozenset({"kod", "code", "cap", "cp", "c.p.", "psc", "psč", "npa"})
+
+
+def _codes_beside_towns(text: str) -> Iterator[tuple[str, int, int]]:
+    """Yield the postcodes of a table under "kod", where another column of it is the town's."""
+    if not any(word in distinct_words(text) for word in _CODE_COLUMN):
+        return
+    for rows, _, _ in _tables.tables(text):
+        heading = [text[start:end] for start, end in rows[0]]
+        columns = [n for n, name in enumerate(heading) if name.lower() in _CODE_COLUMN]
+        if not columns or not any(_fields.kind_of(name) == "LOCATION" for name in heading):
+            continue
+        for row in rows[1:]:
+            for column in columns:
+                if column < len(row) and len(row) == len(heading):
+                    start, end = row[column]
+                    if _FIELD_VALUES["POSTAL_CODE"].fullmatch(text, start, end) is not None:
+                        yield "POSTAL_CODE", start, end
+
+
+def _is_no_banks_card(value: str) -> bool:
+    """Whether the number of a card is too short for a bank's, and too long for its last digits."""
+    return 5 <= sum(map(str.isdigit, value)) < 12
+
+
+def _may_fill_a_field(kind: str, found: str, value: str) -> bool:
+    """Whether what a field holds is a value of its kind, not a type's name or another heading."""
+    if kind == "PESEL" and len(found) < 11:
+        return pesel_with_its_zeros(found, labelled=True) != found
+    if kind == "PLATE":
+        return _is_plate_value(found) or _plates.is_a_plate(found)
+    if kind == "LOCATION" or (kind == "ADDRESS" and not any(map(str.isdigit, found))):
+        return (
+            len(found) > 1
+            and _fields.is_a_name(found)
+            and found.lower() not in _NEVER_A_TOWN
+            and len(value.split()) <= 6
+        )
+    return True
+
+
+#: Between the groups of a number: spaces, one dot, slash or dash, a tab or the end of a line.
+_LOOSE_GAP = r"(?:[ \t]{0,4}[./-][ \t]{0,4}|[ \t]{1,4}|[ \t]{0,4}\r?\n[ \t]{0,4})?"
+#: Labels a number in loose groups is read after, what tells its digits, and how many there are.
+_LOOSELY_GROUPED: tuple[tuple[str, re.Pattern[str], Callable[[str], bool]], ...] = tuple(
+    (kind, re.compile(rf"{label}[ \t]*(?:[:(-][ \t]*)?(?P<value>{prefix}\d{digits})"), valid)
+    for kind, label, prefix, digits, valid in (
+        ("PESEL", r"(?i:pesel)", "", rf"(?:{_LOOSE_GAP}\d){{10}}(?!\d)", is_valid_pesel),
+        (
+            "NIP",
+            r"(?<![^\W\d_])(?i:nip)",
+            r"(?:PL ?)?",
+            rf"(?:{_LOOSE_GAP}\d){{9}}(?!\d)",
+            is_valid_nip,
+        ),
+        ("REGON", r"(?i:regon)", "", rf"(?:{_LOOSE_GAP}\d){{8}}(?!\d)", is_valid_regon),
+        ("REGON", r"(?i:regon)", "", rf"(?:{_LOOSE_GAP}\d){{13}}(?!\d)", is_valid_regon),
+        (
+            "IBAN",
+            r"(?i:kont[aou]?|rachun\w{0,30}|iban|account)(?:[ \t]+(?i:bankow\w*|nr|numer)\.?)?",
+            r"(?:PL ?)?",
+            rf"(?:{_LOOSE_GAP}\d){{25}}(?!\d)",
+            lambda number: is_valid_iban("PL" + number.removeprefix("PL")),
+        ),
+        (
+            "CREDIT_CARD",
+            r"(?i:kart[ayęą]|card)(?:[ \t]+(?i:nr|numer|no|number)\.?)?",
+            "",
+            rf"(?:{_LOOSE_GAP}\d){{12,18}}(?!\d)",
+            is_valid_luhn,
+        ),
+        (
+            "PHONE",
+            r"(?<![^\W\d_])(?i:tel(?:efon)?|kom|fax|phone)\.?",
+            "",
+            rf"\d{{2}}{_LOOSE_GAP}\d{{3}}{_LOOSE_GAP}\d{{3}}(?!\d)",
+            lambda number: True,
+        ),
+    )
+)
+
+#: A piece of every label of each kind above.
+_LOOSE_LABELS: dict[str, Needed] = {
+    "PESEL": ("pesel",),
+    "NIP": ("nip",),
+    "REGON": ("regon",),
+    "IBAN": ("kont", "rachun", "iban", "account"),
+    "CREDIT_CARD": ("kart", "card"),
+    "PHONE": ("tel", "kom", "fax", "phone"),
+}
+
+
+def _numbers_in_loose_groups(text: str) -> Iterator[tuple[str, int, int]]:
+    """Yield a labelled number whose groups stand apart in a way no rule reads them without one.
+
+    "PESEL: 994501/50123", "NIP: 000.012.34.58", a number wrapped onto the next line. Dots and
+    slashes also make dates, versions and amounts, so the label has to name the number and its
+    check digit has to hold; a phone has none, and keeps its groups of three.
+    """
+    lowercase = lowered(text)
+    for kind, pattern, valid in _LOOSELY_GROUPED:
+        if not may_hold(_LOOSE_LABELS[kind], text, lowercase):
+            continue
+        for match in pattern.finditer(text):
+            digits = re.sub(r"[\s./-]", "", match["value"])
+            if valid(digits):
+                yield kind, *match.span("value")
+
+
+#: A cell that heads a column of birth dates: "Data urodzenia", "Data ur.", "DOB (rrrr-mm-dd)".
+_BIRTH_COLUMN = re.compile(
+    rf"{_BIRTH_LABEL}|(?i:\bdata[\s_]+ur(?:odz)?\b|\bdaty[\s_]+urodzenia\b|\burodzeni\b)"
+)
+#: A cell that heads a column of some other dates, which ends a column of birth dates above it.
+_DATE_COLUMN = re.compile(r"(?i:\b(?:dat[ay]|date|termin)\b)")
+#: A cell that is one date, with the time a database or a spreadsheet adds to it.
+_DATE_CELL = re.compile(
+    rf"\s*({_DAYS_OF_ONE_DATE}|{_DATE_VALUE}|\d{{4}}[./]\d{{2}}[./]\d{{2}}|\d{{1,2}}[.\-/]\d{{1,2}}[.\-/]\d{{2}})"
+    r"(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?\s*"
+)
+#: An item of a list under "Data urodzenia:" that is one date, maybe with whose it is: "- 12.03.1985
+#: r.,", "2) 12 marca 1985", "* Anna: 12.03.1985", "- 12.03.1985 (Anna)".
+_DATE_ITEM = re.compile(
+    r"[ \t]*(?:[-*+\u2022\u2013\u2014]|(?:\d{1,2}|[a-z])[.)])[ \t]+"
+    rf"(?P<name>{_NAME_PART}(?:[ ]+{_NAME_PART})?[ ]*[:,\u2013-]?[ ]+)?"
+    rf"(?P<value>{_DAYS_OF_ONE_DATE}|{_BIRTH_DATE_VALUE})(?!\d){_AFTER_DATE}[ \t]*[,;.]?[ \t]*"
+)
+#: The longest cell read as the heading of a column, and more columns than any sheet has.
+_LONGEST_HEADING = 60
+_WIDEST_TABLE = 20_000
+
+
+def names_birth_dates(heading: str) -> bool:
+    """Whether a cell of a table heads a column of birth dates."""
+    return len(heading) <= _LONGEST_HEADING and _BIRTH_COLUMN.search(heading) is not None
+
+
+#: A heading broken in its cell, "Data\nurodzenia", which cuts its line in two.
+_WRAPPED_HEADING = re.compile(r"(?i:\b(?:data|date|date of)[ \t]*\r?\n[ \t]*(?:ur|of|birth))")
+
+
+def _birth_date_columns(text: str) -> Iterator[tuple[int, int]]:
+    """Yield every date under a "Data urodzenia" heading in a table whose cells are tabs apart.
+
+    That is how the text of a workbook and of a CSV file reads. The label stands rows above its
+    dates there, where no rule that looks right before a value finds it. A blank line ends the
+    table, and another heading of dates in the same column ends the column. A line that is the
+    heading alone heads the only column of its table. A heading merged over several columns,
+    "Data urodzenia" over "dziecka" and "matki", heads each of them.
+    """
+    if not may_hold((*_ANY_BIRTH, "dob"), text, lowered(text)) or not _BIRTH_COLUMN.search(text):
+        return
+    # A heading broken in its cell is read on one line, every character in its place.
+    lines = _WRAPPED_HEADING.sub(lambda m: re.sub(r"[\r\n]", " ", m[0]), text).split("\n")
+    columns: set[int] = set()
+    #: How many cells the line of the heading has, and the same columns counted from its end.
+    width = 0
+    from_end: set[int] = set()
+    merged: tuple[int, int] | None = None
+    position = 0
+    #: Whether the line before is a label alone, "Data urodzenia:". Markdown leaves a blank line
+    #: between it and its list.
+    labelled = False
+    for line in lines:
+        start, position = position, position + len(line) + 1
+        if labelled and not line.strip():
+            continue
+        labelled = line.rstrip().endswith(":") and "\t" not in line and names_birth_dates(line)
+        if not line.strip("\r"):
+            columns.clear()
+            from_end.clear()
+            merged = None
+            continue
+        if 0 in columns and (item := _DATE_ITEM.fullmatch(line.rstrip("\r"))) is not None:
+            if item["name"] is None or _names_a_person(item["name"]):
+                yield start + item.start("value"), start + item.end("value")
+            continue
+        cells = line.split("\t")
+        if merged is not None:
+            if not any(map(str.isdigit, line)):  # a second row of headings, under the merged one
+                columns.update(range(merged[0], min(merged[1], len(cells))))
+            merged = None
+        for column, cell in enumerate(cells):
+            # A cell broken before the heading in its row takes cells off the heading's line.
+            under = column in columns or (len(cells) > width and column - len(cells) in from_end)
+            if under and (date := _DATE_CELL.fullmatch(cell)) is not None:
+                yield start + date.start(1), start + date.end(1)
+            elif names_birth_dates(cell):
+                if not any(char.isdigit() for char in cell):  # "ur. 12.03.1985" is no heading
+                    columns.add(column)
+                    from_end.add(column - len(cells))
+                    width = len(cells)
+                    after = next((n for n in range(column + 1, width) if cells[n].strip()), None)
+                    if after != column + 1:
+                        merged = (column, _WIDEST_TABLE if after is None else after)
+            elif column in columns and _DATE_COLUMN.search(cell[:_LONGEST_HEADING]):
+                columns.discard(column)
+            start += len(cell) + 1
+
+
+def _names_a_person(words: str) -> bool:
+    """Whether the capitalised words before a date in a list hold a first name: "Anna Nowak: "."""
+    # Read here, as names_pl is a guard of its own and this module does not need it to load.
+    from polanon.guards.names_pl import NAME_FORMS, fold
+
+    return any(fold(word) in NAME_FORMS for word in re.findall(r"[^\W\d_]+", words))
+
+
+#: A birth date after its label, as the rule in PATTERNS finds it.
+_BIRTH_DATE_AFTER_LABEL = next(
+    pattern for entity_type, pattern, _ in PATTERNS if entity_type == "BIRTH_DATE"
+)
+
+
+#: The parts of a day and its date in "12 maja i 14 czerwca 1985": the day, its month if it has
+#: one, and the year of the last.
+_DATE_PARTS = re.compile(
+    rf"(?P<day>{_DAY})(?:-?go\b|(?:st|nd|rd|th)\b|\.(?=[ ]))?"
+    rf"(?P<month>\s+(?i:{_MONTHS}|{_EN_MONTHS})\b\.?,?|\.\s?(?:1[0-2]|0?[1-9])\b\.?"
+    rf"|[. ][ ]?{_ROMAN_MONTH}\b\.?)?"
+    r"(?P<year>\s*(?:\d{4}|['\u2019]?[3-9]\d)$)?"
+)
+
+
+def dates_of_one_value(value: str) -> list[str]:
+    """Return the dates of days that share a year: "12 maja 1985" and "14 maja 1985".
+
+    Of "12 i 14 maja 1985", masked as one value, so that each date is masked on its own as well
+    where the text says it again. Nothing for a value that is a single date.
+    """
+    days = list(_DATE_PARTS.finditer(value))
+    if len(days) < 2 or days[-1]["year"] is None or days[-1]["month"] is None:
+        return []
+    dates = []
+    for day in days:
+        month = (day["month"] or days[-1]["month"]).strip()
+        if month.startswith(".") and not month.strip(". ").isdigit():
+            month = month.strip(". ")  # "12.V" as "12 V"
+        if month.startswith("."):
+            dates.append(f"{day['day']}.{month.strip('. ')}.{days[-1]['year'].strip()}")
+        else:
+            dates.append(f"{day['day']} {month} {days[-1]['year'].strip()}")
+    return dates
+
+
+def _birth_dates_in_a_list(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the birth dates that follow the first: "urodzeni 12.03.1985 i 14.05.1987".
+
+    Words for several people, "urodzeni" or "Daty urodzenia", take every date joined to the first
+    with a comma, "i" or "oraz". Words for one, "ur.", take one joined with "i" or "oraz" where the
+    list ends with it, "Anna i Jan, ur. 12.03.1985 i 14.05.1987, zam. w Radomiu". A date after a
+    comma alone may open the next clause, "urodzeni 12.03.1985, 14.05.2024 podpisali umowę", so it
+    counts only where the list goes on or ends after it.
+    """
+    if not may_hold(_ANY_BIRTH, text, lowered(text)):
+        return
+    for match in _BIRTH_DATE_AFTER_LABEL.finditer(text):
+        several = _BIRTHS.match(text, match.start()) is not None
+        end = match.end("value")
+        while (following := _NEXT_BIRTH_DATE.match(text, end)) is not None:
+            joined = following["and"] or following["or"]
+            if not (several or joined):
+                break
+            if not (several and joined) and _LIST_ENDS.match(text, following.end()) is None:
+                break
+            if following["name"] is not None and not _names_a_person(following["name"]):
+                break
+            yield following.span("value")
+            end = following.end("value")
+
+
+def _birth_dates_before(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the birth dates that stand before the words that name them: "... urodził się Jan"."""
+    if _SAYS_BORN.search(text) is None:
+        return
+    for pattern in (_BIRTH_DATE_BEFORE, _BORN_IN_ENGLISH):
+        for match in pattern.finditer(text):
+            yield match.span("value")
+
+
+#: A piece of all that :data:`_BIRTH_DATE_BEFORE` looks for. Most texts hold none.
+_SAYS_BORN = re.compile(r"(?i:urodz|na[ ]+[śs]wiat|\(ur\.\)|\bborn\b)")
 
 
 def _extents(

@@ -23,34 +23,150 @@ restorer = Anonymizer.stream_restorer(masked.mapping)  # for a streamed reply
 
 Key facts:
 
+- For one text with the defaults: `result = mask(text)` (from `polanon`; `with_ner=False` for the rules alone, without spaCy), then `result.restore(answer)` or `restore(answer, result.mapping)`. `mask(text, mapping)` goes on with a conversation. `Anonymizer()` without guards takes `default_guards()`, and `allowlist=` takes a plain list of names.
 - In async code use `await anonymizer.anonymize(text)`; it runs the same work in a worker thread.
 - Keep the mapping each result returns and pass it to the next call: `result = anonymizer.anonymize_sync(text, mapping)`, then `mapping = result.mapping`. The dict you pass is read, never updated, so reusing the first one makes `<OSOBA_1>` stand for two people. The same value as written keeps its token; the same name in another grammatical case ("Jana Kowalskiego" after "Jan Kowalski") keeps its number with the case after a colon, `<OSOBA_1:dopełniacz>`, and its surname written alone ("Kowalskiemu") takes it with `nazwisko`, `<OSOBA_1:nazwisko:celownik>`, which the mapping holds as written.
 - In a multi-turn chat, keep the history masked: store the model's answers with their tokens and restore only what the user sees. Before sending the history again, run `mask_known_values(turn, mapping)` (from `polanon`) on every earlier turn, because a value first recognised in a later message may still be in the clear in an earlier one. `examples/anthropic_chat.py` does both.
 - For one call to a model that sends a history and tool results, use a turn: `turn = anonymizer.turn(known=client_names)`, then `turn.mask_messages(messages)` (Anthropic or OpenAI format, JSON tool results kept valid), `turn.mask_data(tool_result, default=str)`, `turn.restore_data(tool_input)`, `turn.stream_restorer()` and `turn.restore(answer)`. One mapping serves the whole turn, values in `known` are always masked, and any failure raises `MaskingUnavailableError` (from `polanon`): catch it and send nothing. `default_guards()` raises `NerModelUnavailableError`, a subclass of it and of `ModuleNotFoundError`, when spaCy or the model is missing.
 - For a search index (RAG), give the anonymizer a key: `Anonymizer(guards, pseudonyms=Pseudonyms(key))` (32+ random bytes; `Pseudonyms` and `InMemoryMappingStore` from `polanon`). Tokens are then computed with HMAC-SHA256, such as `<OSOBA_482193047556>`, the same in every document, process and question, and one person keeps one token in every grammatical case. `anonymizer.index_chunks(passages, store)` masks a document and puts what its tokens hide into the store (never into the index or the passages' metadata); `anonymizer.mask_query(question, store)` gives the question the same tokens; `question.mapping | stored_mapping(store, question.anonymized, *found)` restores the found passages and the answer. A new key changes every token, so the index has to be rebuilt.
-- With Haystack 3, `pip install "polanon[haystack]"` adds `PolanonDocumentMasker` (before the splitter and the embedder), `PolanonQueryMasker` (first in the query pipeline), `PolanonRestorer` (after the generator) and `PolanonStreamRestorer` (a streaming callback), all from `polanon.integrations.haystack`, with the key in the `POLANON_KEY` variable as 64 hexadecimal characters. Nothing that names a value reaches the document store or `meta`; `examples/haystack_rag.py` runs offline.
-- For a tool that speaks the OpenAI API (Hermes Agent, n8n, Open WebUI, LibreChat), `pip install "polanon[gateway]"` and `polanon-gateway --upstream https://api.openai.com/v1` start a masking gateway on the operator's own machine; the tool's base URL becomes `http://127.0.0.1:8787/v1`. It serves `/v1/chat/completions` and `/v1/responses` (streamed or not, tool calls included; for `/v1/responses` the whole conversation in `input`, without `previous_response_id`), `/v1/embeddings` and `/v1/models`, and Anthropic's `/v1/messages` (with `count_tokens`; base URL `http://127.0.0.1:8787`, upstream `https://api.anthropic.com/v1`, key as `x-api-key`), refuses other endpoints, images and audio, checks every outgoing payload for original values, and keeps nothing on disk. `--workers N` masks N calls at once, each in a process of its own with its own spaCy model (about 330 MB more each); the default masks one at a time. `--institutions` and `--skip TYPE` choose what is masked, as on the command line. Keys come from `POLANON_UPSTREAM_KEY`, `POLANON_GATEWAY_KEY` (required beyond 127.0.0.1) and `POLANON_KEY` (stable tokens). A browser may call it only from the origins `--cors-origin` names, such as `app://obsidian.md` for Obsidian's AI plugins (Copilot, AI Providers); a call from any other web page is refused. A browser extension for a web chat calls `POST /polanon/mask` with `{"text", "mapping"}` (answer: masked `text`, the thread's grown `mapping`, the model's `instructions`) and `POST /polanon/restore` with `{"text", "mapping"}` (answer: restored `text`, `<OSOBA_1:wołacz>` declined), keeping each thread's mapping in its own storage; without `--upstream` the gateway serves only that API and `/health`, and `POLANON_EXTENSION_TOKEN` (required by `--token`) is the bearer token it takes. The contract is docs/EXTENSION_API.md.
-- For documents, `pip install "polanon[docs]"` (and `polanon[ocr]` with tesseract and its Polish data for scans): `from polanon.docs import extract_text, mask_file, mask_files`. `extract_text(path, max_chars=200_000)` reads a PDF, DOCX, XLSX, CSV, JSON or text file as plain text for a model. `mask_file(src, dst, anonymizer, mapping=None)` writes a masked copy in the file's own format (DOCX run formatting kept, XLSX cell by cell, CSV cell by cell; a PDF or a picture as `.txt` or `.docx`) and returns the `AnonymizationResult`; `mask_files(paths, out_dir, anonymizer)` masks the files of one case with one mapping and returns it. Command line: `polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json`, several `--file` with `--out DIR`; `--save-key` and `--report` then take the one mapping of all the copies.
+- With Haystack 3, `pip install "polanon[haystack]"` adds `PolanonDocumentMasker` (before the splitter and the embedder), `PolanonQueryMasker` (first in the query pipeline), `PolanonRestorer` (after the generator) and `PolanonStreamRestorer` (a streaming callback), all from `polanon.integrations.haystack`, with the key in the `POLANON_KEY` variable as 64 hexadecimal characters. Both maskers take the settings of `default_guards` and `Anonymizer` by the same names (`with_ner`, off here, `enabled`, `allowlist`, `institutions`, `arbiter`, `cache_texts`); give both the same. Nothing that names a value reaches the document store or `meta`; `examples/haystack_rag.py` runs offline.
+- For a tool that speaks the OpenAI API (Hermes Agent, n8n, Open WebUI, LibreChat), `pip install "polanon[gateway,ner]"` with the spaCy model and `polanon-gateway --upstream https://api.openai.com/v1` start a masking gateway on the operator's own machine; the tool's base URL becomes `http://127.0.0.1:8787/v1`. It serves `/v1/chat/completions` and `/v1/responses` (streamed or not, tool calls included; for `/v1/responses` the whole conversation in `input`, without `previous_response_id`), `/v1/embeddings` and `/v1/models`, and Anthropic's `/v1/messages` (with `count_tokens`; base URL `http://127.0.0.1:8787`, upstream `https://api.anthropic.com/v1`, key as `x-api-key`), does not start without the spaCy model unless given `--rules-only`, refuses other endpoints, images and audio, checks every outgoing payload for original values, and keeps nothing on disk. `--workers N` masks N calls at once, each in a process of its own with its own spaCy model (about 330 MB more each); the default masks one at a time. `--institutions` and `--skip TYPE` choose what is masked, as on the command line. Keys come from `POLANON_UPSTREAM_KEY`, `POLANON_GATEWAY_KEY` (required beyond 127.0.0.1) and `POLANON_KEY` (stable tokens). A browser may call it only from the origins `--cors-origin` names, such as `app://obsidian.md` for Obsidian's AI plugins (Copilot, AI Providers); a call from any other web page is refused. A browser extension for a web chat calls `POST /polanon/mask` with `{"text", "mapping"}` (answer: masked `text`, the thread's grown `mapping`, the model's `instructions`) and `POST /polanon/restore` with `{"text", "mapping"}` (answer: restored `text`, `<OSOBA_1:wołacz>` declined), keeping each thread's mapping in its own storage; without `--upstream` the gateway serves only that API and `/health`, and `POLANON_EXTENSION_TOKEN` (required by `--token`) is the bearer token it takes. The contract is docs/EXTENSION_API.md.
+- For documents, `pip install "polanon[docs]"` (and `polanon[ocr]` with tesseract and its Polish data for scans): `from polanon.docs import extract_text, mask_file, mask_files`. `extract_text(path, max_chars=200_000)` reads a PDF, DOCX, XLSX, CSV, JSON or text file as plain text for a model. `mask_file(src, dst, anonymizer, mapping=None)` writes a masked copy in the file's own format (DOCX run formatting kept, XLSX cell by cell and without the macros of an .xlsm, CSV cell by cell; a DOCX with an `altChunk` or a DTD raises `MaskingUnavailableError`; a PDF or a picture as `.txt` or `.docx`) and returns the `AnonymizationResult`; `mask_files(paths, out_dir, anonymizer)` masks the files of one case with one mapping and returns it. Command line: `polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json`, several `--file` with `--out DIR`; the mapping of a JSON file keeps a value as the file spells it, escapes included, so restore that copy as a whole, and for any other answer mask the records with `turn.mask_data(json.loads(text))`; `--save-key` and `--report` then take the one mapping of all the copies.
 - Tell the model what the tokens are in the system prompt, so it does not rewrite them: `token_instructions("en")` or `token_instructions("pl")` (from `polanon`) returns such a note. The Polish note asks the model to write a person's case after a colon, `<OSOBA_1:wołacz>`, and every restore declines the name into it ("Janie Kowalski"); a name polanon cannot decline for sure, and any other value, comes back as written. A surname's token, `<OSOBA_1:nazwisko:celownik>`, gives the surname alone ("Kowalskiemu").
 - `anonymizer.sweep(restored_text, mapping)` reports tokens the model invented and personal data it introduced.
-- To keep a mapping between sessions or move it to another machine, `pip install "polanon[keyfile]"` and use `save_mapping(mapping, path, password)` and `load_mapping(path, password)` from `polanon.keyfile`: AES-256-GCM under an Argon2id key. A wrong password raises `WrongPasswordError`, a damaged file `CorruptKeyFileError`, both `KeyFileError` (a `ValueError`). `replacement_report(result)` from `polanon.report` lists token, entity type, original and occurrences (cased tokens such as `<OSOBA_1:celownik>` counted with their token; a surname's token such as `<OSOBA_1:nazwisko:celownik>` has a row of its own, a `PERSON`), with `.to_csv()` and `.to_json()`; it holds the originals, so keep it as safe as the mapping. On the command line: `--save-key PATH` (password from `POLANON_KEY_PASSWORD` or the terminal), `--key PATH` to restore from a key file or to mask a case's next document with its tokens (masking then needs `--save-key` or `--mapping`), and `--report PATH`.
+- To keep a mapping between sessions or move it to another machine, `pip install "polanon[keyfile]"` and use `save_mapping(mapping, path, password)` and `load_mapping(path, password)` from `polanon.keyfile`: AES-256-GCM under an Argon2id key. A wrong password raises `WrongPasswordError`, a damaged file `CorruptKeyFileError`, both `KeyFileError` (a `ValueError`). `replacement_report(result)` from `polanon.report` lists token, entity type, original and occurrences (cased tokens such as `<OSOBA_1:celownik>` counted with their token; a surname's token such as `<OSOBA_1:nazwisko:celownik>` has a row of its own, a `PERSON`), with `.save(path)` (CSV, or JSON for a name ending in .json; readable by its owner only), `.to_csv()` and `.to_json()`; it holds the originals, so keep it as safe as the mapping, or pass `originals=False` to any of the three. A short password gets a `UserWarning`. On the command line: `--save-key PATH` (password from `POLANON_KEY_PASSWORD` or the terminal), `--key PATH` to restore from a key file or to mask a case's next document with its tokens (masking then needs `--save-key` or `--mapping`), and `--report PATH`, with `--report-without-originals` for tokens, types and counts alone.
 - With spaCy, `default_guards(mode="paranoid")` masks every name the model finds, also in English prose, code and identifiers, and a place in lowercase. The default `mode="normal"` leaves those out, so an agent's English stays readable, at the price of a name opening an English sentence or "jadę do gdyni" going out as written.
 - The names of Polish courts, prosecutors' offices and public authorities are left readable ("Sąd Rejonowy w <MIEJSCE_1>, I Wydział Cywilny"), and the people and identifiers next to them masked. The town in such a name stays masked unless `Anonymizer(guards, institutions="readable_with_town")`, and even then where it is a place masked elsewhere in the text or the conversation, in any grammatical case ("Urząd Miasta Rumi" after "84-230 Rumia"); `institutions="masked"` masks the names as any organisation.
-- Dates are left readable by default (birth dates are still masked); pass `enabled=DEFAULT_ENABLED | {"DATE"}` (both from `polanon`) to `Anonymizer` to mask them too.
-- A judge is passed as `Anonymizer(guards, judge=OllamaJudge())` (`from polanon.judge import OllamaJudge`). With a judge only `await anonymizer.anonymize(text)` works; `anonymize_sync` raises `RuntimeError`.
-- Command line: `polanon --file umowa.txt --mapping mapping.json > masked.txt`; add `--ner` to use the spaCy model, without it the command uses the rules alone. `--institutions readable|readable_with_town|masked` sets what the names of courts and offices become, and `--skip TYPE`, repeatable, leaves a type unmasked, named as a type or as its tokens' label (`--skip GPS`). On Windows, read the input with `--file` and write the mapping with `--mapping` rather than piping text in or using `2>`. The masked text always goes to stdout, and Windows PowerShell 5.1's `>` saves it as UTF-16, which `polanon --file` reads back.
+- Dates (but for birth dates) and the numbers of invoices, orders, delivery notes and offers are left readable by default; pass `enabled=DEFAULT_ENABLED | {"DATE", "BUSINESS_DOCUMENT"}` (from `polanon`) to `Anonymizer` to mask them too.
+- A judge is passed as `Anonymizer(guards, judge=OllamaJudge())` (`from polanon.judge import OllamaJudge`). With a judge only `await anonymizer.anonymize(text)` works; `anonymize_sync`, a turn, files and a search index raise an error that is both a `RuntimeError` and a `ValueError`.
+- Command line: `polanon --file umowa.txt --mapping mapping.json > masked.txt`; add `--ner` to use the spaCy model, without it the command uses the rules alone (`--spacy-model` and `--paranoid` are refused then). `--institutions readable|readable_with_town|masked` sets what the names of courts and offices become, and `--skip TYPE`, repeatable, leaves a type unmasked, named as a type or as its tokens' label (`--skip GPS`). On Windows, read the input with `--file` and write the mapping with `--mapping` rather than piping text in or using `2>`. The masked text always goes to stdout, and Windows PowerShell 5.1's `>` saves it as UTF-16, which `polanon --file` reads back.
+
+- A detector of your own is a `Guard` subclass with `name`, `entity_types` and `detect(text, enabled)`, which returns `Span(start, end, entity_type, score, source)` objects: `Anonymizer([MyGuard(), *default_guards(with_ner=False)])`. A custom type is in capital letters and underscores, is its tokens' label and is on by default; on a tie of scores the earlier guard wins, so put yours first. `entity_types` is a set, `frozenset({"KOD"})`: a single string raises `TypeError`. docs/EXTENSION_API.md, "Extending polanon in Python", has a whole example, and `examples/own_guard_offline.py` a script to start from.
+
+## Public names
+
+Everything `from polanon import ...` offers; `dir(polanon)` lists the same names.
+
+### Masking and restoring
+
+- `mask`: mask one text with the defaults
+- `restore`: put the originals back into a text
+- `Anonymizer`: the guards and settings of your own; every other way to mask starts from it
+- `default_guards`: the built-in guards, in the order that works
+- `AnonymizationResult`: what masking gives: `anonymized`, `mapping`, `spans`, `entity_counts`, `restore`
+- `MaskedTurn`: one call to a model, from `anonymizer.turn()`; `value_counts` tells how many values of each type it masked
+- `StreamRestorer`: restores a stream, from `anonymizer.stream_restorer(mapping)`
+- `mask_known_values`: mask only what a mapping holds already
+- `leaked_tokens`: the tokens whose values a payload still holds; `default=str` for objects that are not JSON, a `TypeError` without it
+- `sweep`: look for invented tokens and new personal data in an answer
+- `SweepReport`: what `sweep` gives: `is_clean`, `unknown_tokens`, `new_spans`
+- `token_instructions`: the note that tells the model what tokens are
+
+### Settings
+
+- `DEFAULT_ENABLED`: the types masked by default
+- `ENTITY_TYPES`: every built-in type and its token's label
+- `Allowlist`: names that stay readable, made once and shared
+- `WELL_KNOWN_NAMES`: a ready list for it
+- `Mode`: the values of `mode=`: "normal", "paranoid"
+- `Institutions`: the values of `institutions=`: "readable", "readable_with_town", "masked"
+- `UnknownBlocks`: the values of `unknown_blocks=`: "raise", "drop", "keep"
+- `JudgeFallback`: the values of `judge_fallback=`: "send_stage1", "block"
+- `ner_available`: whether spaCy and its model are installed
+- `arbiter_available`: whether the arbiter can run
+
+### Stable tokens and search indexes
+
+- `Pseudonyms`: computes tokens from a secret key
+- `MappingStore`: the protocol of a store of what tokens stand for
+- `InMemoryMappingStore`: one in memory, for tests and a single process
+- `StoredValue`: what a store keeps for a token
+- `MaskedChunks`: what `index_chunks` and `mask_chunks` give: `texts`, `mapping`, `mappings`, `restore`
+- `stored_mapping`: the mapping of the tokens in some texts, read from a store
+
+### Tokens
+
+- `TOKEN_PATTERN`: a regular expression for a token
+- `CASED_TOKEN_PATTERN`: the same with a grammatical case or a surname's part
+- `token_for`: the token of a type and a number
+- `tokens_in`: the set of tokens in a text
+
+### Detectors
+
+- `Guard`: the class to subclass
+- `Span`: what a guard returns
+- `merge_spans`: resolves spans that overlap
+- `RegexGuard`: identifiers, contacts, addresses, dates
+- `InternationalGuard`: identifiers of other countries
+- `PersonNameGuard`: Polish names in every case
+- `CompanyGuard`: companies by legal form
+- `SecretsGuard`: passwords, keys and tokens of services
+- `DenylistGuard`: the terms you list
+- `Judge`: the class of a second review to subclass
+- `JudgeFinding`: what a judge returns
+- `MockJudge`: a judge for tests
+
+### Errors
+
+- `MaskingUnavailableError`: masking could not run: send nothing
+- `NerModelUnavailableError`: spaCy or its model is missing
+- `JudgeError`: a judge failed
+- `PseudonymCollisionError`: two values keep getting one stable token
+
+### Modules
+
+- `polanon.docs`: `extract_text`, `mask_file`, `mask_files`, `ocr_available`, `UnsupportedFileError`
+- `polanon.judge`: `OllamaJudge`, `RemoteJudge`
+- `polanon.keyfile`: `save_mapping`, `load_mapping`, `KeyFileError`
+- `polanon.policy`: `enabled_entities`, which reads types from a settings field
+- `polanon.report`: `replacement_report`
+- `polanon.gateway`: `polanon.gateway.app.Gateway` and `GatewayConfig`, an ASGI application
+- `polanon.integrations`: `polanon.integrations.haystack`
+
+## Entity types
+
+Names for `enabled=` and `--skip`, with the token's label where it differs; all but `DATE` and `BUSINESS_DOCUMENT` are on by default (`DEFAULT_ENABLED`): `PERSON` (OSOBA), `ORG` (FIRMA), `LOCATION` (MIEJSCE), `PESEL`, `NIP`, `REGON`, `KRS`, `PL_ID` (DOWOD), `PL_PASSPORT` (PASZPORT), `DRIVING_LICENCE` (PRAWO_JAZDY), `IBAN`, `CREDIT_CARD` (KARTA), `EMAIL`, `LINK`, `PHONE` (TELEFON), `POSTAL_CODE` (KOD_POCZTOWY), `SECRET` (SEKRET), `IP_ADDRESS` (IP), `MAC_ADDRESS` (MAC), `ADDRESS` (ADRES), `PLATE` (REJESTRACJA), `VIN`, `DATE` (DATA), `BIRTH_DATE` (DATA_URODZENIA), `TAX_ID` (NR_PODATKOWY), `COMPANY_ID` (NR_REJESTROWY), `BANK_ACCOUNT` (KONTO), `LAND_REGISTER` (KW), `PARCEL` (DZIALKA), `CASE_NUMBER` (SYGNATURA), `COORDINATES` (GPS), `KSEF`, `CASE_REFERENCE` (ZNAK_SPRAWY), `CONTRACT_NUMBER` (NR_UMOWY), `CUSTOMER_NUMBER` (NR_KLIENTA), `DOCUMENT_NUMBER` (NR_DOKUMENTU), `BUSINESS_DOCUMENT` (DOKUMENT_HANDLOWY), `OTHER` (INNE). `OTHER` comes from the judge only.
+
+## Limits
+
+- No detector catches everything. The rules alone miss most places outside an address and names without a listed first name; use the `ner` extra for those, and do not promise anonymity.
+- Polish comes first. Identifiers and addresses of other countries are read; names in other languages mostly need the spaCy model, which is Polish.
+- Images, audio and scanned pages are not masked, only text; OCR turns a scan into text first.
+- The numbers of invoices and orders, dates and amounts stay readable by default.
+- The mapping undoes the masking: never log it, send it to the model or keep it in a search index.
+- Calls of one conversation go one after another, each with the mapping of the last.
+- Nothing is hosted, and the library calls no server except a judge you configure and the gateway's upstream.
+
+## Errors
+
+- `MaskingUnavailableError` (a `RuntimeError`): masking could not run; send nothing. The message names the guard that failed; `filename` is the file, where one was being masked. `NerModelUnavailableError` is one, and its message holds the install command.
+- `JudgeError`: the judge failed; raised only with `judge_fallback="block"`, otherwise `result.judge_failed` is true.
+- `UnsupportedFileError` from `polanon.docs` (a `ValueError`): `reason` is a code such as `"unreadable"`, `hint` says what to do and `filename` names the file, which the message leaves out.
+- `KeyFileError` from `polanon.keyfile` (a `ValueError`), with `WrongPasswordError`, `CorruptKeyFileError` and `UnsupportedKeyFileError`.
+- `PseudonymCollisionError`: two values keep getting one stable token; check the key and the store.
+- `ValueError` and `TypeError` for a wrong argument say what to pass instead, and a misspelt entity type or command-line option gets the one probably meant ("Did you mean EMAIL?"). Messages never quote the text being masked. A judge's class, a dict in place of a store, `None` fed to a `StreamRestorer` (skip a chunk without text) and one path given to `mask_files` are among them.
 
 ## Docs
 
 - [README](https://raw.githubusercontent.com/boromat/polanon/main/README.md): installation, the main API, what is detected, streaming, the judge, adding a detector, and a comparison with Presidio and other libraries
 - [Threat model](https://raw.githubusercontent.com/boromat/polanon/main/docs/THREAT_MODEL.md): what the masking covers, what it does not, and what stays the application's job
-- [Extension API](https://raw.githubusercontent.com/boromat/polanon/main/docs/EXTENSION_API.md): the contract of `/polanon/mask` and `/polanon/restore`, which a browser extension calls and a self-hosted server may serve
+- [Extension API](https://raw.githubusercontent.com/boromat/polanon/main/docs/EXTENSION_API.md): the contract of `/polanon/mask` and `/polanon/restore`, which a browser extension calls and a self-hosted server may serve, and how to add a detector, a type, a policy, a judge and a mapping store in Python
 - [Changelog](https://raw.githubusercontent.com/boromat/polanon/main/CHANGELOG.md): what changed in each release
 
 ## Examples
 
+- [A turn with a tool, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/tools_offline.py): runs with nothing but polanon, and prints what the model received and what the reader gets
+- [A stream, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/streaming_offline.py): what the reader is shown for each fragment
+- [Refusing, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/refusal_offline.py): sends nothing when a detector fails, looks for leaked values before the call, and holds back an answer with invented tokens or new personal data
+- [A file of your own, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/mask_file_offline.py): masks the file you name with the network shut, searches the copy for leaked values and keeps the mapping beside it, for its owner only
+- [Files, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/documents_offline.py): two files of one case with one mapping
+- [Records in JSON, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/json_offline.py): masked as data, and an answer in JSON restored so that it stays valid
+- [A detector of your own, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/own_guard_offline.py): a guard with a check digit and a type of its own, in a text, a CSV file and a tool's result
+- [Word and Excel, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/office_offline.py): a DOCX and an XLSX file with one mapping, searched for leaked values before a model reads them; needs `polanon[docs]`
+- [A search index, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/rag_offline.py): stable tokens and a mapping store, without a framework
 - [Anthropic SDK](https://raw.githubusercontent.com/boromat/polanon/main/examples/anthropic_chat.py): a conversation whose history keeps masked text only, restored as it streams
 - [OpenAI-compatible API](https://raw.githubusercontent.com/boromat/polanon/main/examples/openai_chat.py): the same for OpenAI, OpenRouter, Azure, vLLM or a local Ollama
+- [Haystack, offline](https://raw.githubusercontent.com/boromat/polanon/main/examples/haystack_rag.py): a masked index and masked questions; `haystack_openai.py` is the same with OpenAI
 
 ## Optional
 

@@ -25,10 +25,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from typing import cast
 
 from polanon._view import as_read
 from polanon.guards.names_pl import decline_feminine, decline_masculine, fold
-from polanon.types import Span
+from polanon.types import Span, check_items, check_text
 
 #: Entity types an allowlist may remove. Identifiers are absent on purpose.
 NAME_TYPES = frozenset({"PERSON", "ORG", "LOCATION", "OTHER"})
@@ -338,13 +339,41 @@ def _case_forms(word: str) -> set[str]:
     return forms
 
 
+def allowlist_of(names: Allowlist | Iterable[str] | None) -> Allowlist | None:
+    """Return an allowlist as it is, and one made of a list of names.
+
+    Raises:
+        TypeError: for a single string, and for anything that is no list.
+    """
+    if names is None or isinstance(names, Allowlist):
+        return names
+    given: object = names
+    if hasattr(given, "drop_allowed") and not isinstance(given, type):
+        return cast(Allowlist, given)  # an allowlist of the caller's own, matching its own way
+    if isinstance(given, bytes) or not isinstance(given, Iterable):
+        raise TypeError("allowlist takes a list of names, or an Allowlist([...]) of them")
+    return Allowlist(names)
+
+
 class Allowlist:
     """Public names that are never masked, matched word by word and in every case form."""
 
     def __init__(self, names: Iterable[str]) -> None:
-        """Build the allowlist; blank lines and names under two characters are ignored."""
+        """Build the allowlist; blank lines and names under two characters are ignored.
+
+        Raises:
+            TypeError: for a single string, which would be read letter by letter and allow nothing,
+                and for a name that is not a str.
+        """
+        if isinstance(names, str):
+            raise TypeError("an Allowlist takes a list of names, not a single string: pass [name]")
+        given: object = names
+        if not isinstance(given, Iterable):
+            raise TypeError(f"an Allowlist takes a list of names, not {type(given).__name__}")
         self._phrases: set[tuple[str, ...]] = set()
         for name in names:
+            if not isinstance(name, str):
+                raise TypeError(f"an Allowlist holds names that are str, not {type(name).__name__}")
             words = _words(name)
             if sum(character.isalnum() for word in words for character in word) < _MIN_NAME_LENGTH:
                 continue
@@ -362,6 +391,7 @@ class Allowlist:
         Connectors such as "i" or "and" may join two names, but a fragment has to contain at least
         one name to be allowed.
         """
+        check_text(fragment)
         words = _words(fragment)
         if not words or not self._phrases:
             return False
@@ -381,6 +411,11 @@ class Allowlist:
 
     def exempts(self, entity_type: str, fragment: str, source: str = "") -> bool:
         """Return whether a detection of `fragment` as `entity_type` should be left unmasked."""
+        if not isinstance(entity_type, str) or not isinstance(source, str):
+            raise TypeError(
+                "exempts takes an entity type, a fragment and a guard's name, each a str, not "
+                f"{type(entity_type).__name__} and {type(source).__name__}"
+            )
         if entity_type not in NAME_TYPES or source in PROTECTED_SOURCES:
             return False
         if entity_type == "PERSON" and source in _PERSON_EVIDENCE_SOURCES:
@@ -391,6 +426,8 @@ class Allowlist:
         """Return the spans that remain once the detections of allowed names are removed."""
         if not self._phrases:
             return spans
+        check_text(text)
+        spans = check_items("spans", spans, one="Span", attribute="entity_type")
         return [
             span
             for span in spans

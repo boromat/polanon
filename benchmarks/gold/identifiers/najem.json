@@ -1,0 +1,22 @@
+{
+  "source": "identifiers/najem.txt",
+  "entities": [
+    {"value": "NL/2025/0417", "type": "CONTRACT_NUMBER"},
+    {"value": "Radomiu", "type": "LOCATION"},
+    {"value": "Zielony Dach sp. z o.o.", "type": "ORG"},
+    {"value": "Kielcach", "type": "LOCATION"},
+    {"value": "0000712345", "type": "KRS"},
+    {"value": "999990010", "type": "REGON"},
+    {"value": "0000123458", "type": "NIP"},
+    {"value": "Szczepanem Wrońskim", "type": "PERSON"},
+    {"value": "RT7654321", "type": "DOCUMENT_NUMBER"},
+    {"value": "99451501235", "type": "PESEL"},
+    {"value": "884201736", "type": "CONTRACT_NUMBER"},
+    {"value": "118/2024/N", "type": "CONTRACT_NUMBER"},
+    {"value": "70045518", "type": "CUSTOMER_NUMBER"},
+    {"value": "590322499900001234", "type": "CUSTOMER_NUMBER"},
+    {"value": "ul. Kolorowa 8", "type": "ADDRESS"},
+    {"value": "25-001", "type": "POSTAL_CODE"},
+    {"value": "Kielce", "type": "LOCATION"}
+  ]
+}

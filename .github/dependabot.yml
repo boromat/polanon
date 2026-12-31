@@ -1,9 +1,15 @@
 # Keeps the workflow actions current. They are pinned to a commit, with the release in a comment, so
-# a moved tag cannot change what runs; Dependabot updates both. Python dependencies are left out on
-# purpose: pyproject.toml pins lower bounds only, so every install already gets the newest release.
+# a moved tag cannot change what runs; Dependabot updates both. The library's own dependencies are left
+# out on purpose: pyproject.toml has lower bounds only, so every install already gets the newest
+# release. ruff and mypy, pinned there and in .pre-commit-config.yaml, are changed by hand in both.
+# The tools that build the packages are pinned by hash, so they are kept current here.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: pip
+    directory: /.github
     schedule:
       interval: monthly

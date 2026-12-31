@@ -783,7 +783,9 @@ def test_a_failing_store_is_named_without_the_values_its_error_quotes():
     assert "Kowalski" not in str(raised.value)
     assert "50810112354" not in str(raised.value)
     assert "RuntimeError" in str(raised.value)
-    assert isinstance(raised.value.__cause__, RuntimeError)
+    # Not the cause, which logger.exception prints; a debugger still finds it.
+    assert raised.value.__cause__ is None
+    assert isinstance(raised.value.__context__, RuntimeError)
     with pytest.raises(MaskingUnavailableError):
         stored_mapping(Leaky(), "<OSOBA_123456789012>")
 
@@ -837,3 +839,134 @@ def test_a_word_that_opens_a_sentence_or_a_place_s_name_is_not_looked_up_as_a_ca
     anonymizer = stable(store)
     anonymizer.index_chunks(["Umowę podpisali Adam Kozieł i Jan Sokół."], store)
     assert anonymizer.mask_query(question, store).anonymized == question
+
+
+# --- passages a splitter cut by counting characters ---
+
+
+NUMBERS = ["50810112354", "55831212340", "44051401359"]
+
+
+def _contract(lines=24):
+    people = [("Jan Kowalski", "jan.kowalski@example.pl"), ("Anna Wichrowska", "a.wich@example.pl")]
+    return "\n".join(
+        f"Umowę nr {n} podpisał(a) {people[n % 2][0]}, PESEL {NUMBERS[n % 3]}, e-mail "
+        f"{people[n % 2][1]}, a strony ustaliły termin zapłaty na trzydzieści dni."
+        for n in range(lines)
+    )
+
+
+def _pieces_left(texts):
+    """Every piece of a value, four characters or longer, that still stands in a passage."""
+    values = [*NUMBERS, "Kowalski", "Wichrowska", "jan.kowalski@example", "a.wich@example"]
+    left = []
+    for text in texts:
+        plain = CASED.sub(" ", text)
+        for value in values:
+            pieces = {value[:n] for n in range(4, len(value) + 1)}
+            pieces |= {value[-n:] for n in range(4, len(value) + 1)}
+            left += [piece for piece in pieces if re.search(rf"\b{re.escape(piece)}\b", plain)]
+    return left
+
+
+@pytest.mark.parametrize("length", [90, 200, 333, 500])
+@pytest.mark.parametrize("overlap", [40, 20, 5, 0])
+def test_no_piece_of_a_value_a_splitter_cut_reaches_the_index(length, overlap):
+    text = _contract()
+    chunks = [text[at : at + length] for at in range(0, len(text), length - overlap)]
+    masked = stable().index_chunks(chunks, InMemoryMappingStore())
+    assert _pieces_left(masked.texts) == []
+    for piece, mapping, original in zip(masked.texts, masked.mappings, chunks, strict=True):
+        restored = Anonymizer.restore(piece, mapping)
+        # A value the edge cut may come back whole, where the passage writes it whole as well.
+        assert original.strip() in restored or original[12:-24] in restored
+
+
+def test_a_piece_of_a_value_gets_the_token_of_the_value():
+    text = _contract(2)
+    at = text.index(NUMBERS[0]) + 6
+    chunks = [text[:at], text[at - 30 :]]
+    masked = stable().index_chunks(chunks, InMemoryMappingStore())
+    token = Pseudonyms(KEY).token(NUMBERS[0], "PESEL")
+    assert masked.texts[0].endswith(f"PESEL {token}")
+    assert masked.mappings[0][token] == NUMBERS[0][:6]
+    assert masked.mappings[1][token] == NUMBERS[0]
+
+
+def test_only_passages_a_value_was_cut_between_are_read_as_one():
+    ends = f"Klient na liście, numer sprawy 1234567, PESEL {NUMBERS[0]}"
+    cut = [ends[:-5], f"{ends[-5:]}, reszta umowy bez danych, strona dalsza i ostatnia"[:48]]
+    cut = [cut[0], cut[1][: len(cut[0])].ljust(len(cut[0]), "."), "Koniec."]
+    masked = stable().index_chunks(cut, InMemoryMappingStore())
+    assert _pieces_left(masked.texts) == []
+    for passages in (
+        ["Umowę podpisała Anna Nowak", "umowa.txt"],
+        ["PESEL 50810112354", "1985"],
+        ["Klient: Jan Kowalski", "Kowalski dzwonił."],
+        NUMBERS,
+        [
+            f"Numer sprawy {n:03d}, klient na liście, PESEL {number}"
+            for n, number in enumerate(NUMBERS)
+        ],
+    ):
+        masked = stable().index_chunks(passages, InMemoryMappingStore())
+        for text, mapping, original in zip(masked.texts, masked.mappings, passages, strict=True):
+            assert Anonymizer.restore(text, mapping) == original
+        assert not any(number in text for number in NUMBERS for text in masked.texts)
+    assert masked.texts[0].startswith("Numer sprawy 000, klient na liście, PESEL <PESEL_")
+
+
+ROWS = [
+    ["klient nr 100; Jan Kowalski", "klient nr 101; Ewa Kamińska", "klient nr 102; Iga Majewska"],
+    [
+        "Jan Kowalski - wspólnik spółki",
+        "Ewa Kamińska - wspólnik spółki",
+        "Iga Majewska - wspólnik spółki",
+    ],
+    ["Umowę podpisał Jan Kowalski", "Ewa Kamińska odebrała towar", "Iga Majewska zgłosiła szkodę"],
+]
+
+
+@pytest.mark.parametrize("rows", ROWS)
+def test_rows_of_one_length_are_not_read_as_one_text(rows):
+    """Joined, a name that ended a row and the word that began the next were one name.
+
+    "Jan Kowalskiklient" went to the mapping and under the stable token, the next row began
+    with the token, and a name in the row after it could stay in clear.
+    """
+    names = [" ".join(re.findall(r"[A-ZŁ]\w+", row)[-2:]) for row in rows]
+    store = InMemoryMappingStore()
+    masked = stable(store).index_chunks(rows, store)
+    tokens = [Pseudonyms(KEY).token(name, "PERSON") for name in names]
+    for row, text, mapping, name, token in zip(
+        rows, masked.texts, masked.mappings, names, tokens, strict=True
+    ):
+        assert text == row.replace(name, token)
+        assert mapping == {token: name}
+    assert all(original in " ".join(names) for original in originals(store))
+    plain = Anonymizer(default_guards(with_ner=False)).mask_chunks(rows)
+    assert sorted(plain.mapping.values()) == sorted(names)
+
+
+def test_a_name_a_splitter_cut_is_put_together_where_the_document_has_it_whole():
+    """What tells a cut name from two words of two rows: the name stands whole elsewhere."""
+    rules = Anonymizer(default_guards(with_ner=False))
+    twice = "Wniosek składa Jan Kowalski. Potem Jan Kowalski podpisał umowę przy świadkach."
+    chunks = [twice[start : start + 24] for start in range(0, len(twice), 24)]
+    assert chunks[:2] == ["Wniosek składa Jan Kowal", "ski. Potem Jan Kowalski "]
+    masked = rules.mask_chunks(chunks)
+    assert masked.texts[:2] == ["Wniosek składa <OSOBA_1>", "<OSOBA_1>. Potem <OSOBA_1> "]
+    assert masked.mapping == {"<OSOBA_1>": "Jan Kowalski"}
+    # Named once, the pieces stay apart, as they did before 0.6.0: nothing tells them from rows.
+    once = "Wniosek składa Jan Kowalski. Potem jego wspólnik podpisał umowę przy świadkach."
+    apart = rules.mask_chunks([once[start : start + 24] for start in range(0, len(once), 24)])
+    assert apart.texts[:2] == ["Wniosek składa <OSOBA_1>", "ski. Potem jego wspólnik"]
+    assert apart.mapping == {"<OSOBA_1>": "Jan Kowal"}
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "shared"),
+    [("abcab", "abd", 2), ("aaaa", "aaaab", 4), ("xyz", "abc", 0), ("", "a", 0), ("ab", "ab", 2)],
+)
+def test_the_overlap_of_two_passages_is_the_longest_they_share(before, after, shared):
+    assert index_module._overlap(before, after) == shared

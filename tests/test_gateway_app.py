@@ -1,7 +1,9 @@
 """The gateway over HTTP, with a provider that answers in the test and records what it got."""
 
+import asyncio
 import json
 import logging
+import threading
 
 import pytest
 
@@ -223,7 +225,15 @@ async def test_the_choice_of_what_to_mask_reaches_the_provider_and_the_extension
         "polanon.gateway._build.default_guards",
         lambda **options: [*default_guards(with_ner=False), CourtModel()],
     )
-    argv = ["--upstream", "https://provider.test/v1", "--institutions", "masked", "--skip", "GPS"]
+    argv = [
+        "--rules-only",
+        "--upstream",
+        "https://provider.test/v1",
+        "--institutions",
+        "masked",
+        "--skip",
+        "GPS",
+    ]
     anonymizer, _ = _anonymizer(_parser().parse_args(argv), {})
     provider = Provider()
     gateway = Gateway(
@@ -521,7 +531,8 @@ async def test_the_log_names_counts_and_never_a_value(caplog):
 async def test_the_health_check_needs_no_key():
     async with client(Provider(), gateway_key="local-secret") as gw:
         response = await gw.get("/health")
-    assert response.json() == {"status": "ok"}
+    # The rules alone read the calls here, and whoever watches the gateway can tell.
+    assert response.json() == {"status": "ok", "language_model": False}
 
 
 async def test_the_gateway_closes_its_client_when_the_server_stops():
@@ -592,7 +603,7 @@ async def test_a_provider_that_breaks_off_a_stream_still_gives_back_the_held_tex
     contents = [
         json.loads(line[6:])["choices"][0]["delta"]["content"]
         for line in response.text.splitlines()
-        if line.startswith('data: {"')
+        if line.startswith('data: {"id"')
     ]
     assert "".join(contents) == "Tak, <OSOBA"
 
@@ -1198,3 +1209,357 @@ async def test_a_provider_s_error_comes_back_as_it_was_without_the_mapping():
     assert response.status_code == 429
     assert "return_pii_map" not in response.text
     assert "Kowalski" not in response.text
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+async def test_a_line_separator_inside_a_streamed_event_does_not_cut_it(separator):
+    """httpx ends a line at these too: the event was cut in two, and its token never restored."""
+    chunk = {"id": "s1", "choices": [{"index": 0, "delta": {"content": f"A{separator}<OSOBA_1>"}}]}
+    event = f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+    async with client(_stream_provider([event, "data: [DONE]\n\n"])) as gw:
+        response = await gw.post("/v1/chat/completions", json=chat("Jan Kowalski?", stream=True))
+    assert separator not in response.text  # escaped, for a client that ends lines there as well
+    events = [json.loads(line[6:]) for line in response.text.split("\n") if line[:7] == "data: {"]
+    text = "".join(event["choices"][0]["delta"]["content"] for event in events)
+    assert text == f"A{separator}Jan Kowalski"
+
+
+async def test_the_lines_of_a_stream_are_the_same_however_its_bytes_are_cut():
+    from polanon.gateway.app import _event_lines
+
+    stream = "event: a\r\ndata: ż\u2028ó\r\n\r\ndata: b\rdata: c\n\ndata: łd".encode()
+    lines = ["event: a", "data: ż\u2028ó", "", "data: b", "data: c", "", "data: łd"]
+    for size in range(1, len(stream) + 1):
+
+        async def cut(size=size):
+            for start in range(0, len(stream), size):
+                yield stream[start : start + size]
+                yield b""
+
+        assert [line async for line in _event_lines(cut())] == lines
+
+
+async def test_the_last_check_runs_off_the_event_loop(monkeypatch):
+    """It reads the whole payload: on the loop, a long request held up every other stream."""
+    from polanon.gateway import app
+
+    threads = []
+    check = app.leaked_tokens
+
+    def noted(*args):
+        threads.append(threading.get_ident())
+        return check(*args)
+
+    monkeypatch.setattr(app, "leaked_tokens", noted)
+    async with client(Provider()) as gw:
+        response = await gw.post("/v1/chat/completions", json=chat("Jan Kowalski dzwonił."))
+    assert response.status_code == 200
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
+
+
+async def _asked(gateway, method, path, headers=()):
+    """The answer's messages for a path as a server decodes it: httpx would tidy up its dots."""
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "method": method, "path": path, "headers": list(headers)}
+    await gateway(scope, receive, send)
+    return sent
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/models/../files",
+        "/v1/models/..",
+        "/v1/models/../../other-tenant/v1/files",
+        "/v1/models/gpt-test/../../files",
+        "/v1/models/./gpt-test",
+        "/v1/models//files",
+        "/v1/models/%2e%2e/files",
+        "/v1/models/..\\files",
+        "/v1/models/gpt-test?limit=100",
+        "/v1/models/gpt-test#files",
+    ],
+)
+async def test_a_path_that_leads_out_of_the_models_is_refused_and_nothing_is_sent(path):
+    """It took any GET to the provider with the operator's key; a model's id may hold slashes."""
+    provider = Provider()
+    gateway = Gateway(
+        ANONYMIZER,
+        GatewayConfig(upstream="https://provider.test/v1", upstream_key="sk-operator"),
+        transport=httpx.MockTransport(provider),
+    )
+    refused = await _asked(gateway, "GET", path)
+    assert refused[0]["status"] == 404
+    assert json.loads(refused[1]["body"])["error"]["code"] == "unsupported_endpoint"
+    assert provider.requests == []
+    for model in ("meta-llama/Llama-3.1-8B", "llama3:8b", "ft:gpt-test:firma::a1"):
+        answered = await _asked(gateway, "GET", f"/v1/models/{model}")
+        assert answered[0]["status"] == 200
+        assert str(provider.requests[-1][0].url) == f"https://provider.test/v1/models/{model}"
+
+
+async def test_a_cookie_the_provider_sets_for_one_client_never_goes_out_with_another_s_call():
+    cookies = []
+
+    def provider(request):
+        cookies.append(request.headers.get("cookie"))
+        message = {"role": "assistant", "content": "Dobrze."}
+        answer = {"id": "r1", "choices": [{"index": 0, "message": message}]}
+        headers = {"set-cookie": "session=first; Path=/", "x-request-id": "req-1"}
+        return httpx.Response(200, json=answer, headers=headers)
+
+    async with client(provider) as gw:
+        answers = [await gw.post("/v1/chat/completions", json=chat("Hej.")) for _ in range(2)]
+        answers.append(await gw.get("/v1/models"))
+    assert cookies == [None, None, None]
+    for answer in answers:
+        assert "set-cookie" not in answer.headers
+        assert answer.headers["x-request-id"] == "req-1"
+
+
+async def test_a_password_in_the_upstream_reaches_the_provider_and_never_the_log(caplog):
+    """httpx logs the address of each call, and the gateway's command turns its log on."""
+    caplog.set_level(logging.INFO)
+    provider = Provider()
+    config = GatewayConfig(upstream="https://operator:atrapa%2Dhasla@provider.test/v1")
+    gateway = Gateway(ANONYMIZER, config, transport=httpx.MockTransport(provider))
+    transport = httpx.ASGITransport(app=gateway)
+    async with httpx.AsyncClient(transport=transport, base_url="http://gw") as gw:
+        await gw.post("/v1/chat/completions", json=chat("Hej."))
+        await gw.get("/v1/models")
+    assert "https://provider.test/v1/models" in caplog.text
+    for shown in (caplog.text, repr(config)):
+        assert "atrapa" not in shown
+    login = httpx.BasicAuth("operator", "atrapa-hasla")._auth_header
+    for request, _ in provider.requests:
+        assert request.headers["authorization"] == login
+
+
+#: What a proxy, a chat or an HTTP library adds to a call, and no provider's API reads.
+NOT_THE_PROVIDER_S = {
+    "x-forwarded-for": "192.0.2.7",
+    "x-real-ip": "192.0.2.7",
+    "forwarded": "for=192.0.2.7",
+    "x-user-email": "jan.testowy@example.com",
+    "accept-language": "pl",
+    "connection": "close, x-title",
+    "x-title": "named in Connection",
+    "proxy-connection": "keep-alive",
+    "trailer": "x-t",
+    "expect": "100-continue",
+    "content-encoding": "identity",
+}
+#: What the clients of the providers' APIs send, and the providers read.
+THE_PROVIDER_S = {
+    "openai-organization": "org-test",
+    "anthropic-beta": "tools-test",
+    "x-stainless-lang": "python",
+    "http-referer": "https://app.example",
+    "user-agent": "tool/1.0",
+}
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/models"])
+async def test_only_the_headers_a_provider_reads_go_on(path):
+    """A header is not masked, so one that names the user went to the provider in clear."""
+    provider = Provider()
+    headers = {**NOT_THE_PROVIDER_S, **THE_PROVIDER_S}
+    async with client(provider) as gw:
+        if path.endswith("models"):
+            await gw.get(path, headers=headers)
+        else:
+            await gw.post(path, json=chat("Hej."), headers=headers)
+    got = provider.requests[0][0].headers
+    assert {name: got.get(name) for name in THE_PROVIDER_S} == THE_PROVIDER_S
+    assert got["connection"] == "keep-alive"  # the gateway's own connection
+    assert [name for name in NOT_THE_PROVIDER_S if name != "connection" and name in got] == []
+
+
+async def test_a_header_the_operator_names_goes_on_and_no_other():
+    provider = Provider()
+    sent = {"helicone-auth": "Bearer h", "x-user-email": "jan.testowy@example.com"}
+    async with client(provider, pass_headers=("Helicone-Auth",)) as gw:
+        await gw.post("/v1/chat/completions", json=chat("Hej."), headers=sent)
+    got = provider.requests[0][0].headers
+    assert got["helicone-auth"] == "Bearer h"
+    assert "x-user-email" not in got
+
+
+@pytest.mark.parametrize("name", ["Authorization", "api-key", "Cookie", "Connection", "a b", ""])
+def test_a_header_that_ends_at_the_gateway_cannot_be_passed_on(name):
+    with pytest.raises(ValueError, match=r"cannot be passed on|not the name of a header"):
+        GatewayConfig(pass_headers=(name,))
+    with pytest.raises(ValueError, match="tuple"):
+        GatewayConfig(pass_headers="Helicone-Auth")
+
+
+@pytest.mark.parametrize("name", ["api-key", "x-goog-api-key"])
+async def test_a_client_s_key_goes_on_only_when_the_gateway_has_no_key(name):
+    """Azure's and Google's clients send their key in a header of its own."""
+    for keys, expected in [
+        ({}, "sk-client"),
+        ({"gateway_key": "local-secret"}, None),
+        ({"upstream_key": "sk-operator"}, None),
+    ]:
+        provider = Provider()
+        headers = {name: "sk-client"}
+        if "gateway_key" in keys:
+            headers["authorization"] = "Bearer local-secret"
+        async with client(provider, **keys) as gw:
+            await gw.post("/v1/chat/completions", json=chat("Hej."), headers=headers)
+        assert provider.requests[0][0].headers.get(name) == expected
+
+
+@pytest.mark.parametrize("status", [200, 429])
+async def test_the_headers_of_the_provider_s_connection_do_not_come_back(status):
+    own = {
+        "connection": "upgrade, x-hop",
+        "x-hop": "1",
+        "upgrade": "h2c",
+        "proxy-authenticate": "Basic",
+        "trailer": "x-t",
+    }
+
+    def provider(request):
+        answer = {"id": "r1", "choices": []}
+        return httpx.Response(status, json=answer, headers={**own, "retry-after": "3"})
+
+    async with client(provider) as gw:
+        response = await gw.post("/v1/chat/completions", json=chat("Hej."))
+    assert response.status_code == status
+    assert [name for name in own if name in response.headers] == []
+    assert response.headers["retry-after"] == "3"
+
+
+async def test_without_a_key_the_gateway_does_not_answer_under_a_public_name():
+    """A page whose domain was pointed at 127.0.0.1 (DNS rebinding) sends no Origin with a GET."""
+    provider = Provider()
+    async with client(provider) as gw:
+        for path in ("/v1/models", "/polanon/x"):
+            for host in (
+                "evil.example",
+                "evil.example:8787",
+                "evil.example.",
+                "127.0.0.1.evil.example",
+            ):
+                refused = await gw.get(path, headers={"host": host})
+                assert refused.status_code == 403
+                assert refused.json()["error"]["code"] == "host_not_allowed"
+        assert provider.requests == []
+        assert (await gw.get("/health", headers={"host": "evil.example"})).status_code == 200
+        own = ["127.0.0.1:8787", "[::1]:8787", "localhost:8787", "gateway:8787", "192.0.2.7"]
+        for host in [*own, "host.docker.internal:8787", "polanon.localhost"]:
+            assert (await gw.get("/v1/models", headers={"host": host})).status_code == 200
+
+
+async def test_with_a_key_the_gateway_answers_under_any_name():
+    """The key keeps a page out, and a gateway behind a proxy is called by the proxy's name."""
+    named = {"host": "gateway.example.com"}
+    async with client(Provider(), gateway_key="local-secret") as gw:
+        key = {"authorization": "Bearer local-secret"}
+        assert (await gw.get("/v1/models", headers={**named, **key})).status_code == 200
+    async with client(Provider(), extension_token="t0ken") as gw:
+        key = {"authorization": "Bearer t0ken"}
+        masked = await gw.post("/polanon/mask", json={"text": "Hej."}, headers={**named, **key})
+        assert masked.status_code == 200
+        # The extension's token opens nothing else, so the provider's endpoints have no key.
+        assert (await gw.get("/v1/models", headers={**named, **key})).status_code == 403
+
+
+@pytest.mark.parametrize("after", [0, 1], ids=["before the first byte", "after the first event"])
+async def test_a_client_that_goes_away_stops_the_provider_s_stream(after, caplog):
+    """The answer was read to its end, and the operator paid for all of it."""
+    caplog.set_level(logging.INFO, logger="polanon.gateway")
+    events = 100
+    taken = []
+    asked, first = asyncio.Event(), asyncio.Event()
+
+    async def body():
+        for number in range(events):
+            taken.append(number)
+            chunk = {"id": "s1", "choices": [{"index": 0, "delta": {"content": "a"}}]}
+            yield f"data: {json.dumps(chunk)}\n\n".encode()
+            await asyncio.sleep(0.005)
+
+    async def provider(request):
+        asked.set()
+        if not after:
+            await asyncio.sleep(0.2)
+        return httpx.Response(200, content=body())
+
+    gateway = Gateway(
+        ANONYMIZER,
+        GatewayConfig(upstream="https://provider.test/v1"),
+        transport=httpx.MockTransport(provider),
+    )
+    request = json.dumps(chat("Hej.", stream=True)).encode()
+    messages = [{"type": "http.request", "body": request, "more_body": False}]
+
+    async def receive():
+        if messages:
+            return messages.pop()
+        await (first if after else asked).wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            first.set()
+
+    scope = {"type": "http", "method": "POST", "path": "/v1/chat/completions", "headers": []}
+    await gateway(scope, receive, send)
+    assert len(taken) <= 2 * after
+    assert "-> 499" in caplog.text
+    async with client(Provider()) as gw:
+        await gw.post("/v1/chat/completions", json=chat("Hej.", stream=True))
+    assert "-> 200" in caplog.text
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/responses", "/v1/messages"])
+async def test_an_error_that_quotes_the_operator_s_key_comes_back_without_it(path, streamed):
+    key = "sk-operator-secret"
+    error = {"type": "error", "error": {"message": f"Incorrect API key provided: {key}."}}
+
+    def refusing(request):
+        return httpx.Response(401, json=error, headers={"x-reason": f"key {key}"})
+
+    def breaking(request):
+        return httpx.Response(200, content=f"data: {json.dumps(error)}\n\n".encode())
+
+    fields = {"input": "Hej."} if path.endswith("responses") else chat("Hej.")
+    async with client(refusing, upstream_key=key) as gw:
+        answers = [await gw.post(path, json={**fields, "stream": streamed})]
+        answers.append(await gw.get("/v1/models"))
+    if streamed:
+        async with client(breaking, upstream_key=key) as gw:
+            answers.append(await gw.post(path, json={**fields, "stream": True}))
+    for answer in answers:
+        assert key not in f"{answer.headers}{answer.text}"
+        assert "Incorrect API key provided: ***." in answer.text
+
+
+async def test_only_an_error_loses_the_key_and_only_a_key_that_is_a_secret():
+    """Local models take any key, often their own name, which their errors and answers hold too."""
+
+    def failing(key):
+        error = {"error": {"message": f"run {key} pull first"}}
+        return client(lambda _: httpx.Response(404, json=error), upstream_key=key)
+
+    for key, shown in [("sk-operator-secret", "***"), ("ollama", "ollama")]:
+        async with failing(key) as gw:
+            answer = await gw.post("/v1/chat/completions", json=chat("Hej."))
+        assert answer.json()["error"]["message"] == f"run {shown} pull first"
+    async with client(Provider(), upstream_key="lm-studio") as gw:
+        for streamed in (False, True):
+            asked = chat("Czym jest lm-studio?", stream=streamed)
+            answer = await gw.post("/v1/chat/completions", json=asked)
+            text = _streamed_text(answer) if streamed else answer.text
+            assert "Czym jest lm-studio?" in text

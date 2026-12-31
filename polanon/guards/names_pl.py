@@ -11,7 +11,7 @@ kowalskiej"). An initial counts as a first name in a signature: "J. Kowalski".
 Some forms of first names are also ordinary words: "marka" is Marek's genitive and a brand, "mają"
 is Maja's instrumental and "they have", "ani" is Ania's genitive and "nor", "kasko" is how Kaśko
 comes out without Polish letters. Those count as a name only after a form of address, or next to a
-surname with a telling ending or on a short list of common surnames. The declension rules were
+surname with a telling ending or on a list of surnames that have none. The declension rules were
 validated against the hunspell pl_PL word list, and the list of such collisions was drawn from it.
 
 Standard library only, so the guard also runs in the configuration without a language model.
@@ -20,12 +20,23 @@ Standard library only, so the guard also runs in the configuration without a lan
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 
-from polanon.guards import _pesel_names
-from polanon.guards.base import Guard
+from polanon.guards import (
+    _beside_names,
+    _fields,
+    _hashes,
+    _markup,
+    _noun_surnames,
+    _pesel_names,
+    _signatures,
+    _tables,
+)
+from polanon.guards._first_look import distinct_words
+from polanon.guards._software_english import SOFTWARE_WORDS
+from polanon.guards.base import Guard, check_detect, not_found_yet
 from polanon.types import Span
 
 #: A grammatical reading of a word: gender (``m`` or ``f``) and case.
@@ -141,7 +152,9 @@ _FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
 def fold(word: str) -> str:
     """Lowercase a word and drop Polish diacritics, the way people type in a hurry."""
-    return word.lower().translate(_FOLD)
+    word = word.lower()
+    # Half of the words have no such letter, and going through the table takes ten times longer.
+    return word if word.isascii() else word.translate(_FOLD)
 
 
 def _merge(forms: list[tuple[str, set[str]]]) -> dict[str, set[str]]:
@@ -392,6 +405,23 @@ _NOT_SURNAMES = frozenset(
     )
 )
 
+#: The couple at a wedding, "Pan Młody", "Pani Młoda", in the cases of "pan" and "pani". After a
+#: first name or a title the word is a surname, "Jan Młody", "dr Młody".
+_WEDDING_COUPLE = frozenset(_words("mlody mlodego mlodemu mlodym mloda mlodej"))
+_SIR_OR_MADAM = frozenset(_words("pan pana panu panem panie pani pania"))
+#: What a letter calls the reader's own with "Pana": "Pana Paczka czeka". The noun is in the
+#: nominative there, and a surname after "Pana" would be in the genitive, "Pana Paczki". After
+#: "Pani" the two read alike, and the word stays a surname.
+_OF_THE_READER = frozenset(
+    _words(
+        """
+        paczka przesylka faktura umowa polisa karta wizyta rezerwacja sprawa zgoda skarga oferta
+        reklamacja platnosc subskrypcja aplikacja prosba decyzja opinia wiadomosc zamowienie
+        zgloszenie konto haslo
+        """
+    )
+)
+
 #: Stems of common adjectives in -ski, -cki and -dzki: "ani polskiej, ani angielskiej wersji".
 _COMMON_ADJECTIVES = frozenset(
     _words(
@@ -518,10 +548,23 @@ _E_OR_O = re.compile(r"(?<=[^aąeęioóuy]i)[eo](?=[tdsznłr]$)")
 _O_ACUTE = re.compile(r"ó(?=[^aąeęioóuyw]$)")
 #: An "o" in that place, which the nominative may write "ó".
 _PLAIN_O = re.compile(r"o(?=[^aąeęioóuy]$)")
+#: An "ą" in that place, which the other cases write "ę": "Dąb" and "Dęba", "Gołąb" and "Gołębia".
+_A_OGONEK = re.compile(r"ą(?=[^aąeęioóuy]$)")
+#: An "ę" in that place, which the nominative may write "ą".
+_E_OGONEK = re.compile(r"ę(?=[^aąeęioóuy]$)")
+#: A soft consonant that ends a surname and is written with an "i" in the other cases: "Żółw" and
+#: "Żółwia", "Gołąb" and "Gołębia", "Gwóźdź" and "Gwoździa".
+_SOFT_STEMS = (("b", "bi"), ("p", "pi"), ("w", "wi"), ("dź", "dzi"), ("ź", "zi"), ("ś", "si"))
+#: The end of a surname that drops its "e" and changes the consonant before it: "Marzec" and
+#: "Marca", "Kwiecień" and "Kwietnia", "Styczeń" and "Stycznia", "Orzeł" and "Orła", "Kocioł" and
+#: "Kotła", "Łokieć" and "Łokcia".
+_FLEETING_ENDINGS = (
+    *(("rzec", "rc"), ("cień", "tni"), ("dzień", "dni"), ("ień", "ni"), ("eń", "ni")),
+    *(("orzeł", "orł"), ("ocioł", "otł"), ("kieć", "kci")),
+)
 #: What a noun surname takes after its stem for one person, with the cases each ending gives: the
 #: genitive and the accusative, and the dative. The instrumental and the locative depend on the
-#: stem's last consonant. The family's plural is left out: "Sokołów" and "Kurowie" are towns as
-#: often as they are the Sokółs and the Kurs.
+#: stem's last consonant. The family's plural is apart, in :data:`_FAMILY_ENDINGS`.
 _NOUN_SURNAME_ENDINGS = {"a": frozenset({"gen", "acc"}), "owi": frozenset({"dat"})}
 _INSTRUMENTAL = frozenset({"ins"})
 _LOCATIVE = frozenset({"loc", "voc"})
@@ -534,6 +577,10 @@ OPENING_CASES = frozenset({"nom", "gen", "dat", "acc", "ins"})
 
 def _other_vowel(match: re.Match[str]) -> str:
     return "o" if match[0] == "e" else "e"
+
+
+#: How many names stay read while the cases of one of them are asked for one after another.
+_LATEST = 64
 
 
 @lru_cache(maxsize=4096)
@@ -549,21 +596,38 @@ def _noun_surname_forms(nominative: str, cases: frozenset[str] | None = None) ->
         nominative: the surname, lowercase.
         cases: the cases wanted, as :data:`CASES` names them; every case when None.
     """
-    stems = {
-        nominative,
-        _oblique_stem(nominative),
-        _FLEETING_VOWEL.sub("", nominative),
-        _E_OR_O.sub(_other_vowel, nominative),
-        _O_ACUTE.sub("o", nominative),
-    }
     forms: set[str] = set()
-    for stem in stems:
+    for stem in _noun_surname_stems(nominative):
         declined = [(stem + ending, tags) for ending, tags in _NOUN_SURNAME_ENDINGS.items()]
         declined.append((stem + ("iem" if stem.endswith(("k", "g")) else "em"), _INSTRUMENTAL))
         declined.append((_masculine_locative(stem), _LOCATIVE))
         forms.update(form for form, tags in declined if cases is None or tags & cases)
     forms.discard(nominative)
     return frozenset(forms)
+
+
+@lru_cache(maxsize=_LATEST)
+def _noun_surname_stems(nominative: str) -> frozenset[str]:
+    """Return every stem a lowercase surname declined like a masculine noun may have."""
+    stems = {
+        nominative,
+        _oblique_stem(nominative),
+        _FLEETING_VOWEL.sub("", nominative),
+        _E_OR_O.sub(_other_vowel, nominative),
+        _O_ACUTE.sub("o", nominative),
+        re.sub(r"ó(?=ź?dź$)", "o", nominative),
+        _A_OGONEK.sub("ę", nominative),
+    }
+    stems |= {
+        stem[: -len(hard)] + soft
+        for stem in tuple(stems)
+        for hard, soft in _SOFT_STEMS
+        if stem.endswith(hard)
+    }
+    for ending, stem_ending in _FLEETING_ENDINGS:
+        if nominative.endswith(ending):
+            stems.add(nominative[: -len(ending)] + stem_ending)
+    return frozenset(stems)
 
 
 def _declines_as_a_noun(surname: str) -> bool:
@@ -610,23 +674,132 @@ def _declines_like_duda(surname: str) -> bool:
     )
 
 
+_LISTED_IN_A = frozenset(fold(name) for name in _A_SURNAMES)
+#: The cases of "Białej".
+_ADJECTIVE_OBLIQUE = frozenset({"gen", "dat", "loc"})
+
+
+def _a_surname_forms(key: str) -> dict[str, frozenset[str]]:
+    """Return the cases of a lowercase surname in -a, but not in -ska, with those each expresses.
+
+    Nothing in "Biała" tells it from "Skała", so each has both declensions: "Białej" and "Białą"
+    of an adjective, "Skały" and "Skale" of a noun. "Skałej" is a spelling nobody writes. One in
+    -owa, "Nowakowa", is an adjective only, and the listed ones, Duda or Sowa, are nouns only.
+    """
+    stem = key[:-1]
+    declined = {form: frozenset(tags) for form, tags in decline_feminine(key).items()}
+    if fold(key) in _LISTED_IN_A:
+        return declined
+    adjective = stem + ("iej" if stem.endswith(("k", "g")) else "ej")
+    forms = {adjective: _ADJECTIVE_OBLIQUE}
+    if _ADJECTIVAL_WIFE_SURNAME.search(key) is not None:
+        return forms | {stem + "ą": frozenset({"acc", "ins"})}
+    return forms | declined
+
+
 def _a_surname_oblique_forms(surname: str, cases: frozenset[str] | None = None) -> list[str]:
     """Return "Dudy", "Dudzie", "Dudę", "Dudą" and "Dudo" for "Duda": the cases of an -a surname.
 
     A man's and a woman's alike, as for Duda, Sikora or Sowa, and none of them begins with the
-    surname. A surname that declines as an adjective has its own forms: "Bielska" gives
-    "Bielskiej", and one in -owa, "Nowakowa", is left out. Only the `cases` given, when given.
+    surname. "Biała" gives "Białej" as well, and "Nowakowa" gives "Nowakowej" and "Nowakową"; one
+    in -ska, "Bielska", has forms of its own. Only the `cases` given, when given.
     """
-    if not _declines_like_duda(surname):
-        return []
     key = surname.lower()
-    forms = decline_feminine(key)
+    if not _declines_like_duda(surname) and not (
+        key.isalpha() and _ADJECTIVAL_WIFE_SURNAME.search(key)
+    ):
+        return []
+    forms = _a_surname_forms(key)
     return _written_like(
         surname,
         sorted(
             form for form, tags in forms.items() if form != key and (cases is None or tags & cases)
         ),
     )
+
+
+#: The endings of a surname declined like an adjective, "Biały", "Linde", that do not begin with it.
+_ADJECTIVE_SURNAME_ENDINGS = (
+    ("ego", frozenset({"gen", "acc"})),
+    ("emu", frozenset({"dat"})),
+    ("ym", _INSTRUMENTAL | _LOCATIVE),
+    ("em", _INSTRUMENTAL | _LOCATIVE),
+)
+
+
+def _adjective_surname_forms(surname: str, cases: frozenset[str] | None = None) -> list[str]:
+    """Return "Białego", "Białemu" for "Biały", and "Lindem" for "Linde": a man's surname in -y, -e.
+
+    Not for one in -ski or -cki, which the other cases begin with. Only the `cases` given.
+    """
+    key = surname.lower()
+    if len(key) < 4 or not key.isalpha() or key[-1] not in "ye" or key[-2] in _VOWELS:
+        return []
+    wanted = ("ego", "emu", "ym") if key.endswith("y") else ("ego", "emu", "em")
+    forms = (
+        key[:-1] + ending
+        for ending, tags in _ADJECTIVE_SURNAME_ENDINGS
+        if ending in wanted and (cases is None or tags & cases)
+    )
+    # "Lindem" begins with "Linde", but "m" alone is no ending a word may add to a known surname.
+    forms = (form for form in forms if key.endswith("e") or not form.startswith(key))
+    return _written_like(surname, sorted(forms))
+
+
+#: What a surname takes after its stem for the whole family: "Wężowie", "Wężów", "Wężom",
+#: "Wężami", "Wężach". The animals and the trades share all but the first.
+_FAMILY_ENDINGS = ("owie", "ów", "om", "ami", "ach")
+#: The same of a surname declined like an adjective, "Białych", and what its stem's last consonant
+#: becomes in "Biali", "Mali", "Cisi", "Dobrzy", "Ubodzy".
+_FAMILY_ADJECTIVE_ENDINGS = ("ych", "ym", "ymi")
+_FAMILY_NOMINATIVE = (("ch", "si"), ("ł", "li"), ("r", "rzy"), ("k", "cy"), ("g", "dzy"))
+
+
+def family_forms(surname: str, *, opening: bool = False) -> list[str]:
+    """Return the plural of a surname, which names the family: "Wężów", "Dudowie", "Kowalskich".
+
+    They are no cases of one person's surname, which :func:`surname_forms` gives, and those that
+    begin with the surname, "Nowaków", are left out as there. A town may be spelled the same,
+    "Sokołów", "w Kurowie", so :func:`capital_tells_a_name` reads the word before these as well.
+
+    Args:
+        surname: the surname in the nominative, as written.
+        opening: only the forms that may open a sentence, "Wężowie": no animal and no trade ends
+            that way, while "Wężom" opens a sentence about snakes as often as about a family. The
+            genitive, "Wężów" or "Kowalskich", comes with them and opens one only where
+            :func:`capital_opens_a_sentence` reads "nie było" after it.
+    """
+    key = surname.lower()
+    if len(key) < 3 or not key.isalpha():
+        return []
+    forms: set[str] = set()
+    adjectival = _ADJECTIVAL.search(fold(key))
+    if adjectival is not None and adjectival["ending"] in ("i", "a"):
+        if is_common_adjective(surname):
+            return []
+        stem = key[:-1]  # "kowalsk"
+        forms = {stem + "ich"}
+        if not opening:
+            forms |= {stem + "im", stem + "imi", stem[:-1] + "cy"}
+    elif _declines_as_a_noun(surname) or _declines_like_duda(surname):
+        stems = frozenset({key[:-1]}) if key.endswith("a") else _noun_surname_stems(key)
+        endings = _FAMILY_ENDINGS[:2] if opening else _FAMILY_ENDINGS
+        forms = {stem + ending for stem in stems for ending in endings}
+    if not opening and key[-1] in "ay" and adjectival is None and key[-2] not in _VOWELS:
+        stem = key[:-1]
+        if key.endswith("a"):
+            forms |= {stem + ending for ending in _FAMILY_ADJECTIVE_ENDINGS}
+        forms.add(
+            next(
+                (
+                    stem[: -len(end)] + soft
+                    for end, soft in _FAMILY_NOMINATIVE
+                    if stem.endswith(end)
+                ),
+                stem + "i",
+            )
+        )
+    return _written_like(surname, sorted(form for form in forms if not form.startswith(key)))
 
 
 def surname_forms(surname: str, cases: Iterable[str] | None = None) -> list[str]:
@@ -643,7 +816,11 @@ def surname_forms(surname: str, cases: Iterable[str] | None = None) -> list[str]
             every case when omitted.
     """
     wanted = None if cases is None else frozenset(cases)
-    return [*_masculine_oblique_forms(surname, wanted), *_a_surname_oblique_forms(surname, wanted)]
+    return [
+        *_masculine_oblique_forms(surname, wanted),
+        *_a_surname_oblique_forms(surname, wanted),
+        *_adjective_surname_forms(surname, wanted),
+    ]
 
 
 #: How far back the start of a sentence is looked for: past the spaces and quotes a sentence
@@ -666,13 +843,101 @@ def capital_tells_a_name(text: str, start: int, end: int) -> bool:
     has its capital for that reason, as in "Przekaż Dudzie notatkę" or "Umowa Kozieła", unless it
     names a kind of place, as in "Góry Sowie". "dla Adama Kozła" and "dr. Sowie" read as a person
     too.
+
+    Of a family's plural, "Sokołów" counts only where the words around it tell it from the town, "u
+    Sokołów", "zaprosiliśmy Sokołów" or "Sokołów nie było", and "Kurowie" not after "w".
     """
     if _opens_a_sentence(text, start):
         return False
     before = _WORD_BEFORE.search(text, max(0, start - _LOOK_BACK), start)
-    if before is not None and _another_name(before[1]) and _names_a_place_with(text, before):
+    previous = "" if before is None else fold(before[1])
+    if (
+        _FAMILY_OR_TOWN.search(text, start, end)
+        and previous not in _BEFORE_A_FAMILY
+        and not _a_family_is_meant(text, start, end, "" if before is None else before[1].lower())
+    ):
+        return False
+    if _FAMILY_OR_IN_A_TOWN.search(text, start, end) and previous in ("w", "we"):
+        return False
+    if (
+        before is not None
+        and previous not in _BEFORE_A_FAMILY
+        and _another_name(before[1])
+        and _names_a_place_with(text, before)
+    ):
         return False
     return not _another_name_after(text, end)
+
+
+#: "Sokołów" is a town and the genitive of the Sokółs, so it is the family only after a word the
+#: town would follow in another case, "u Sokołów" and "do Sokołowa", or one a family belongs to.
+_FAMILY_OR_TOWN = re.compile(r"(?:ów|ÓW)$")
+_BEFORE_A_FAMILY = frozenset(
+    _words(
+        """
+        u do od dla bez wobec oprocz panstwa panstwo malzenstwa malzenstwo rodzina rodziny
+        rodzinie rodzine dom domu dzieci synowie corki
+        wsrod sposrod obok kolo zamiast wzgledem oboje obojga syn syna synowi corka corke
+        corce dziecko dziecka brat brata siostra siostry sasiad sasiada sasiedzi sasiadow
+        mieszkanie mieszkaniu pelnomocnik pelnomocnika
+        """
+    )
+)
+#: Verbs, folded, whose object is people, in the forms a town could not be the subject of: "Zaprasza
+#: Sokołów" may be the town inviting. "Odwiedziliśmy Sokołów" and "znamy Sokołów" may be the town.
+_DONE_TO_PEOPLE = re.compile(
+    r"(?:zapro(?:s|sz)|zaprasza|poprosi|przepro(?:s|sz)|przeprasza|(?:po|za)wiad[ao]mi|zawiadamia"
+    r"|powiadamia|po?informowa|informuj|przekona|pozdrowi|pozdrawia|(?:przy|po)?wita|ugosci"
+    r"|spotka|spotyka|zasta|zatrudni|zatrudnia|zwolni|zwalnia|pozwa|pozywa|przeslucha"
+    r"|przesluchuj|oskarzy|oskarza|wezwa|wzywa|reprezentowa|reprezentuj|wyprosi|przyprowadzi)"
+    r"(?:[^\W\d_]*(?:lismy|lysmy|l[ae]m|l[aoiy]?|my|ja|no|to|cie|ac|ic|c|m|j)|eni[eau]|ani[eau])"
+)
+#: "Not" before a verb puts its object in the genitive, where the town is "Sokołowa": "nie znam
+#: Sokołów", "nie ma Sokołów", "Sokołów nie było", "Sokołów wczoraj nie zastano". The verb is one
+#: the town cannot be the subject of, "Sokołów nie ma szpitala": in the first person, without a
+#: person, or "ma" with where people are.
+_NO_SUBJECT = (
+    r"(?:by[łl]o|sta[ćc]|znam"
+    r"|[^\W\d_]{2,}(?:[łl][ae]m|li[śs]my|[łl]y[śs]my|[aeiy]my|[ao]no|[ęe]to))\b"
+)
+_NOT_BEFORE_A_FAMILY = re.compile(
+    rf"(?<![^\W\d_])(?i:nie[ \t\u00a0]+(?:{_NO_SUBJECT}|(?:ma|b[ęe]dzie|wida[ćc])\b))[ \t\u00a0]+$"
+)
+_NOT_AFTER_A_FAMILY = re.compile(
+    r"(?i:(?:[ \t\u00a0]+(?!nie\b|i\b|oraz\b|a\b)[^\W\d_]+)?[ \t\u00a0]+nie[ \t\u00a0]+"
+    rf"(?:{_NO_SUBJECT}|(?:ma|b[ęe]dzie)"
+    r"(?=[ \t\u00a0]*(?:[.!?]|$)|[ \t\u00a0]+(?:w[ ]+domu|tu|tutaj|tam)\b)))"
+)
+
+
+#: What stands before a town's name in the nominative or accusative: "Miasto Sokołów nie było
+#: stolicą", "przez Sokołów nie jechaliśmy".
+_BEFORE_A_TOWN = frozenset(
+    ["miasto", "gmina", "powiat", "wieś", "stacja", "klub", "przez", "na", "w", "za", "pod", "nad"]
+)
+
+
+def _a_family_is_meant(text: str, start: int, end: int, previous: str) -> bool:
+    """Whether the words around "Sokołów" tell the family from the town and its accusative.
+
+    `previous` is the word before it, in lowercase.
+    """
+    if previous in _BEFORE_A_TOWN:
+        return False
+    # "reprezentuję" is the first person and "reprezentuje" may be the town's: folded, both are one
+    verb = fold(previous.replace("ę", "em"))
+    return (
+        _DONE_TO_PEOPLE.fullmatch(verb) is not None
+        or _NOT_BEFORE_A_FAMILY.search(text, max(0, start - _LOOK_BACK), start) is not None
+        or _NOT_AFTER_A_FAMILY.match(text, end) is not None
+    )
+
+
+#: A family's genitive, which opens a sentence only before "nie było".
+_FAMILY_GENITIVE = re.compile(r"(?i:ów|[sc]kich|dzkich)$")
+
+#: "w Kurowie" is the town of Kurów, "w Kozłach" a village.
+_FAMILY_OR_IN_A_TOWN = re.compile(r"(?:owie|ach|OWIE|ACH)$")
 
 
 def capital_opens_a_sentence(text: str, start: int, end: int) -> bool:
@@ -682,8 +947,11 @@ def capital_opens_a_sentence(text: str, start: int, end: int) -> bool:
     declines, Polish letters and all, and in a case a sentence may open with: "Wróbla nie było",
     "Dudzie wysłałem ofertę"; see :data:`OPENING_CASES`. Not before another capitalised word
     other than a first name or a form of address, where the two are a name of another kind:
-    "Sowie Góry" is a place. "Wróbla Pawła nie było" names a person.
+    "Sowie Góry" is a place. "Wróbla Pawła nie było" names a person. A family opens one in the
+    genitive only as "Sokołów nie było": "Sokołów leży na Mazowszu" is the town.
     """
+    if _FAMILY_GENITIVE.search(text, start, end) and not _NOT_AFTER_A_FAMILY.match(text, end):
+        return False
     return _opens_a_sentence(text, start) and not _another_name_after(text, end)
 
 
@@ -771,6 +1039,8 @@ _A_CASE_TAILS = (
     ("y", "a"),
     ("i", "a"),
     ("i", "ia"),
+    ("ej", "a"),
+    ("iej", "a"),
     ("ie", "a"),
     ("ście", "sta"),
     ("dzie", "da"),
@@ -845,7 +1115,7 @@ def _a_nominatives(key: str, cases: frozenset[str] | None) -> tuple[str, ...]:
         nominative = key[: len(key) - len(tail)] + ending
         if not _declines_like_duda(nominative):
             continue
-        forms = decline_feminine(nominative)
+        forms = _a_surname_forms(nominative)
         if key in forms and (cases is None or cases & forms[key]):
             found.add(nominative)
     return tuple(sorted(found))
@@ -874,13 +1144,35 @@ def declined_surname_nominatives(name: str) -> list[str]:
         found = a_surname_nominatives(other, cases)
         if any(gender == "m" for gender, _ in tags):
             found += noun_surname_nominatives(other, cases)
+            found += _adjective_nominatives(other, cases)
         return found
+    return []
+
+
+def _adjective_nominatives(word: str, cases: set[str]) -> list[str]:
+    """Return "Biały" for "Białego", "Długi" for "Długiego": a man's surname in -y or -i."""
+    key = word.lower()
+    for ending, tags in _ADJECTIVE_SURNAME_ENDINGS[:3]:  # "-em" is a noun's: "Kozłem"
+        stem = key.removesuffix(ending)
+        if stem != key and len(stem) >= 3 and tags & cases:
+            return _written_like(word, [stem if stem.endswith("i") else stem + "y"])
     return []
 
 
 def _stems_restored(stem: str) -> set[str]:
     """Return the nominatives a stem may come from: itself, with a vowel put back or changed."""
     restored = {stem, _E_OR_O.sub(_other_vowel, stem), _PLAIN_O.sub("ó", stem)}
+    for hard, soft in _SOFT_STEMS:
+        if stem.endswith(soft):
+            restored.add(stem[: -len(soft)] + hard)
+    restored.update([_E_OGONEK.sub("ą", one) for one in restored])
+    restored.update([_PLAIN_O.sub("ó", one) for one in restored])
+    restored.update([re.sub(r"o(?=ź?dź$)", "ó", one) for one in restored])
+    restored.update(
+        stem[: -len(stem_ending)] + ending
+        for ending, stem_ending in _FLEETING_ENDINGS
+        if stem.endswith(stem_ending) and len(stem) > len(stem_ending)
+    )
     if len(stem) >= 3 and stem[-1] not in _VOWELS and stem[-2] not in _VOWELS:
         restored.update(stem[:-1] + vowel + stem[-1] for vowel in ("e", "ie", "io"))
     return restored
@@ -889,6 +1181,8 @@ def _stems_restored(stem: str) -> set[str]:
 def forget_forms() -> None:
     """Drop the cases worked out for the latest surnames and words, and the words with them."""
     _noun_surname_forms.cache_clear()
+    _noun_surname_stems.cache_clear()
+    _surnames.cache_clear()
     _nominatives.cache_clear()
     _a_nominatives.cache_clear()
 
@@ -934,7 +1228,18 @@ def person_name_forms(
     return [form for surname in found[0] for form in surname_forms(surname, wanted)]
 
 
-def _surnames(name: str, needs_first_name: bool) -> tuple[list[str], bool] | None:
+def person_family_forms(
+    name: str, *, needs_first_name: bool = False, opening: bool = False
+) -> list[str]:
+    """Return the plural of a name's surname, "Wężów" of "Adam Wąż"; see :func:`family_forms`."""
+    found = _surnames(name, needs_first_name)
+    if found is None or found[1]:
+        return []
+    return [form for surname in found[0] for form in family_forms(surname, opening=opening)]
+
+
+@lru_cache(maxsize=_LATEST)
+def _surnames(name: str, needs_first_name: bool) -> tuple[tuple[str, ...], bool] | None:
     """Return the surnames of a name, and whether a first name stands in no nominative."""
     words = name.split()
     if not 2 <= len(words) <= 4:
@@ -948,9 +1253,13 @@ def _surnames(name: str, needs_first_name: bool) -> tuple[list[str], bool] | Non
         bare = word.strip(".,;:()")
         key = fold(bare)
         if all(part in NAME_FORMS for part in key.split("-")):  # "Jan", "Anna-Maria"
-            has_first_name = True
             tags = NAME_FORMS.get(key, ())
-            in_another_case |= bool(tags) and all(case != "nom" for _, case in tags)
+            oblique = bool(tags) and all(case != "nom" for _, case in tags)
+            if has_first_name and not in_another_case and oblique and _name_shaped(bare):
+                surnames.append(bare)  # "Szczepan Linde": no case of Linda follows a nominative
+                continue
+            has_first_name = True
+            in_another_case |= oblique
             continue
         if len(bare) < 3 or not _WORD.fullmatch(bare) or not _name_shaped(bare):
             continue
@@ -965,7 +1274,7 @@ def _surnames(name: str, needs_first_name: bool) -> tuple[list[str], bool] | Non
             surnames += [p for p in bare.split("-") if len(p) >= 3 and fold(p) not in NAME_FORMS]
     if needs_first_name and not has_first_name:
         return None
-    return surnames, in_another_case
+    return tuple(surnames), in_another_case
 
 
 def _login_names_a_person(login: re.Match[str]) -> bool:
@@ -1027,6 +1336,15 @@ class SurnameReading:
     tags: frozenset[Tag]
     strong: bool
     common: bool = False
+
+
+def reads_as_a_name(word: str) -> bool:
+    """Whether a word is a first name in some case, or a surname by its ending or by the list."""
+    folded = fold(word)
+    if folded in NAME_FORMS or folded in _LISTED_SURNAMES:
+        return True
+    reading = surname_reading(word)
+    return reading is not None and reading.strong
 
 
 def surname_reading(word: str) -> SurnameReading | None:
@@ -1100,6 +1418,7 @@ class PersonNameGuard(Guard):
 
     def detect(self, text: str, enabled: set[str]) -> list[Span]:
         """Return one span per person: first names with their surname, or an addressed surname."""
+        check_detect(text, enabled)
         if "PERSON" not in enabled:
             return []
         # A login written from a name is one person: the dot used to end the first name, and the
@@ -1109,17 +1428,25 @@ class PersonNameGuard(Guard):
             for match in _NAME_LOGIN.finditer(text)
             if _login_names_a_person(match)
         ]
+        # A long text says most of its words many times: each is folded, and kept, once.
+        read: dict[str, tuple[str, str]] = {}
         words = [
-            _Word(match.start(), match.end(), match.group(), fold(match.group()))
+            _Word(match.start(), match.end(), *(read.get(match[0]) or _read_into(read, match[0])))
             for match in _WORD.finditer(text)
-            if not any(start <= match.start() < end for start, end in logins)
+            if not logins or not any(start <= match.start() < end for start, end in logins)
         ]
+        if "nino" in distinct_words(text):
+            british = {match.start() for match in _BRITISH_NUMBER.finditer(text)}
+            words = [word for word in words if word.start not in british]
         spans: list[Span] = [
             Span(start, end, "PERSON", NAME_SCORE, self.name) for start, end in logins
         ]
         index = 0
         taken = 0
         while index < len(words):
+            if not _may_open_a_person(words, index):
+                index += 1
+                continue
             found = _person_at(text, words, index, taken)
             if found is None:
                 index += 1
@@ -1134,7 +1461,59 @@ class PersonNameGuard(Guard):
                 )
                 last = cell
             index = taken = last + 1
+        in_fields = [
+            Span(start, end, "PERSON", NAME_SCORE, self.name)
+            for start, end in (
+                *_fields.surnames(text),
+                *(place for place in _fields.full_names(text) if _names_somebody(text, *place)),
+                *(
+                    place
+                    for place in _signatures.names_on_a_line(text)
+                    if _names_somebody(text, *place) and _looks_like_a_name(text, *place)
+                ),
+            )
+        ]
+        spans += not_found_yet(in_fields, spans)
+        if any(_fills_a_cell(text, word) for word in words if word.key in NAME_FORMS):
+            in_cells = [
+                Span(start, end, "PERSON", NAME_SCORE, self.name)
+                for start, end in _names_in_cells(text)
+            ]
+            spans += not_found_yet(in_cells, spans)
+        spans = _hashes.without_pieces_of_hashes(text, spans)
         return sorted(spans, key=lambda span: span.start)
+
+
+def _read_into(read: dict[str, tuple[str, str]], word: str) -> tuple[str, str]:
+    """Add a word with its folded form to `read`, and return the two."""
+    found = read[word] = (word, fold(word))
+    return found
+
+
+def _may_open_a_person(words: list[_Word], index: int) -> bool:
+    """Whether :func:`_person_at` may find anybody at a word, told from it and the one before.
+
+    It does at an initial, at a first name and after a form of address or a job title.
+    """
+    word = words[index]
+    if len(word.text) == 1 or word.key in NAME_FORMS:
+        return True
+    before = words[index - 1].key if index else ""
+    return before in HONORIFICS or before in _ROLES
+
+
+#: "NINO", the National Insurance number of Britain, which reads as "Nina" when she is called. It
+#: is the number's name before a value of its shape and, in capitals, before "number" and after a
+#: word like "her" or "numer". "Imię: NINO", "NINO KOWALSKA" and "NINO: 601 234 567" stay a name.
+_BRITISH_NUMBER = re.compile(
+    r"(?<![\w-])(?:(?i:nino(?:[ _]{1,2}(?:number|no|nr|numer)\b\.?)?(?:[ ]{1,2}(?:is|to))?)"
+    r"[\"']?[ ]{0,2}[:#=,(\u2013\u2014-]?\s{0,3}[\"'(]?"
+    r"(?i:[a-z]{2}(?:[ -]?\d{2}){3}[ -]?[a-d]?(?!\w))"
+    r"|NINO(?=[ ]{1,2}(?i:number|no|nr|numer)\b)"
+    r"|(?:(?<=\b[Hh]er )|(?<=\b[Hh]is )|(?<=\b[Yy]our )|(?<=\b[Tt]heir )|(?<=\b[Tt]he )"
+    r"|(?<=\b[Mm]y )|(?<=\b[Nn]r )|(?<=\b[Nn]umer )|(?<=\b[Pp]odaj )|(?<=\b[Bb]rak ))"
+    r"NINO(?!\w|[ ]{1,2}[^\W\da-z_]))"
+)
 
 
 def _capitalised(word: str) -> bool:
@@ -1171,7 +1550,7 @@ def _agrees(surname: frozenset[Tag], wanted: frozenset[Tag]) -> bool:
 
 
 def _written_as_a_name(
-    text: str, words: list[_Word], index: int, reference: _Word, nominative: bool
+    text: str, words: list[_Word], index: int, reference: _Word, readings: frozenset[Tag]
 ) -> bool:
     """Whether a word without a surname ending is capitalised the way a name after `reference` is.
 
@@ -1186,10 +1565,13 @@ def _written_as_a_name(
         words: its words, in order.
         index: the word to judge.
         reference: the first name or the form of address in front of it.
-        nominative: whether that name or address can be read in the nominative.
+        readings: the readings of that name or address: gender and case.
     """
+    nominative = bool(readings & _NOMINATIVE)
     word = words[index].text
     if _capitalised(word):
+        return True
+    if _shouted(word) and _shouted_surname(words[index], reference, readings):
         return True
     if not (nominative and _shouted(word) and _name_shaped(reference.text)):
         return False
@@ -1203,6 +1585,75 @@ def _written_as_a_name(
         or not words[following].text.isupper()
         or words[following].key in _NOT_NAMES
     )
+
+
+def _shouted_surname(word: _Word, reference: _Word, readings: frozenset[Tag]) -> bool:
+    """Whether a word in capitals after a first name in capitals has the form of its surname.
+
+    In "UMOWA DLA SZCZEPANA ŻÓŁWIA Z RADOMIA" the capitals tell nothing, but the case does: a
+    genitive follows a genitive. In the nominative the word after a name is as often a verb, "ANNA
+    PROSI", and those end in a vowel or in "ł", so only another consonant counts there, "SZCZEPAN
+    ŻÓŁW ODEBRAŁ". The nouns, verbs and adverbs that fit all the same are listed.
+    """
+    key = word.text.lower()
+    if (
+        not _name_shaped(reference.text)
+        or len(key) < 3
+        or not key.isalpha()
+        or word.key in _SHOUTED_WORDS
+        or _is_title(word)
+    ):
+        return False
+    if _ROMAN.fullmatch(word.text) or _VERB_OR_NOUN_ENDING.search(key):
+        return False
+    if key[-1] not in _VOWELS and key[-1] != "ł" and not key.endswith(("em", "ym", "im")):
+        # "wyślij Kasi PDF" writes an abbreviation in capitals, not her surname.
+        return _shouted(reference.text) and any(
+            gender == "f" or case == "nom" for gender, case in readings
+        )
+    cases = frozenset(case for _, case in readings) - {"nom", "voc"}
+    if not cases:
+        return False
+    nominatives = list(_a_nominatives(key, cases))
+    if any(gender == "m" for gender, _ in readings):
+        nominatives += _nominatives(key, cases)
+        for ending, tags in _ADJECTIVE_SURNAME_ENDINGS:
+            if key.endswith(ending) and tags & cases:
+                stem = fold(key[: -len(ending)])
+                nominatives += [stem + "y", stem.removesuffix("i") + "i"]
+    return bool(nominatives) and not any(fold(name) in _SHOUTED_WORDS for name in nominatives)
+
+
+#: Endings of the verbs and nouns that follow a name in capitals: "OD JANA PRZYSZŁA", "DLA ANNY
+#: DECYZJI", "Z JANEM FAKTURĄ".
+_VERB_OR_NOUN_ENDING = re.compile(
+    r"(?:[aiyę]ła|szła|[aiyęe]ł[oy]|uje|[cszn]j[aięąe]|cji|sji|zji|ur[ayęąo]|urze|ości|ość|aniu?|ania|enia"
+    r"|eniu|aniem|eniem|owana?|stwa|stwu|stwem)$"
+)
+#: Words, folded, that stand after a name in a line of capitals and are nobody's surname. Of a noun
+#: the nominative is listed, and its cases with it.
+_SHOUTED_WORDS = frozenset(
+    _words(
+        """
+        ani bez brak byc bywa czas dla dlatego dom dzien dzis gdyz jak jako jest juz kiedy kod lat
+        list mail moze nad nam nas nasz natychmiast nawet nic nich nie nikt numer obok od oraz pod
+        podpis prez przed przez przy sam sms snad stad swoj szef tam teraz tez tuz tym tyl urlop
+        wczoraj wiec wraz wyrok wzor zakup zamiast zaraz zas zawsze znow zwrot
+        adresa cena dana data dostawa faktura firma gotowka godzina grupa informacja kara karta
+        kasa kawa klauzula kopia kwota lista marka matka mama nazwa nota oferta ocena odpowiedz
+        oplata osoba paczka placa poczta podstawa polisa pomoc poprawa praca premia prosba proba
+        przerwa przesylka przyczyna renta rezerwa rozmowa skarga skladka sprawa strona suma
+        szkoda teczka tresc ulga umowa uwaga waga wina wizyta wplata wyplata zaliczka zaplata zgoda
+        zmiana zona corka siostra babcia ciocia
+        adres akt aneks bilet brat dlug dokument dowod dzial email etat klient konto kontrakt kurier
+        list ojciec panel plik pojazd pozew protokol przelew raport rachunek samochod syn termin
+        czek koszt numer opis plan prezent projekt przebieg serwis sklep stan system transport
+        udzial wzrost
+        drugi glowny nowy ostatni pierwszy stary trzeci
+        towar urzad wniosek wypadek zakaz zapis zarzut zespol zwolnienie
+        """
+    )
+)
 
 
 def _neighbour(text: str, words: list[_Word], index: int, step: int) -> int | None:
@@ -1380,7 +1831,10 @@ def _around_first_name(
     """
     index = position[0]
     ambiguous = words[index].key in AMBIGUOUS_FORMS
-    trusted = address is not None or not ambiguous
+    governed = ambiguous and address is None and _stands_in_the_genitive(text, words, index)
+    # "Klient: Marek Żółw": with a capital and a word written as a name after it, Marek is no brand.
+    called = words[index].key in _LONE_IN_A_CELL and _is_title_case(words[index].text)
+    trusted = address is not None or not ambiguous or governed or called
     tags = (readings & address or readings) if address is not None else readings
     first = last = index
     cell = None
@@ -1388,7 +1842,15 @@ def _around_first_name(
     following = _neighbour(text, words, last, 1)
     if following is not None:
         second = NAME_FORMS.get(words[following].key)
-        if second and second & tags and words[following].key not in AMBIGUOUS_FORMS:
+        if (
+            second
+            and second & tags
+            and (
+                words[following].key not in AMBIGUOUS_FORMS
+                # "Anna Maja Żółw": read as Anna's surname, Maja left the Żółw in the clear.
+                or _before_a_listed_surname(text, words, following, second & tags)
+            )
+        ):
             last, tags = following, second & tags  # "Anna Maria", "Jan Paweł"
 
     strong = False
@@ -1402,10 +1864,12 @@ def _around_first_name(
             strong = surname.strong or (
                 _name_shaped(words[index].text) and _name_shaped(candidate.text)
             )
+        elif ambiguous and _is_a_listed_surname(words[index], candidate, tags):
+            last, strong = following, True  # "Klient: Maja Żółw"
         elif (
             trusted
             and not _is_title(candidate)
-            and _written_as_a_name(text, words, following, words[last], bool(tags & _NOMINATIVE))
+            and _written_as_a_name(text, words, following, words[last], tags)
         ):
             last = following
     else:
@@ -1418,6 +1882,8 @@ def _around_first_name(
             else:
                 cell = surname_index
 
+    if (governed or (called and address is None)) and last == index:
+        trusted = False  # "od Marka" alone would mask "Marka" the brand in the rest of the text
     if last == index and cell is None and address is None:
         before = _surname_before(text, words, position, tags, trusted)
         if before is not None:
@@ -1428,6 +1894,288 @@ def _around_first_name(
         return None
     alone = first == last == index and cell is None and address is None
     return first, last, cell, alone
+
+
+#: What stands around a first name that fills a cell. A comma with a space after it is prose.
+_CELL_AFTER = re.compile(r"[\"']?[*_`~]{0,3}(?: *[|;\t]|,(?! ))|'\s{0,9}[,)]|\s{0,99}(?:<|&lt;)")
+_CELL_BEFORE = re.compile(r"(?:[|;\t] *|,)[\"']?$|(?:>|&gt;)\s*$")
+
+
+def _fills_a_cell(text: str, word: _Word) -> bool:
+    """Whether a first name stands next to what parts the cells of a table."""
+    return (
+        _CELL_AFTER.match(text, word.end) is not None
+        or _CELL_BEFORE.search(text, max(0, word.start - 8), word.start) is not None
+    )
+
+
+#: Words, folded, that a field for a person holds where nobody's name does: "Do ustalenia", "Not
+#: assigned", "Night Shift", "Microsoft Outlook". The words of the other lists are not repeated.
+_NEVER_SOMEBODY = frozenset(
+    _words(
+        """
+        do nie bez brak inny inna kazdy kazda dowolny dowolna pierwszy pierwsza drugi druga trzeci
+        trzecia prawna prywatny prywatna publiczna podstawowa czlonek rodzic opiekun
+        any another be contact default first for full guest hired my new no not nobody other part
+        second somebody third to unassigned walk your
+        applicable assigned entity holdings legal night shift specified time
+        kein keine nicht neue neuer unbekannt unbekannte unbekannter
+        adobe amazon android apple chrome edge explorer facebook firefox gmail google huawei iphone
+        linux messenger microsoft mozilla opera outlook postman safari samsung slack thunderbird
+        whatsapp windows
+        """
+    )
+)
+#: Endings of :data:`_NO_SURNAME_ENDING` that foreign surnames have: "Keating", "Harrow".
+_FOREIGN_ENDING = re.compile(r"(?:ing|ow|burg)$")
+
+
+def _names_somebody(text: str, start: int, end: int) -> bool:
+    """Whether two or three words in a field for a person are a name, not a firm or a remark.
+
+    "Klient Indywidualny", "Dział Sprzedaży", "Google Chrome": one word that is no part of a name
+    settles it, unless a first name opens the value.
+    """
+    words = _WORD.findall(text[start:end])
+    return any(map(_is_a_first_name, words)) or not any(map(_is_nobodys, words))
+
+
+#: Old Slavic first names, made of two words, of which no list has all: "Sędzimir", "Ludomiła".
+_SLAVIC_FIRST_NAME = re.compile(r"[a-z]{2}(?:[eiou]mir|[ou]mil|slaw|gniew|zydar|pelk)a?$")
+
+
+def _looks_like_a_name(text: str, start: int, end: int) -> bool:
+    """Whether a word on a line of a form says it is a name: a first name, or a surname's ending.
+
+    A person writes such a line, and "Osoba: Inspektor Nadzoru" or "customer: High Priority" stands
+    there as often as a name. In data, where a program wrote the value, the field is enough.
+    """
+    first, *rest = _WORD.findall(text[start:end])
+    if _is_a_first_name(first) or _SLAVIC_FIRST_NAME.search(fold(first)) is not None:
+        return True
+    readings = map(surname_reading, rest)
+    return any(reading is not None and reading.strong for reading in readings)
+
+
+def _is_nobodys(word: str) -> bool:
+    """Whether a word of such a value is no part of a name, by the lists or by its ending."""
+    key = fold(word)
+    return (
+        key in _NEVER_SOMEBODY
+        or key in SOFTWARE_WORDS
+        or key in _BESIDE_A_FIRST_NAME
+        or key in _ROLES
+        or key in _NOT_NAMES
+        or key in _NOT_SURNAMES
+        or is_common_adjective(word)
+        or _fields.names_somebody(word)
+        or (_NO_SURNAME_ENDING.search(key) is not None and not _FOREIGN_ENDING.search(key))
+    )
+
+
+def _names_in_cells(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the names in a table without headings: a first name and the surname beside it.
+
+    "| Szczepan | Żółw |": the surname has no ending that tells it, and the next cell is as often
+    a town or a department. So a cell counts as a surname only as one capitalised word that is
+    neither, and of a column whose other cells beside first names do not say otherwise: under
+    "Radom" the unlisted "Skawina" stays, under "Kowalska" any one word is a surname. A heading
+    that names something other than a surname settles it as well. The cell after the first name is
+    tried before the one in front of it. The rows of an INSERT that names no columns are read so,
+    too: ``INSERT INTO k VALUES ('Szczepan', 'Żółw')``, and so are the cells of HTML.
+    """
+    for table in (
+        *_tables.tables(text),
+        *_tables.rows_without_names(text),
+        *_markup.tables(text),
+    ):
+        if table.separator == "," and not _is_csv(text, table.rows):
+            continue
+        places_of = [[_tables.undressed(text, *cell) for cell in row] for row in table.rows]
+        rows = [[text[start:end] for start, end in row] for row in places_of]
+        # A first row with a first name in it is a row of values, whatever Markdown makes of it.
+        headed = not any(map(_is_a_first_name, rows[0])) and (
+            table.ruled or any(map(_fields.names_a_field, rows[0]))
+        )
+        taken: set[tuple[int, int]] = set()
+        for step in (1, -1):
+            columns: dict[int, list[tuple[int, int]]] = {}
+            for number, row in enumerate(rows):
+                for column, cell in enumerate(row):
+                    beside = column + step
+                    if (
+                        0 <= beside < len(row)
+                        and (number, column) not in taken
+                        and _is_a_first_name(cell)
+                    ):
+                        columns.setdefault(beside, []).append((number, beside))
+            for column, places in columns.items():
+                heading = rows[0][column] if headed and column < len(rows[0]) else ""
+                if any(map(str.isalpha, heading)):
+                    continue  # one for surnames is read with the fields
+                surnames = _surnames_of_a_column([rows[number][column] for number, _ in places])
+                for (number, _), is_surname in zip(places, surnames, strict=True):
+                    name = (number, column - step)
+                    if not is_surname or (
+                        fold(rows[number][name[1]]) in AMBIGUOUS_FORMS - _LONE_IN_A_CELL
+                        and fold(rows[number][column]) not in _LISTED_SURNAMES
+                        and not any(surname_reading(rows[n][column]) for n, _ in places)
+                    ):
+                        continue
+                    taken.add(name)
+                    yield places_of[number][name[1]]
+                    yield places_of[number][column]
+
+
+#: Ambiguous first names that, filling a cell on their own with a capital or with a surname after
+#: them, are nothing else.
+_LONE_IN_A_CELL = frozenset({"marek", "mikolaj"})
+
+
+def _is_a_first_name(cell: str) -> bool:
+    """Whether a cell holds a first name in the nominative and nothing else: "Anna Maria"."""
+    words = cell.split(" ")
+    return len(words) <= 2 and all(
+        word.isalpha()
+        and _name_shaped(word)
+        and any(case == "nom" for _, case in NAME_FORMS.get(fold(word), ()))
+        for word in words
+    )
+
+
+def _is_csv(text: str, rows: list[list[tuple[int, int]]]) -> bool:
+    """Whether lines with commas are rows of a file: no space after a comma, three cells or rows."""
+    return (len(rows) > 2 or all(len(row) > 2 for row in rows)) and not any(
+        text[start - 1].isspace() for row in rows for start, _ in row[1:]
+    )
+
+
+def _surnames_of_a_column(cells: list[str]) -> list[bool]:
+    """Return which cells beside first names are surnames, read together as one column."""
+    readings = [surname_reading(cell) if _one_name(cell) else None for cell in cells]
+    known = sum(reading is not None and reading.strong for reading in readings)
+    others = sum(_says_otherwise(cell) for cell in cells)
+    if others > known:
+        return [False] * len(cells)
+    return [
+        _one_name(cell) and (not _says_otherwise(cell) or (known > 0 and fold(cell) in _CALENDAR))
+        for cell in cells
+    ]
+
+
+def _one_name(cell: str) -> bool:
+    """Whether a cell is one word written as a name that is no first name, field or remark."""
+    key = fold(cell)
+    return (
+        len(cell) >= 3
+        and _WORD.fullmatch(cell) is not None
+        and _name_shaped(cell)
+        and key not in NAME_FORMS
+        and key not in _NOT_NAMES
+        and key not in _ROLES
+        and key not in HONORIFICS
+        and _fields.is_a_surname(cell)
+    )
+
+
+def _says_otherwise(cell: str) -> bool:
+    """Whether a cell beside a first name holds a town, a department, a trade or a remark."""
+    key = fold(cell)
+    if not any(map(str.isalnum, cell)):
+        return False  # an empty cell or a dash says nothing
+    return (
+        key in _BESIDE_A_FIRST_NAME
+        or key in _NOT_SURNAMES
+        or key in _ROLES
+        or key in NAME_FORMS
+        or is_common_adjective(cell)
+        or cell.islower()
+        or any(map(str.isdigit, cell))
+        or _NO_SURNAME_ENDING.search(key) is not None
+    )
+
+
+#: Endings, folded, of departments, trades, statuses and towns that surnames seldom have:
+#: "Księgowość", "Administracja", "Marketing", "Logistyka", "Informatyk", "Aktywny", "Gliwice",
+#: "Tarnów", "Gdańsk", "Opłacony", "Oczekujący", "Rezerwowy", "Zaświadczenie", "Archiwum". Those of
+#: the second half were chosen by counting who bears them: with the lists below, some 7,000 of 38
+#: million people more are taken for no surname.
+_NO_SURNAME_ENDING = re.compile(
+    r"(?:[aeiyu]cj[ae]|ncja|kcja|osc|stwo|ctwo|[ae]nie|ing|tyka|nika|fika|logia|grafia|metria|ment"
+    r"|ownia|[aeiou]lnia|[ae]rnia|[aiy]lny|[aiy]lna|iczny|iczna|[iy]wny|[iy]wna|[oa]wan[yae]|[^aeiouy]ion[yae]|[^aeiouy]ator|olog|ista"
+    r"|ice|owo|ewo|[^aeiouy]ow|sk|sko|cko|burg"
+    r"|yjn[yae]|yczn[yae]|aln[yae]|(?:c|cz|dz)on[yae]|wan[yae]|ejsz[yae]|(?:[aeiu]j|[^r]z)ac[yae]"
+    r"|[lz]ne|owe|[nc]ie|n[iu]ety|ysty|[a-z]{5}owy|izm|[iv]um|sja|ownica|[mg]ia|tywa?|ytor"
+    r"|[kws]arka)$"
+)
+#: Words, folded, that fill the cell beside a first name without an ending that tells.
+_BESIDE_A_FIRST_NAME = frozenset(
+    _words(
+        " ".join(
+            (
+                _beside_names.TOWNS,
+                _beside_names.SMALLER_TOWNS,
+                _beside_names.ABROAD,
+                _beside_names.DEPARTMENTS,
+                _beside_names.TRADES,
+                _beside_names.REMARKS,
+                _beside_names.CALENDAR,
+                _beside_names.THINGS,
+                _beside_names.PLACES,
+                _beside_names.PAPERS,
+                _beside_names.MORE_REMARKS,
+            )
+        )
+    )
+) | (
+    # Ordinary words, but for those that at least 100 people bear as a surname.
+    _SHOUTED_WORDS
+    - frozenset(
+        _words(
+            """
+            byc dzien godzina gotowka grupa kara kawa kopia nam nic osoba paczka poczta podstawa
+            poprawa proba przerwa przyczyna stary strona szkoda tam termin tuz tyl tym waga zaplata
+            zgoda
+            """
+        )
+    )
+)
+
+_CALENDAR = frozenset(_words(_beside_names.CALENDAR))
+#: The same words where one reads as a surname by its ending alone, "Barlinek". Piątek, Turek and
+#: Rybnik are towns and days that many people are called after.
+_NO_SURNAME_IN_A_CELL = _BESIDE_A_FIRST_NAME - _CALENDAR - {"turek", "rybnik"}
+
+#: First names in the genitive that are nouns in the nominative: "marka", "witka". After a word
+#: that takes a genitive the noun would be "marki", so there the word is the name. The nouns are
+#: those of a letter and its heading, which say whose they are: "WNIOSEK MARKA KOZŁA".
+_GENITIVE_OR_NOUN = frozenset({"marka", "witka"})
+_TAKES_A_GENITIVE = frozenset(
+    _words(
+        """
+        bez dla do od oprocz u wedlug wobec wzgledem
+        adres akta aneks cv dane dokumenty konto numer oswiadczenie pelnomocnictwo pesel podanie
+        podpis pozew skarga sprawa sprawie telefon umowa umowe umowy urlop wniosek wniosku wyplata
+        zatrudnienie zgoda zwolnienie
+        """
+    )
+)
+
+
+def _is_title_case(word: str) -> bool:
+    """Whether a word has a capital in front alone: "Marek", not "MAREK", which may be brands."""
+    return word[:1].isupper() and word[1:].islower()
+
+
+def _stands_in_the_genitive(text: str, words: list[_Word], index: int) -> bool:
+    """Whether "Marka" is Marek's genitive for the word before it: "DLA MARKA", "WNIOSEK MARKA"."""
+    previous = _neighbour(text, words, index, -1)
+    return (
+        previous is not None
+        and words[index].key in _GENITIVE_OR_NOUN
+        and _name_shaped(words[index].text)
+        and words[previous].key in _TAKES_A_GENITIVE
+    )
 
 
 def _surname_across(
@@ -1459,6 +2207,8 @@ def _surname_across(
     if surname is None or not _agrees(surname.tags, tags):
         return None
     strong = surname.strong and not surname.common
+    if not strong and not on_the_next_line and candidate.key in _NO_SURNAME_IN_A_CELL:
+        return None
     if not (strong or (_name_shaped(name.text) and _name_shaped(candidate.text))):
         return None
     if on_the_next_line:
@@ -1496,8 +2246,10 @@ def _surname_before(
             return None
         strong = surname.strong or (_name_shaped(candidate.text) and _name_shaped(name.text))
         return (preceding, strong) if strong or trusted else None
+    # "Klient: Żółw Maja": a surname of the list settles the first name after it too.
+    listed = not trusted and _is_a_listed_surname(name, candidate, tags)
     in_a_field = (
-        trusted
+        (trusted or listed)
         and bool(tags & _NOMINATIVE)
         and _name_shaped(candidate.text)
         and _name_shaped(name.text)
@@ -1505,7 +2257,63 @@ def _surname_before(
         and _labelled(text, words, preceding)
         and _FIELD_END.match(text, name.end) is not None
     )
-    return (preceding, False) if in_a_field else None
+    return (preceding, listed) if in_a_field else None
+
+
+#: Surnames without a telling ending, folded; see :mod:`polanon.guards._noun_surnames`.
+_LISTED_SURNAMES = frozenset(_words(_noun_surnames.SURNAMES))
+_SELDOM_A_NAME = frozenset(_words(_noun_surnames.SELDOM_A_NAME))
+_PLANT_NAMES = frozenset(_words(_noun_surnames.PLANT_NAMES))
+_PLANTS = frozenset(_words(_noun_surnames.PLANTS))
+_ADJECTIVE_NAMES = frozenset(_words(_noun_surnames.ADJECTIVES))
+
+
+def _is_a_listed_surname(name: _Word, candidate: _Word, tags: frozenset[Tag]) -> bool:
+    """Whether a word beside a first name that is also a word is a surname of the list.
+
+    Both must be written as names, and the surname stand in a case the first name has: "Maja
+    Żółw", "Róży Żółw", "Maksowi Żółwiowi". A woman's surname of this kind has one form.
+
+    Args:
+        name: the ambiguous first name.
+        candidate: the word beside it.
+        tags: the readings of the first name: gender and case.
+    """
+    if (
+        name.key in _SELDOM_A_NAME
+        or not _name_shaped(name.text)
+        or not _name_shaped(candidate.text)
+    ):
+        return False
+    if candidate.key in _LISTED_SURNAMES:
+        if name.key in _PLANT_NAMES and candidate.key in _PLANTS:
+            return False
+        if name.key in _ADJECTIVE_NAMES and candidate.key.endswith("a"):
+            return False
+        return any(gender == "f" or case == "nom" for gender, case in tags)
+    cases = frozenset(case for _, case in tags) - {"nom"}
+    key = candidate.text.lower()
+    nominatives = list(_a_nominatives(key, cases))
+    if any(gender == "m" for gender, _ in tags):
+        nominatives += _nominatives(key, cases)
+    return any(fold(nominative) in _LISTED_SURNAMES for nominative in nominatives)
+
+
+def _before_a_listed_surname(
+    text: str, words: list[_Word], index: int, tags: frozenset[Tag]
+) -> bool:
+    """Whether the word after an ambiguous first name is a surname of the list."""
+    following = _neighbour(text, words, index, 1)
+    return following is not None and _is_a_listed_surname(words[index], words[following], tags)
+
+
+def names_a_wedding_couple(text: str, start: int, end: int) -> bool:
+    """Whether `text[start:end]` is "Pan Młody" or "Pani Młoda", or the second word of it."""
+    words = [fold(word) for word in text[start:end].split()]
+    if len(words) == 1:
+        before = _WORD_BEFORE.search(text, max(0, start - _LOOK_BACK), start)
+        words = [fold(before[1]), *words] if before is not None else words
+    return len(words) == 2 and words[0] in _SIR_OR_MADAM and words[1] in _WEDDING_COUPLE
 
 
 def _addressed_surname(
@@ -1513,18 +2321,20 @@ def _addressed_surname(
 ) -> tuple[int, int] | None:
     """A surname standing alone after a form of address: "z panem bednarkiem", "pani Wróbel"."""
     word = words[index]
+    before = words[index - 1].key
+    if (before in _SIR_OR_MADAM and word.key in _WEDDING_COUPLE) or (
+        before == "pana" and word.key in _OF_THE_READER
+    ):
+        return None
     surname = surname_reading(word.text)
     if surname is not None and _agrees(surname.tags, address):
         return index, index
-    nominative = bool(address & _NOMINATIVE)
-    if not _written_as_a_name(text, words, index, words[index - 1], nominative):
+    if not _written_as_a_name(text, words, index, words[index - 1], address):
         return None
     last = index
     following = _neighbour(text, words, index, 1)
     if following is not None:
         candidate = words[following]
-        if not _is_title(candidate) and _written_as_a_name(
-            text, words, following, word, nominative
-        ):
+        if not _is_title(candidate) and _written_as_a_name(text, words, following, word, address):
             last = following
     return index, last

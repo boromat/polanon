@@ -1,0 +1,121 @@
+{
+  "source": "keys/klucze.txt",
+  "entities": [
+    {
+      "value": "88120034",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88120035",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "K-77412",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "40417723",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "E-20417",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88120036",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88120037",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "104477",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "73310452",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "2025-771-204",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33129904",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120041",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120042",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120043",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120044",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120045",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120046",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120049",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120050",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120051",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "33120053",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "NL/4417/26",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "55173306",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "PZ/7731/2025",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "KR/7712/26",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "V-2025-88131",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "UM/33120/47",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "UM/33120/48",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "UM/33120/52",
+      "type": "CONTRACT_NUMBER"
+    }
+  ]
+}

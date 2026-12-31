@@ -28,9 +28,9 @@ from collections.abc import Iterable, Iterator
 from functools import lru_cache
 
 from polanon._view import as_read
-from polanon.guards.base import Guard
+from polanon.guards.base import Guard, check_detect
 from polanon.guards.company_pl import _FOREIGN_FORMS, _SUFFIX_FORMS
-from polanon.types import Span
+from polanon.types import Span, check_texts
 
 #: A legal form at the end of a listed name, after a space or a comma.
 _LEGAL_FORM_AT_END = re.compile(rf"[\s,]+(?:{_SUFFIX_FORMS}|{_FOREIGN_FORMS})\.?\s*$")
@@ -117,8 +117,14 @@ class DenylistGuard(Guard):
     name = "denylist"
 
     def __init__(self, terms: Iterable[str]) -> None:
-        """Build the guard from a list of literal terms; empty lines are ignored."""
-        cleaned = sorted({t.strip() for t in terms if t.strip()}, key=len, reverse=True)
+        """Build the guard from a list of literal terms; empty lines are ignored.
+
+        Raises:
+            TypeError: for a single string, which would be read letter by letter, and for terms that
+                are not str.
+        """
+        listed = check_texts("denylist", terms, one="term")
+        cleaned = sorted({t.strip() for t in listed if t.strip()}, key=len, reverse=True)
         self.terms = cleaned
         shortened = [short for short in map(_shortened, cleaned) if short is not None]
         patterns = (
@@ -130,6 +136,7 @@ class DenylistGuard(Guard):
 
     def detect(self, text: str, enabled: set[str]) -> list[Span]:
         """Return one span per denylisted term found in `text`, overlapping terms joined."""
+        check_detect(text, enabled)
         if "ORG" not in enabled or not self._patterns:
             return []
         folded = _fold(text)

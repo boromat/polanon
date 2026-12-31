@@ -402,3 +402,28 @@ async def test_overlapping_findings_of_one_type_become_one_token():
     assert result.anonymized == "Sprawę prowadzi <OSOBA_1>."
     assert result.mapping == {"<OSOBA_1>": "Ngozi Okonkwo-Brzęczyszczykiewicz"}
     assert result.judge_hits == 1
+
+
+@pytest.mark.parametrize("module", ["ollama", "remote"])
+async def test_a108_a_judge_closes_its_own_client_and_never_the_callers(module, monkeypatch):
+    """Turned round, the condition closed the caller's client after one review and left each
+    client of the judge's own open; the tests held neither."""
+    reply = '{"findings": []}'
+    body = {"message": {"content": reply}, "choices": [{"message": {"content": reply}}]}
+    made = []
+
+    def client(**_):
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=body))
+        made.append(real(transport=transport))
+        return made[-1]
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    given = client()
+    for own in (given, None):
+        if module == "ollama":
+            judge = OllamaJudge(client=own)
+        else:
+            judge = RemoteJudge(base_url="https://x.example", api_key="k", model="m", client=own)
+        await judge.review("Umowa")
+    assert [one.is_closed for one in made] == [False, True]

@@ -1,0 +1,33 @@
+Dzień dobry, w załączniku faktura nr FV/418/11/2025 na kwotę 1 284,50 zł, termin płatności 14 dni. Proforma PRO-0092/25 traci tym samym ważność.
+
+Korekta KOR 17/2025 do faktury sprzedaży FS-2025-003841, przyczyna: błędna ilość (było 12 szt., jest 10 szt.).
+
+Zestawienie dokumentów za październik
+rodzaj|numer|data|brutto
+Faktura VAT|0217/10/2025/HUR|04.10.2025|615,00
+Faktura zaliczkowa|FZAL/33/X/25|09.10.2025|2 460,00
+Faktura końcowa|FK 34/X/25|21.10.2025|4 920,00
+Nota księgowa|NK-8/2025|28.10.2025|40,00
+
+hej, zamówienie ZAM-77120 już spakowane, wuzetka to WZ 1093/MAG2/25. brakuje tylko dwóch kartonów z zamówienia nr 4500318274, dojadą we wtorek. palet będzie 6, każda po 480 kg
+
+W odpowiedzi na zapytanie przesyłamy ofertę OF/2025/0618-B, ważną do 31.12.2025. Wyroby spełniają normę PN-EN 1090-2. Poprzednia oferta nr 0551/HK/25 jest nieaktualna.
+
+Prosimy o podanie w tytule przelewu:
+Nr faktury
+2025/A/009317
+Kwota: 738,00 zł
+
+Please find attached invoice INV-204418, which replaces INV-204391. Your purchase order was PO 88-10427, the delivery note is DN/55021. A credit note (CN-00716) for USD 312.40 will follow. The portal now runs on version 6.2.1.
+
+Rechnung Nr. RE-2025-10844 vom 12.11.2025, Lieferschein LS 730218, Ihre Bestellung B-41907/25. Zahlbar innerhalb von 30 Tagen, 2 % Skonto. Gutschrift: GS-2025-0073. Prüfung nach DIN EN ISO 9001:2015.
+
+Facture n° F20251107-018, bon de commande BC-6613, bon de livraison BL 2025.0944. Avoir AV-0031/25 du 18/11/2025. Devis D-1182-25 accepté.
+
+Fattura n. 1427/FE/2025, ordine ORD.0386-C, DDT 2291/V; imponibile 1.900,00 euro, IVA 22%.
+
+Factura FAC-25/06042 y albarán ALB-19377. Pedido de 48 unidades, entrega en semana 47.
+
+Faktura č. 2511000486, objednávka OBJ-25-0729, splatnost 14 dní.
+
+Uwagi do rozliczenia: stawka VAT 23%, kurs 4,2718 z dnia 6.11.2025, rabat 5% od 100 szt. Plik JPK_V7M przygotowano w programie w wersji 2025.3.1, wydruk na papierze A4 80 g. Ilość pozycji na dokumentach: 128, w tym 11 zwrotów.

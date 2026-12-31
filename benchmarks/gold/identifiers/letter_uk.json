@@ -1,0 +1,23 @@
+{
+  "source": "identifiers/letter_uk.txt",
+  "entities": [
+    {"value": "Harriet Colville", "type": "PERSON"},
+    {"value": "Flat 4B, 12 Kingfisher Road", "type": "ADDRESS"},
+    {"value": "Leeds", "type": "LOCATION"},
+    {"value": "LS1 4AP", "type": "POSTAL_CODE"},
+    {"value": "HX-4471-9920", "type": "CONTRACT_NUMBER"},
+    {"value": "8812345", "type": "CUSTOMER_NUMBER"},
+    {"value": "QQ123456C", "type": "TAX_ID"},
+    {"value": "14-16 Station Road", "type": "ADDRESS"},
+    {"value": "York", "type": "LOCATION"},
+    {"value": "YO1 6GA", "type": "POSTAL_CODE"},
+    {"value": "12 The Green", "type": "ADDRESS"},
+    {"value": "Richmond", "type": "LOCATION"},
+    {"value": "TW9 1PX", "type": "POSTAL_CODE"},
+    {"value": "12 Broadway", "type": "ADDRESS"},
+    {"value": "London", "type": "LOCATION"},
+    {"value": "W1A 0AX", "type": "POSTAL_CODE"},
+    {"value": "ls14ap", "type": "POSTAL_CODE"},
+    {"value": "912345678", "type": "DOCUMENT_NUMBER"}
+  ]
+}

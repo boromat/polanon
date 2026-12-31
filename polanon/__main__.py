@@ -7,6 +7,9 @@ token mapping to stderr, or to a file with --mapping, so a pipeline can keep the
     polanon --file umowa.txt --ner --mapping mapping.json > masked.txt
     polanon --restore --mapping mapping.json --file answer.txt
 
+Text given as an argument is for trying it out: other users of the machine see arguments in the list
+of processes, and the shell keeps them in its history. Real data goes in with --file or a pipe.
+
 With --restore it puts the originals back into masked text, such as a model's answer. With --json
 it writes one JSON object to stdout instead: the text, and the mapping unless --mapping takes it.
 
@@ -38,7 +41,6 @@ take for all of them:
 
 import argparse
 import codecs
-import contextlib
 import getpass
 import json
 import os
@@ -49,12 +51,11 @@ from pathlib import Path
 from typing import TextIO
 
 from polanon import Anonymizer, __version__, _masked_by_default, default_guards
+from polanon._options import parsed
+from polanon._private_file import write_private
 from polanon.docs import (
-    IMAGE_TOO_LARGE,
     MASKABLE_SUFFIXES,
     OCR_UNAVAILABLE,
-    UNPACKS_TOO_LARGE,
-    UNREADABLE,
     UNSUPPORTED,
     UnsupportedFileError,
     extract_text,
@@ -64,7 +65,13 @@ from polanon.docs import (
 from polanon.docs.extract import IMAGE_SUFFIXES
 from polanon.docs.mask import _mask_case
 from polanon.institutions import INSTITUTION_MODES
-from polanon.keyfile import KeyFileError, _require_cryptography, load_mapping, save_mapping
+from polanon.keyfile import (
+    KeyFileError,
+    _require_cryptography,
+    load_mapping,
+    password_weakness,
+    save_mapping,
+)
 from polanon.policy import entity_type_named
 from polanon.report import ReplacementReport, replacement_report
 from polanon.types import MaskingUnavailableError
@@ -78,6 +85,9 @@ DESCRIPTION = (
 #: cryptography package for --save-key, the docs extra for a PDF, DOCX or XLSX file, OCR for a scan.
 MISSING_MODEL = 3
 
+#: The spaCy model --ner loads unless --spacy-model names another.
+_SPACY_MODEL = "pl_core_news_md"
+
 #: The environment variable --save-key takes the password from; without it, the password is asked
 #: for at the terminal. Never an argument: other users of the machine can read those.
 PASSWORD_VARIABLE = "POLANON_KEY_PASSWORD"  # noqa: S105 - a variable's name, not a password
@@ -85,16 +95,11 @@ PASSWORD_VARIABLE = "POLANON_KEY_PASSWORD"  # noqa: S105 - a variable's name, no
 #: Files read as documents rather than as text, with the docs extra or OCR.
 _DOCUMENTS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm"}) | IMAGE_SUFFIXES
 
-#: Why a file could not be read or masked, as the command says it.
+#: Why a file could not be masked, where the command says it otherwise than the error's hint.
 _FILE_PROBLEMS = {
     UNSUPPORTED: "polanon masks "
     + ", ".join(sorted(MASKABLE_SUFFIXES))
     + " files; save it as one of them",
-    UNREADABLE: "the file is damaged, protected with a password, or not what its name says",
-    OCR_UNAVAILABLE: 'it is a scan, and OCR is not installed: pip install "polanon[ocr]", and '
-    "tesseract with its Polish language data",
-    UNPACKS_TOO_LARGE: "it unpacks to more than polanon reads",
-    IMAGE_TOO_LARGE: "its picture has more pixels than OCR reads",
 }
 
 # Longer byte order marks first: the UTF-32 LE mark starts with the UTF-16 LE one.
@@ -119,15 +124,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Anonymize text from the command line, a file or standard input, or restore masked text.
 
     Returns:
-        0 on success, 2 when there was no text or it could not be read or decoded, the mapping, the
-        key file or the report could not be written, the mapping could not be read, the key file
-        of --key could not be read or opened, there was no password for --key or --save-key, or a
-        file could not be masked, 3 when --ner is given without spaCy, --key or --save-key without
-        the cryptography package, or a file needs the docs extra or OCR that is not installed.
+        0 on success, 2 when there was no text, it could not be read or decoded, or it was the name
+        of a file given without --file, the mapping, the key file or the report could not be
+        written, the mapping could not be read, the key file of --key could not be read or opened,
+        there was no password for --key or --save-key, or a file could not be masked, 3 when --ner
+        is given without spaCy, --key or --save-key without the cryptography package, or a file
+        needs the docs extra or OCR that is not installed.
     """
     parser = argparse.ArgumentParser(prog="polanon", description=DESCRIPTION)
     parser.add_argument("--version", action="version", version=f"polanon {__version__}")
-    parser.add_argument("text", nargs="*", help="text to mask; omit to read standard input")
+    parser.add_argument(
+        "text",
+        nargs="*",
+        help="text to mask; omit to read standard input. Other users of the machine see arguments "
+        "in the list of processes, and the shell keeps them in its history: give real data with "
+        "--file or on standard input",
+    )
     parser.add_argument(
         "--file",
         metavar="PATH",
@@ -179,6 +191,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "holds the originals: keep it as safe as the mapping",
     )
     parser.add_argument(
+        "--report-without-originals",
+        action="store_true",
+        help="leave the originals out of the --report: tokens, types and counts alone",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="write one JSON object to stdout: the text, and the mapping unless --mapping or "
@@ -189,8 +206,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--spacy-model",
-        default="pl_core_news_md",
-        help="spaCy model to load with --ner (default: %(default)s)",
+        default=None,
+        metavar="NAME",
+        help=f"spaCy model to load with --ner (default: {_SPACY_MODEL})",
     )
     parser.add_argument(
         "--paranoid",
@@ -214,12 +232,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="leave a type of value unmasked, named as a type or as its tokens' label in any case, "
         "such as COORDINATES or GPS; may be given many times, and every other type is masked",
     )
-    args = parser.parse_args(argv)
+    args = parsed(parser, argv)
     files: list[str] = args.file or []
     if files and args.text:
         parser.error("--file cannot be combined with text arguments")
+    if args.text and args.out is None and all(map(os.path.isfile, args.text)):
+        # Its name would be masked in its place, and look like an answer.
+        parser.error(
+            f"{args.text[0]} is a file, given as the text itself: name it with --file "
+            f"{args.text[0]}. To {'restore' if args.restore else 'mask'} those very words, pass "
+            "them on standard input"
+        )
     if args.paranoid and not args.ner:
         parser.error("--paranoid needs --ner: it sets what the spaCy model may leave out")
+    if args.spacy_model is not None and not args.ner:
+        # Whoever names a model expects it to be read with, and the rules alone mask less.
+        parser.error("--spacy-model needs --ner, which loads the model: add --ner")
     if args.restore and args.mapping is None and args.key is None:
         parser.error(
             "--restore needs --mapping or --key: the file the masking wrote the mapping to"
@@ -242,6 +270,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.restore and args.out is not None:
         parser.error("--restore writes the text to stdout, so it takes no --out")
+    if args.report_without_originals and args.report is None:
+        parser.error("--report-without-originals needs --report")
     if args.out is not None and not files:
         parser.error("--out writes masked copies of files: name them with --file")
     if len(files) > 1 and args.out is None:
@@ -269,11 +299,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UnsupportedFileError as exc:
         return _file_problem(exc, "read")
     if not text.strip():
-        print(
-            f"nothing to {'restore' if args.restore else 'mask'}: pass text as arguments, with "
-            "--file or on standard input",
-            file=sys.stderr,
+        advice = (
+            "pass text as arguments, with --file or on standard input"
+            if source is None
+            else f"{source} holds no text"
         )
+        print(f"nothing to {'restore' if args.restore else 'mask'}: {advice}", file=sys.stderr)
         return 2
     if args.restore:
         return _restore(text, args)
@@ -322,10 +353,14 @@ def _key_password_for(args: argparse.Namespace) -> tuple[int, str]:
         print(f"polanon: {exc}", file=sys.stderr)
         return MISSING_MODEL, ""
     try:
-        return 0, _key_password(twice=args.key is None)
+        password = _key_password(twice=args.key is None)
     except _NoPasswordError as exc:
         print(f"polanon: {exc}", file=sys.stderr)
         return 2, ""
+    weakness = password_weakness(password) if args.save_key is not None else None
+    if weakness is not None:
+        print(f"polanon: warning: {weakness}", file=sys.stderr)
+    return 0, password
 
 
 def _case_mapping(args: argparse.Namespace, password: str) -> dict[str, str] | None:
@@ -357,11 +392,15 @@ def _anonymizer(args: argparse.Namespace) -> Anonymizer | None:
     try:
         guards = default_guards(
             with_ner=args.ner,
-            spacy_model=args.spacy_model,
+            spacy_model=_SPACY_MODEL if args.spacy_model is None else args.spacy_model,
             mode="paranoid" if args.paranoid else "normal",
         )
     except ModuleNotFoundError as exc:
-        print(f"polanon: {exc}", file=sys.stderr)
+        # The library's advice ends with a call of its own; here an option does the same.
+        advice = str(exc).split("; or call default_guards")[0]
+        print(
+            f"polanon: {advice}; or leave out --ner to mask with the rules alone", file=sys.stderr
+        )
         return None
     return Anonymizer(
         guards,
@@ -383,14 +422,28 @@ def _kept(
 ) -> bool:
     """Write the key file, the mapping and the report the options ask for; False after a failure."""
     if args.save_key is not None and not _written(
-        args.save_key, lambda path: save_mapping(mapping, path, password)
+        args.save_key, lambda path: _save_key(mapping, path, password)
     ):
         return False
     if args.mapping is not None and not _written(
         args.mapping, lambda path: _write_mapping(path, mapping)
     ):
         return False
-    return args.report is None or _written(args.report, lambda path: _write_report(path, report))
+    return _reported(args, report)
+
+
+def _reported(args: argparse.Namespace, report: ReplacementReport) -> bool:
+    """Write the report --report asks for; False after a failure."""
+    return args.report is None or _written(
+        args.report, lambda path: report.save(path, originals=not args.report_without_originals)
+    )
+
+
+def _save_key(mapping: Mapping[str, str], path: str, password: str) -> None:
+    """Write the key file; what is weak about its password was said before anything was masked."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        save_mapping(mapping, path, password)
 
 
 def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
@@ -429,7 +482,11 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
         doing = "read" if name in {str(source) for source in sources} else "write"
         print(f"polanon: cannot {doing} {name}: {_reason(exc)}", file=sys.stderr)
         return 2
-    except (ValueError, MaskingUnavailableError) as exc:
+    except MaskingUnavailableError as exc:
+        which = f"cannot mask {exc.filename}: " if exc.filename else ""
+        print(f"polanon: {which}{exc}", file=sys.stderr)
+        return 2
+    except ValueError as exc:
         print(f"polanon: {exc}", file=sys.stderr)
         return 2
     # Every copy's tokens are counted: a token several copies hold, in all of them.
@@ -498,10 +555,8 @@ def _same(path: str) -> str:
 def _file_problem(exc: UnsupportedFileError, doing: str) -> int:
     """Say why a file could not be read or masked; OCR that is not installed is a missing piece."""
     which = exc.filename or "the file"
-    print(
-        f"polanon: cannot {doing} {which}: {_FILE_PROBLEMS.get(exc.reason, exc.reason)}",
-        file=sys.stderr,
-    )
+    problem = _FILE_PROBLEMS.get(exc.reason) or exc.hint or exc.reason
+    print(f"polanon: cannot {doing} {which}: {problem}", file=sys.stderr)
     return MISSING_MODEL if exc.reason == OCR_UNAVAILABLE else 2
 
 
@@ -512,10 +567,7 @@ def _restore(text: str, args: argparse.Namespace) -> int:
         return status
     restored = Anonymizer.restore(text, mapping)
     # The tokens counted are those of the masked text, such as the model's answer.
-    report = args.report
-    if report is not None and not _written(
-        report, lambda target: _write_report(target, replacement_report(mapping, text))
-    ):
+    if args.report is not None and not _reported(args, replacement_report(mapping, text)):
         return 2
     print(_object({"text": restored}) if args.json else restored)
     return 0
@@ -712,34 +764,7 @@ def _strict(raw: bytes, encoding: str) -> str:
 
 def _write_mapping(path: str, mapping: Mapping[str, str]) -> None:
     """Write the mapping as UTF-8 JSON, readable by its owner only where the OS allows."""
-    _write_private(path, json.dumps(mapping, ensure_ascii=False, indent=2) + "\n")
-
-
-def _write_report(path: str, report: ReplacementReport) -> None:
-    """Write the report as JSON for a name ending in .json, as CSV for any other.
-
-    The CSV starts with a byte order mark, which Excel needs to read its Polish letters as UTF-8.
-    Like the mapping, the report holds the originals, so it is readable by its owner only.
-    """
-    if Path(path).suffix.lower() == ".json":
-        _write_private(path, report.to_json() + "\n")
-    else:
-        _write_private(path, report.to_csv(), encoding="utf-8-sig")
-
-
-def _write_private(path: str, text: str, *, encoding: str = "utf-8") -> None:
-    r"""Write text readable by its owner only where the OS allows, lines ending in "\n".
-
-    A file that already exists is narrowed to its owner too before anything is written to it:
-    the mode given to `os.open` applies only to a file it creates, and one left at 0644 by an
-    earlier run let anyone on the machine read the originals.
-    """
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        with contextlib.suppress(OSError):  # not the file's owner: it keeps what its owner set
-            os.fchmod(descriptor, 0o600)
-    with open(descriptor, "w", encoding=encoding, newline="\n") as handle:
-        handle.write(text)
+    write_private(path, json.dumps(mapping, ensure_ascii=False, indent=2) + "\n")
 
 
 def _reason(exc: OSError) -> str:

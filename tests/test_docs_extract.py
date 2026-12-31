@@ -158,7 +158,7 @@ def test_a_pdf_and_an_office_file_without_the_extra_say_what_to_install(tmp_path
 
 
 def test_image_without_ocr_reports_it_is_unavailable(tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     path = tmp_path / "scan.png"
     path.write_bytes(b"\x89PNG")
     with pytest.raises(UnsupportedFileError, match=OCR_UNAVAILABLE):
@@ -184,13 +184,13 @@ def test_a_pdf_without_a_text_layer_falls_through_to_ocr(tmp_path, monkeypatch):
     with path.open("wb") as handle:
         writer.write(handle)
 
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     with pytest.raises(UnsupportedFileError, match=OCR_UNAVAILABLE):
         extract_text(path)
 
 
 def test_a_scan_is_read_when_ocr_is_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
     monkeypatch.setattr(ocr, "ocr_image", lambda path: "PESEL 50810112354")
     path = tmp_path / "skan.png"
     path.write_bytes(b"\x89PNG")
@@ -229,16 +229,16 @@ def test_bytes_in_no_known_encoding_are_decoded_with_replacements(tmp_path):
 def test_ocr_reports_itself_unavailable_without_the_program(monkeypatch):
     import shutil
 
-    ocr.is_available.cache_clear()
+    ocr.ocr_available.cache_clear()
     monkeypatch.setattr(shutil, "which", lambda name: None)
     try:
-        assert ocr.is_available() is False
+        assert ocr.ocr_available() is False
     finally:
-        ocr.is_available.cache_clear()
+        ocr.ocr_available.cache_clear()
 
 
 def test_ocr_refuses_to_run_when_it_is_not_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     with pytest.raises(RuntimeError, match=r"polanon\[ocr\]"):
         ocr.ocr_image(tmp_path / "scan.png")
 
@@ -265,7 +265,7 @@ def test_ocr_runs_tesseract_when_both_pieces_are_installed(tmp_path, monkeypatch
     monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
     monkeypatch.setitem(sys.modules, "PIL", fake_pil)
     monkeypatch.setitem(sys.modules, "PIL.Image", fake_image_module)
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
 
     assert ocr.ocr_image(tmp_path / "skan.png") == f"tekst [{ocr.LANGUAGES}]"
 
@@ -280,12 +280,12 @@ def test_ocr_is_unavailable_without_the_python_package(monkeypatch):
             raise ImportError("no pytesseract")
         return real_import(name, *args, **kwargs)
 
-    ocr.is_available.cache_clear()
+    ocr.ocr_available.cache_clear()
     monkeypatch.setattr(builtins, "__import__", missing)
     try:
-        assert ocr.is_available() is False
+        assert ocr.ocr_available() is False
     finally:
-        ocr.is_available.cache_clear()
+        ocr.ocr_available.cache_clear()
 
 
 def test_extraction_stops_reading_once_it_has_enough_text():
@@ -395,14 +395,14 @@ def test_a_scanned_pdf_is_read_page_by_page_with_ocr(tmp_path, monkeypatch):
     fake_pytesseract = types.ModuleType("pytesseract")
     fake_pytesseract.image_to_string = lambda image, lang: f"obraz {image.size[0]}x{image.size[1]}"
     monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
 
     text = extract_text(path)
     assert text == "--- strona 1 ---\nobraz 120x60\n\n--- strona 2 ---\nobraz 80x40"
 
 
 def test_ocr_of_a_pdf_refuses_to_run_when_it_is_not_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     with pytest.raises(RuntimeError, match="OCR is not available"):
         next(ocr.ocr_pdf(tmp_path / "skan.pdf"))
 
@@ -554,19 +554,21 @@ def test_a_workbook_is_read_only_as_far_as_the_limit(tmp_path, monkeypatch):
 
 def test_a_document_is_read_only_as_far_as_the_limit(tmp_path, monkeypatch):
     _needs("docx")
-    from docx.text.paragraph import Paragraph
+    from polanon.docs import _docx_text
 
     path = tmp_path / "duzy.docx"
     _docx_with_paragraphs(path, ROWS)
     seen = []
-    real_text = Paragraph.text
+    real = _docx_text._pieces
 
-    def counting_text(self):
-        seen.append(1)
-        return real_text.fget(self)
+    def counting(element, inside):
+        if element.tag.endswith("}p"):
+            seen.append(1)
+        return real(element, inside)
 
-    monkeypatch.setattr(Paragraph, "text", property(counting_text))
+    monkeypatch.setattr(_docx_text, "_pieces", counting)
     extract_text(path, max_chars=300)
+    assert seen
     assert len(seen) < 100, f"read {len(seen)} paragraph texts for {ROWS} paragraphs"
 
 
@@ -609,7 +611,7 @@ def test_a_scan_is_recognised_only_as_far_as_the_limit(tmp_path, monkeypatch):
 
     fake_pytesseract.image_to_string = image_to_string
     monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
     monkeypatch.setattr(PageObject, "extract_text", lambda self, *args, **kwargs: "")
     extract_text(path, max_chars=300)
     assert len(recognised) < 10, f"recognised {len(recognised)} of 30 pages"
@@ -694,21 +696,21 @@ def test_ocr_without_its_polish_data_reports_itself_unavailable(monkeypatch):
     fake.get_languages = lambda config="": ["eng", "osd"]
     monkeypatch.setitem(sys.modules, "pytesseract", fake)
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/tesseract")
-    ocr.is_available.cache_clear()
+    ocr.ocr_available.cache_clear()
     try:
-        assert ocr.is_available() is False
+        assert ocr.ocr_available() is False
         fake.get_languages = lambda config="": ["eng", "pol", "osd"]
-        ocr.is_available.cache_clear()
-        assert ocr.is_available() is True
+        ocr.ocr_available.cache_clear()
+        assert ocr.ocr_available() is True
 
         def broken(config=""):
             raise RuntimeError("tesseract crashed")
 
         fake.get_languages = broken
-        ocr.is_available.cache_clear()
-        assert ocr.is_available() is False
+        ocr.ocr_available.cache_clear()
+        assert ocr.ocr_available() is False
     finally:
-        ocr.is_available.cache_clear()
+        ocr.ocr_available.cache_clear()
 
 
 def test_a_picture_with_too_many_pixels_is_refused_before_ocr(tmp_path, monkeypatch):
@@ -720,7 +722,7 @@ def test_a_picture_with_too_many_pixels_is_refused_before_ocr(tmp_path, monkeypa
     fake_pytesseract = types.ModuleType("pytesseract")
     fake_pytesseract.image_to_string = must_not_read
     monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
     monkeypatch.setattr(ocr, "MAX_OCR_PIXELS", 100 * 100)
     path = tmp_path / "plakat.png"
     image_module.new("L", (200, 200), color=255).save(path)
@@ -742,15 +744,16 @@ def test_a_csv_with_a_quote_left_open_is_still_read(tmp_path):
 
 
 @pytest.mark.skipif(
-    not ocr.is_available(), reason="tesseract with its Polish data is not installed"
+    not ocr.ocr_available(), reason="tesseract with its Polish data is not installed"
 )
 def test_a_real_scan_is_read_by_tesseract(tmp_path):
     """Runs only where tesseract and its Polish data are installed; nothing stands in for it."""
     from PIL import Image, ImageDraw
 
-    image = Image.new("L", (900, 120), 255)
-    ImageDraw.Draw(image).text((10, 40), "PESEL 50810112354", fill=0, font_size=48)
+    # Drawn small and enlarged: Pillow takes the size of its own font only from 10.1 on.
+    image = Image.new("L", (160, 24), 255)
+    ImageDraw.Draw(image).text((10, 6), "PESEL 50810112354", fill=0)
     path = tmp_path / "skan.png"
-    image.save(path)
+    image.resize((800, 120), Image.Resampling.BICUBIC).save(path)
 
     assert "50810112354" in extract_text(path).replace(" ", "")

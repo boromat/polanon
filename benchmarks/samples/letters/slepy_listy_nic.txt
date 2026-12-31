@@ -1,0 +1,47 @@
+Lista zmian w wersji 4.18.2 (build 20251104)
+- poprawiono błąd ERR-4082 przy eksporcie do CSV
+- podniesiono bibliotekę OpenSSL do 3.0.13, a środowisko do Python 3.12.4
+- komunikat 0x80070057 pokazuje teraz pełny opis
+- limit załączników: 25 MB, było 10 MB
+
+Zestawienie części zamiennych
+symbol|opis|ilość|cena netto
+6205-2RS C3|łożysko kulkowe|14 szt.|18,40 zł
+DIN 933 M10x40|śruba z łbem sześciokątnym, klasa 8.8|200 szt.|0,62 zł
+HTD 5M-1200-15|pasek zębaty|6 szt.|47,90 zł
+IP65 / IK08|obudowa natynkowa 300x200x150|3 szt.|129,00 zł
+Razem 223 pozycje, w tym 9 na zamówienie.
+
+Przyjęcie zapisujemy na PZ, wydanie na zewnątrz na WZ, rozchód wewnętrzny na RW, a przesunięcie między regałami na MM. Dokumenty z jednego dnia układamy rosnąco. Paleta EUR ma 1200 x 800 mm i może ważyć do 1500 kg.
+
+Spotkanie zespołu przenosimy do sali 214 (drugie piętro, skrzydło B). Zaczynamy o 9:30, kończymy najpóźniej o 11:00. Na agendzie: budżet na 2026, plan urlopów, Program Dobrych Praktyk oraz Dzień Otwarty. Kto nie może być na miejscu, dołącza zdalnie.
+
+Zgodnie z art. 22 § 1 Kodeksu pracy oraz ustawą z dnia 29 września 1994 r. o rachunkowości (Dz.U. 2023 poz. 120) dokumentację przechowuje się przez 5 lat. Stosuje się też rozporządzenie (UE) 2016/679, w szczególności art. 6 ust. 1 lit. c. Wyjątki opisuje załącznik nr 3 do regulaminu.
+
+Materiał szkoleniowy: choroba Hashimoto, zespół Downa i choroba Parkinsona to rozpoznania, których nazwy pochodzą od badaczy. Podobnie w fizyce: prawo Ohma, stała Plancka, skala Celsjusza, liczba Reynoldsa i twierdzenie Pitagorasa. W warsztacie mówimy o kluczu Allena, silniku Diesla i twardości w skali Rockwella (HRC 58-62).
+
+Release notes, firmware 2.7.0-rc3
+Supported boards: STM32F407, ESP32-S3, nRF52840. Fixed a race in the I2C driver, raised the default timeout from 250 ms to 1000 ms, removed the deprecated HTTP/1.0 fallback. Known issue: error E-1147 after a cold start below -20 C. Room 3.07 is booked for the demo, bring a USB-C cable.
+
+Angebotsvergleich Farben: RAL 7016 matt, RAL 9005 glänzend, NCS S 1050-Y90R. Verbrauch etwa 8 m² je Liter, Trocknung 4 Stunden bei 20 °C. Prüfung nach DIN EN ISO 2409, Gitterschnitt Gt 0. Lieferzeit 10 bis 12 Werktage, Mindestmenge 5 Eimer zu 12,5 Liter.
+
+Terminarz kursów
+Kurs BHP-02 dla pracowników biurowych; 8 godz.; 15.01.2026
+Angielski B2.1 poranny; 60 godz.; od 2 lutego
+Excel w Praktyce, poziom II; 16 godz.; 5-6.03.2026
+Pierwsza Pomoc; 6 godz.; termin do ustalenia
+Minimalna liczba uczestników: 8, maksymalna: 16.
+
+Kolekcja jesień: sofa Aleja Gwiazd (3-osobowa, 228 cm), stolik Plac Zabaw 60x60, lampa Zielona Ulica E27, dywan Stary Rynek 160/230. Tkanina 100% poliester, odporność 40 000 cykli Martindale'a. Rabat 15% przy zakupie trzech elementów.
+
+hej, wrzuciłem nową wersję makiety, v12. kolor tła zmieniony na #F4A261, czcionka 14/20. zostały 3 ekrany i testy na androidzie 14 i ios 17.5. jak coś nie działa, daj znać do piątku, potem mam wolne do 7 stycznia
+
+Compte rendu : la température moyenne était de 18,4 °C, avec 1 013 hPa et une humidité de 62 %. La norme NF C 15-100 impose un disjoncteur 30 mA. Coût total : 2 418,00 € HT, soit 2 901,60 € TTC. Prochaine étape le 14 mars, salle B12.
+
+Wyniki ankiety: 418 odpowiedzi, 73% ocen pozytywnych, średnia 4,2 na 5. Najczęściej wskazywano Szybką Obsługę (182), Czytelną Umowę (97) i Niskie Koszty (64). Pytanie 11 pominęło 38 osób. Porównanie z rokiem 2024: wzrost o 6,5 punktu procentowego.
+
+Instrukcja drukarki: gdy świeci się dioda i na ekranie widać kod 49.4C02, wyłącz zasilanie na 30 sekund. Kod 13.B2.D1 oznacza zacięcie papieru w podajniku 2. Papier A4, 80 g/m², toner o wydajności 6 900 stron. Napięcie 220-240 V, 50/60 Hz, pobór 480 W.
+
+Orario del corso: Modulo 3, Gestione del Tempo, aula 12, dalle 9:00 alle 12:30. Materiale: 48 diapositive, 2 esercizi. Punteggio minimo 60/100. La legge di Murphy vale anche qui: portate una copia di riserva.
+
+Do sprawdzenia przed odbiorem: ciśnienie 2,4 bar przód, 2,6 bar tył; opony 205/55 R16 91V; olej 5W-30, 4,3 l; płyn DOT 4. Norma emisji Euro 6d, zużycie 5,8 l na 100 km, moc 110 kW przy 5500 obr./min. Przegląd co 15 000 km albo raz w roku.

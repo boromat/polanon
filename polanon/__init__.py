@@ -6,7 +6,12 @@ and nothing from the hub built on it (enforced by tests/test_layering.py).
 
 Public API (stable):
 
-    from polanon import Anonymizer, default_guards
+    from polanon import mask
+
+    result = mask("Jan Kowalski, PESEL 50810112354", with_ner=False)   # one text, the defaults
+    result.restore("Dzień dobry <OSOBA_1>")                            # "Dzień dobry Jan Kowalski"
+
+    from polanon import Anonymizer, default_guards                     # settings of your own
 
     anonymizer = Anonymizer(default_guards(with_ner=False))
     result = anonymizer.anonymize_sync("Jan Kowalski, PESEL 50810112354")  # or: await .anonymize()
@@ -26,11 +31,14 @@ identifiers.
 """
 
 import importlib.util
-from collections.abc import Iterable, Sequence
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
-from polanon._detection import custom_type_problem
-from polanon.allowlist import WELL_KNOWN_NAMES, Allowlist
+from polanon._detection import custom_type_problem, entity_types, guard_list
+from polanon._remembered import HasCacheTexts, RulesMemory
+from polanon.allowlist import WELL_KNOWN_NAMES, Allowlist, allowlist_of
 from polanon.guards.base import Guard
 from polanon.guards.company_pl import CompanyGuard
 from polanon.guards.denylist import DenylistGuard
@@ -69,11 +77,21 @@ from polanon.turn import MaskedTurn, UnknownBlocks, token_instructions
 from polanon.types import (
     AnonymizationResult,
     JudgeFallback,
+    JudgeNotRunError,
     MaskingUnavailableError,
     NerModelUnavailableError,
     Span,
+    as_path,
+    check_cache_texts,
+    check_flag,
+    check_mapping,
+    check_text,
+    check_texts,
     merge_spans,
 )
+
+if TYPE_CHECKING:
+    from polanon.docs import TextFormat
 
 __all__ = [
     "CASED_TOKEN_PATTERN",
@@ -88,6 +106,7 @@ __all__ = [
     "DenylistGuard",
     "Guard",
     "InMemoryMappingStore",
+    "Institutions",
     "InternationalGuard",
     "Judge",
     "JudgeError",
@@ -98,6 +117,7 @@ __all__ = [
     "MaskedTurn",
     "MaskingUnavailableError",
     "MockJudge",
+    "Mode",
     "NerModelUnavailableError",
     "PersonNameGuard",
     "PseudonymCollisionError",
@@ -108,12 +128,15 @@ __all__ = [
     "StoredValue",
     "StreamRestorer",
     "SweepReport",
+    "UnknownBlocks",
     "arbiter_available",
     "default_guards",
     "leaked_tokens",
+    "mask",
     "mask_known_values",
     "merge_spans",
     "ner_available",
+    "restore",
     "stored_mapping",
     "sweep",
     "token_for",
@@ -121,13 +144,24 @@ __all__ = [
     "tokens_in",
 ]
 
-__version__ = "0.5.2"
+__version__ = "0.6.0"
 
-#: The entity types an Anonymizer masks unless told otherwise: every built-in type except DATE.
+#: The modules to import from besides this one; the names of the others may change.
+_PUBLIC_MODULES = ("docs", "gateway", "integrations", "judge", "keyfile", "policy", "report")
+
+
+def __dir__() -> list[str]:
+    """List the public names, for completion and ``dir()``: not what this file itself imports."""
+    public = {*__all__, *_PUBLIC_MODULES}
+    return sorted(name for name in globals() if name in public or name.startswith("__"))
+
+
+#: The entity types an Anonymizer masks unless told otherwise: every built-in type except
+#: DATE and BUSINESS_DOCUMENT.
 #: A date rarely identifies anyone on its own, and masking every deadline and invoice date leaves
-#: the model unable to answer the question the text was sent with. Add it back with
-#: ``DEFAULT_ENABLED | {"DATE"}``.
-DEFAULT_ENABLED = frozenset(ENTITY_TYPES) - {"DATE"}
+#: the model unable to answer the question the text was sent with. The same goes for the number of
+#: an invoice or an order, which names nobody. Add either back with ``DEFAULT_ENABLED | {"DATE"}``.
+DEFAULT_ENABLED = frozenset(ENTITY_TYPES) - {"DATE", "BUSINESS_DOCUMENT"}
 
 
 def _masked_by_default(guards: Iterable[Guard]) -> frozenset[str]:
@@ -139,6 +173,9 @@ def _masked_by_default(guards: Iterable[Guard]) -> frozenset[str]:
     """
     return DEFAULT_ENABLED.union(*(guard.entity_types for guard in guards))
 
+
+#: The guards that read nothing but the text and the entity types.
+_RULES = (RegexGuard, SecretsGuard, CompanyGuard, PersonNameGuard, InternationalGuard)
 
 _ARBITER_INSTALL = (
     'pip install "polanon[arbiter]", python -m spacy download pl_core_news_md, then export '
@@ -155,11 +192,12 @@ def default_guards(
     *,
     denylist: Iterable[str] = (),
     with_ner: bool = True,
-    spacy_model: str = "pl_core_news_md",
+    spacy_model: str | Path = "pl_core_news_md",
     mode: Mode = "normal",
     ml_filter: bool = True,
     arbiter: bool = False,
     fastpdn_dir: str | Path | None = None,
+    cache_texts: int = 20_000,
 ) -> list[Guard]:
     """Guards in recommended order. NER guard is imported lazily because spaCy is heavy/optional.
 
@@ -191,9 +229,16 @@ def default_guards(
             ``pl_core_news_md`` in the normal mode, with the ML filter.
         fastpdn_dir: where FastPDN was exported, for the arbiter; ~/.cache/polanon/fastpdn by
             default.
+        cache_texts: how many texts the spaCy guard, or the arbiter, remembers what it found in, by
+            a keyed digest and never as written, so a chat's history is not read again with every
+            call. The rules beside it remember as many. 0 remembers nothing: for a service whose
+            users share one Anonymizer, where the time a text takes tells whether another sent the
+            same one. Without the language model nothing is remembered, whatever the number.
 
     Raises:
-        TypeError: when `denylist` is a single string, which would be read letter by letter.
+        TypeError: when `denylist` is no list of texts, such as None, or a single string, which
+            would be read letter by letter, and for a switch, such as `with_ner`, that is None, a
+            text or anything else than True or False.
         ValueError: for a mode that is neither "normal" nor "paranoid", and for the arbiter
             without the spaCy model, in the paranoid mode, without the ML filter or with another
             spaCy model.
@@ -203,10 +248,14 @@ def default_guards(
             Also raised for a model directory without `meta.json` or `config.cfg`, and with
             `arbiter` on when onnxruntime, tokenizers or the export of FastPDN is missing.
     """
-    if isinstance(denylist, str):
-        # The term itself stays out of the message: it is what the caller wants kept hidden.
-        raise TypeError("denylist takes a list of terms, not a single string")
+    # None is refused, not read as empty: a setting that failed to load would leave its names in
+    # clear.
+    denylist = check_texts("denylist", denylist, one="term")
     check_mode(mode)
+    check_flag("with_ner", with_ner)
+    check_flag("arbiter", arbiter)
+    check_flag("ml_filter", ml_filter)
+    check_cache_texts(cache_texts)
     guards: list[Guard] = [
         RegexGuard(),
         SecretsGuard(),
@@ -227,26 +276,41 @@ def default_guards(
         if arbiter:
             from polanon.guards.arbiter import ArbiterGuard
 
-            guards.append(ArbiterGuard(fastpdn_dir))
+            guards.append(ArbiterGuard(fastpdn_dir, cache_texts=cache_texts))
         else:
             from polanon.guards.ner import NerGuard
 
-            guards.append(NerGuard(spacy_model=spacy_model, mode=mode, ml_filter=ml_filter))
+            guards.append(
+                NerGuard(
+                    spacy_model=spacy_model,
+                    cache_texts=cache_texts,
+                    mode=mode,
+                    ml_filter=ml_filter,
+                )
+            )
+        _remember_rules(guards, cast("HasCacheTexts", guards[-1]))
     return guards
 
 
-def _check_arbiter(*, with_ner: bool, spacy_model: str, mode: Mode, ml_filter: bool) -> None:
+def _remember_rules(guards: list[Guard], limit: HasCacheTexts) -> None:
+    """Let the built-in guards of rules remember what they find in as many texts as `limit` says.
+
+    The denylist is left out: its terms are its own, and looking for them costs next to nothing.
+    """
+    memory = RulesMemory(limit)
+    for guard in guards:
+        if type(guard) in _RULES:
+            guard._memory = memory
+
+
+def _check_arbiter(*, with_ner: bool, spacy_model: str | Path, mode: Mode, ml_filter: bool) -> None:
     """Refuse settings the arbiter was not fitted for, rather than mask otherwise than measured."""
     from polanon.guards.ner import _model_reference
 
     if not with_ner:
-        raise ValueError(
-            "the arbiter reads with the spaCy model: call default_guards(with_ner=True)"
-        )
+        raise ValueError("the arbiter reads with the spaCy model: pass with_ner=True")
     if mode != "normal":
-        raise ValueError(
-            'the arbiter decides in the normal mode: call default_guards(mode="normal")'
-        )
+        raise ValueError('the arbiter decides in the normal mode: pass mode="normal"')
     if not ml_filter:
         raise ValueError("the arbiter keeps every name the ML filter keeps: leave ml_filter on")
     if _model_reference(spacy_model) != "pl_core_news_md":
@@ -260,7 +324,9 @@ def _require_arbiter(fastpdn_dir: str | Path | None) -> None:
     for package in ("onnxruntime", "tokenizers"):
         if importlib.util.find_spec(package) is None:
             raise ModuleNotFoundError(f"the arbiter needs {package}: {_ARBITER_INSTALL}")
-    directory = Path(fastpdn_dir) if fastpdn_dir is not None else DEFAULT_DIRECTORY
+    directory = (
+        as_path("fastpdn_dir", fastpdn_dir) if fastpdn_dir is not None else DEFAULT_DIRECTORY
+    )
     missing = missing_files(directory)
     if missing:
         raise ModuleNotFoundError(
@@ -286,7 +352,7 @@ def arbiter_available(fastpdn_dir: str | Path | None = None) -> bool:
     return True
 
 
-def _require_spacy(spacy_model: str) -> None:
+def _require_spacy(spacy_model: str | Path) -> None:
     """Fail now, with the command that fixes it, instead of on the first text to mask."""
     from polanon.guards.ner import _model_reference
 
@@ -300,19 +366,22 @@ def _require_spacy(spacy_model: str) -> None:
         raise ModuleNotFoundError(f"the language model guard needs spaCy: {hint}")
     if isinstance(model, Path):
         if not (model / "meta.json").is_file() or not (model / "config.cfg").is_file():
-            raise ModuleNotFoundError(f"no spaCy model at {model}")
+            raise ModuleNotFoundError(
+                f"no spaCy model at {model}: give the directory that holds the model's meta.json "
+                "and config.cfg, or the name of an installed model, such as pl_core_news_md"
+            )
     elif importlib.util.find_spec(model) is None:
         raise ModuleNotFoundError(f"the spaCy model {model!r} is not installed: {hint}")
 
 
-def ner_available(spacy_model: str = "pl_core_news_md") -> bool:
+def ner_available(spacy_model: str | Path = "pl_core_news_md") -> bool:
     """Return whether ``default_guards(with_ner=True)`` would find spaCy and the model.
 
     It runs the same check as :func:`default_guards` without loading anything, so a settings page
     can show whether the language model can be switched on.
 
     Args:
-        spacy_model: the spaCy model the guard would load.
+        spacy_model: the spaCy model the guard would load, a name or a directory.
     """
     try:
         _require_spacy(spacy_model)
@@ -325,31 +394,39 @@ class Anonymizer:
     """Facade over the anonymization pipeline.
 
     Create one instance per process and pass the per-conversation `mapping` on every call. An
-    instance keeps no per-call state, so threads and coroutines can share it.
+    instance keeps no per-call state, so threads and coroutines can share it, the language model
+    included. That saves memory and no time, since Python runs one thread of a process at a time;
+    to mask on more cores, start more processes. The calls of one
+    conversation still go one after another, each with the mapping the one before returned: two at
+    once, started from the same mapping, both give the next number out, and two people share a
+    token. Texts masked at once share a :class:`MaskedTurn` instead.
     """
 
     def __init__(
         self,
-        guards: list[Guard],
+        guards: Iterable[Guard] | None = None,
         judge: Judge | None = None,
         *,
         enabled: Iterable[str] | None = None,
         judge_fallback: JudgeFallback | str = JudgeFallback.SEND_STAGE1,
-        allowlist: Allowlist | None = None,
+        allowlist: Allowlist | Iterable[str] | None = None,
         pseudonyms: Pseudonyms | None = None,
         institutions: Institutions = "readable",
     ) -> None:
         """Configure the guards, the optional judge and the policy this facade applies.
 
         Args:
-            guards: stage-1 detectors, run in order.
+            guards: stage-1 detectors, run in order; :func:`default_guards` when omitted, which
+                needs spaCy and its model. With none, ``[]``, only the values of the mapping
+                passed with a text are masked in it.
             judge: optional stage-2 reviewer.
             enabled: entity types to mask. When omitted, :data:`DEFAULT_ENABLED` plus the custom
                 types the guards declare in ``Guard.entity_types``.
             judge_fallback: what to do when the judge fails: a :class:`JudgeFallback`, or its
                 value as text ("send_stage1", "block").
-            allowlist: public names left unmasked, such as :data:`WELL_KNOWN_NAMES`. Nothing is
-                exempt when omitted.
+            allowlist: public names left unmasked, such as :data:`WELL_KNOWN_NAMES`: a list of
+                them, or an :class:`Allowlist` made once and shared. Nothing is exempt when
+                omitted.
             pseudonyms: computes every new token from a secret key, so a value has the same
                 token in every document, process and question, as a search index needs. Without
                 it, tokens are numbered per conversation: ``<OSOBA_1>``, ``<OSOBA_2>``.
@@ -360,45 +437,69 @@ class Anonymizer:
                 "readable_with_town" leaves the town readable too, but for a place masked
                 elsewhere in the text or the conversation, in any grammatical case: "84-230
                 Rumia" masks the "Rumi" of "Urząd Miasta Rumi". "masked" masks them as any
-                organisation. A person or an identifier next to one is masked in all three; see
-                :mod:`polanon.institutions`.
+                organisation, where the language model or a guard finds one: with the rules alone
+                they stay as written, and the town in them too. A person or an identifier next to
+                one is masked in all three; see :mod:`polanon.institutions`.
 
         Raises:
+            TypeError: for guards that are not a list of guards, such as ``default_guards`` without
+                its parentheses, a judge's class in place of a judge, a guard whose
+                ``entity_types`` is a single string, and an allowlist or pseudonyms of another type.
             ValueError: for an entity type that is neither built in nor declared in a guard's
                 ``entity_types``, such as a typo, which would otherwise switch masking off
                 without a word; for a declared type that cannot label a token; for an unknown
                 fallback; and for an `institutions` that is none of the three.
+            NerModelUnavailableError: when `guards` is omitted and spaCy or its model is missing.
         """
         check_institutions(institutions)
+        # A generator is read once: checked below and then kept, it left no guard to mask with.
+        guards = default_guards() if guards is None else guard_list(guards)
         for guard in guards:
+            own_types: object = guard.entity_types
+            if isinstance(own_types, str):  # read letter by letter, it declared none
+                raise TypeError(
+                    f"guard {guard.name!r} has a single string as entity_types: write "
+                    f"frozenset({{{own_types!r}}})"
+                )
             for entity_type in sorted(guard.entity_types):
                 problem = custom_type_problem(entity_type)
                 if problem is not None:
                     raise ValueError(f"guard {guard.name!r} declares the entity type {problem}")
         declared = frozenset().union(*(guard.entity_types for guard in guards))
         self.guards = guards
-        self.judge = judge
-        self.enabled = set(_masked_by_default(guards)) if enabled is None else set(enabled)
-        unknown = self.enabled - set(ENTITY_TYPES) - declared
-        if unknown:
-            raise ValueError(
-                f"unknown entity types {sorted(unknown)}: nothing would mask them. The built-in "
-                f"types are {', '.join(ENTITY_TYPES)}; a custom guard lists its own in "
-                "Guard.entity_types."
+        if judge is not None and (isinstance(judge, type) or not hasattr(judge, "review")):
+            # Found out at the review, it was a judge that fails: stage 1 went out alone each time.
+            name = getattr(judge, "__name__", None)
+            raise TypeError(
+                f"judge takes an instance: pass {name}(...), not {name}"
+                if name is not None
+                else f"judge takes a Judge, such as OllamaJudge(), not {type(judge).__name__}"
             )
+        self.judge = judge
+        self.enabled = entity_types(
+            _masked_by_default(guards) if enabled is None else enabled, declared
+        )
+        if judge_fallback not in list(JudgeFallback):
+            choices = " or ".join(repr(choice.value) for choice in JudgeFallback)
+            raise ValueError(f"judge_fallback is {choices}, not {judge_fallback!r}")
         self.judge_fallback = JudgeFallback(judge_fallback)
-        self.allowlist = allowlist
+        given: object = pseudonyms
+        if given is not None and (isinstance(given, type) or not hasattr(given, "allocate")):
+            raise TypeError("pseudonyms is a Pseudonyms: pass Pseudonyms(key), not the key")
+        self.allowlist = allowlist_of(allowlist)
         self.pseudonyms = pseudonyms
         self.institutions: Institutions = institutions
 
     async def anonymize(
-        self, text: str, mapping: dict[str, str] | None = None
+        self, text: str, mapping: Mapping[str, str] | None = None
     ) -> AnonymizationResult:
         """Mask `text`, reusing any tokens already allocated in `mapping`.
 
         The detectors run in a worker thread, so the event loop stays free. Without an event loop
         to await on, use :meth:`anonymize_sync`.
         """
+        check_text(text)
+        check_mapping(mapping)
         return await anonymize(
             text,
             enabled=self.enabled,
@@ -412,7 +513,7 @@ class Anonymizer:
         )
 
     def anonymize_sync(
-        self, text: str, mapping: dict[str, str] | None = None
+        self, text: str, mapping: Mapping[str, str] | None = None
     ) -> AnonymizationResult:
         """Mask `text` without an event loop, reusing any tokens already allocated in `mapping`.
 
@@ -431,11 +532,14 @@ class Anonymizer:
             The masked text with its spans, entity counts and the conversation's full mapping.
 
         Raises:
+            TypeError: for a `text` that is not a str, or a whole result in place of its mapping.
             RuntimeError: when this anonymizer has a stage-2 judge. Judges are asynchronous, and
                 running one behind a blocking call would hide its network I/O and its failures.
         """
+        check_text(text)
+        check_mapping(mapping)
         if self.judge is not None:
-            raise RuntimeError(
+            raise JudgeNotRunError(
                 f"anonymize_sync() cannot run the stage-2 judge {self.judge.name!r}, because "
                 "judges are asynchronous: use 'await anonymizer.anonymize(...)', or an Anonymizer "
                 "without a judge."
@@ -451,21 +555,32 @@ class Anonymizer:
         )
 
     @staticmethod
-    def restore(text: str, mapping: dict[str, str]) -> str:
+    def restore(text: str, mapping: Mapping[str, str]) -> str:
         """Replace every known token with its original value. Unknown tokens are left untouched.
 
         A person's token with a case, ``<OSOBA_1:wołacz>``, comes back declined, as
         :meth:`MaskedTurn.restore` describes.
         """
+        check_text(text)
+        check_mapping(mapping, required=True)
         return restored(text, mapping)
 
     @staticmethod
-    def stream_restorer(mapping: dict[str, str]) -> StreamRestorer:
-        """Return a restorer for a streamed provider response."""
-        return StreamRestorer(mapping)
+    def stream_restorer(
+        mapping: Mapping[str, str], *, escape: Callable[[str], str] | None = None
+    ) -> StreamRestorer:
+        """Return a restorer for a streamed provider response.
 
-    def sweep(self, restored_text: str, mapping: dict[str, str]) -> SweepReport:
+        `escape` is applied to every value put back, for a response in JSON; see
+        :meth:`MaskedTurn.stream_restorer`.
+        """
+        check_mapping(mapping, required=True)
+        return StreamRestorer(mapping, escape=escape)
+
+    def sweep(self, restored_text: str, mapping: Mapping[str, str]) -> SweepReport:
         """Check a restored answer for invented tokens and unexpected personal data."""
+        check_text(restored_text)
+        check_mapping(mapping, required=True)
         return sweep(
             restored_text,
             mapping,
@@ -476,7 +591,7 @@ class Anonymizer:
         )
 
     def mask_chunks(
-        self, chunks: str | Sequence[str], mapping: dict[str, str] | None = None
+        self, chunks: str | Sequence[str], mapping: Mapping[str, str] | None = None
     ) -> MaskedChunks:
         """Mask the passages of one document with one mapping.
 
@@ -531,7 +646,7 @@ class Anonymizer:
         self,
         text: str,
         store: MappingStore,
-        mapping: dict[str, str] | None = None,
+        mapping: Mapping[str, str] | None = None,
         *,
         lookup: bool = True,
     ) -> AnonymizationResult:
@@ -553,11 +668,52 @@ class Anonymizer:
         """
         return mask_query(self, text, store, mapping, lookup=lookup)
 
+    def mask_file(
+        self, src: str | Path, dst: str | Path, mapping: Mapping[str, str] | None = None
+    ) -> AnonymizationResult:
+        """Write a masked copy of a file, in its own format, and return what masking it found.
+
+        ``anonymizer.mask_file(src, dst)`` is ``polanon.docs.mask_file(src, dst, anonymizer)``; see
+        :func:`polanon.docs.mask_file` for the formats and the errors. PDF, DOCX and XLSX files need
+        ``pip install "polanon[docs]"``.
+
+        Args:
+            src: the file to mask; its suffix tells its format.
+            dst: where to write the masked copy. It is replaced when it exists.
+            mapping: token -> original value from earlier files of the same case.
+        """
+        from polanon.docs import mask_file
+
+        return mask_file(src, dst, self, mapping)
+
+    def mask_files(
+        self,
+        paths: Iterable[str | Path],
+        out_dir: str | Path,
+        mapping: Mapping[str, str] | None = None,
+        *,
+        text_format: "TextFormat" = "txt",
+    ) -> dict[str, str]:
+        """Mask the files of one case into `out_dir`, with one mapping, and return the mapping.
+
+        ``anonymizer.mask_files(paths, out_dir)`` is ``polanon.docs.mask_files(paths, out_dir,
+        anonymizer)``; see :func:`polanon.docs.mask_files`.
+
+        Args:
+            paths: the files of the case.
+            out_dir: the directory for the masked copies, made when it does not exist.
+            mapping: token -> original value from earlier, to go on with.
+            text_format: what a PDF and a picture are written as, "txt" or "docx".
+        """
+        from polanon.docs import mask_files
+
+        return mask_files(paths, out_dir, self, mapping, text_format=text_format)
+
     def turn(
         self,
         *,
         known: Iterable[str] = (),
-        mapping: dict[str, str] | None = None,
+        mapping: Mapping[str, str] | None = None,
         unknown_blocks: UnknownBlocks = "raise",
         plain_input: bool = False,
     ) -> MaskedTurn:
@@ -579,3 +735,54 @@ class Anonymizer:
             unknown_blocks=unknown_blocks,
             plain_input=plain_input,
         )
+
+
+#: The anonymizers :func:`mask` uses, by its `with_ner`: a language model is loaded once.
+_shared: dict[bool, Anonymizer] = {}
+_shared_lock = threading.Lock()
+
+
+def mask(
+    text: str, mapping: Mapping[str, str] | None = None, *, with_ner: bool = True
+) -> AnonymizationResult:
+    """Mask one text with the default settings: ``Anonymizer().anonymize_sync(text, mapping)``.
+
+    The guards are built on the first call and kept for the next ones, so calling it for every text
+    costs no more than an :class:`Anonymizer` of your own. Build one for any other setting: other
+    types, a denylist, an allowlist, stable tokens, a judge, a turn with tools.
+
+    Args:
+        text: the text to mask.
+        mapping: token -> original value from earlier turns of the same conversation, the
+            ``result.mapping`` of the call before. It is read, never modified.
+        with_ner: read the text with the spaCy model too. False masks with the rules alone, which
+            miss most places and the names no rule can see, and needs nothing installed.
+
+    Returns:
+        The masked text, ``result.anonymized``, with ``result.mapping`` and ``result.restore``.
+
+    Raises:
+        NerModelUnavailableError: when `with_ner` is on and spaCy or the model is not installed.
+            Nothing is masked with less than was asked for without a word.
+        TypeError: for a `text` that is not a str, a whole result in place of its mapping, or a
+            `with_ner` that is None or a text rather than True or False.
+    """
+    check_flag("with_ner", with_ner)
+    with_ner = bool(with_ner)
+    with _shared_lock:
+        anonymizer = _shared.get(with_ner)
+        if anonymizer is None:
+            try:
+                anonymizer = Anonymizer(default_guards(with_ner=with_ner))
+            except NerModelUnavailableError as exc:
+                advice = str(exc).split("; or call default_guards")[0]
+                raise NerModelUnavailableError(
+                    f"{advice}; or pass with_ner=False to mask with the rules alone"
+                ) from None
+            _shared[with_ner] = anonymizer
+    return anonymizer.anonymize_sync(text, mapping)
+
+
+def restore(text: str, mapping: Mapping[str, str]) -> str:
+    """Put the original values back in place of the tokens; see :meth:`Anonymizer.restore`."""
+    return Anonymizer.restore(text, mapping)

@@ -1,0 +1,25 @@
+Zgłoszenie z formularza na stronie
+klient: 77310-452
+Nr karty: 771034
+status: nowy
+
+Klient: KD-118834
+Numer karty: 7710 3421
+Pacjent: PC-20933
+Pacjentka: 4471-0093
+abonent: 88140227
+Pracownik: MA-60318
+Osoba kontaktowa: 88140-519
+Osoba zgłaszająca: 90033-004
+Uczeń: U/2291/0774
+
+**Klient:** 30418-227
+- klientka: 5512-0381
+Nr karty: 551208, ważna do 12/2027
+Zgłasza stały klient: 66120-318, prosi o fakturę.
+
+customer: CU-440918
+patient: 7719-3304
+employee: E-2204417
+Kunde: 50118-660
+Mitarbeiter: MA/77120

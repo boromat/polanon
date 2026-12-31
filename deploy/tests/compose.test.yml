@@ -12,7 +12,17 @@ services:
     # The gateway's image, for the Python in it; the stand-in needs the standard library alone.
     image: polanon-gateway:ci
     entrypoint: ["python", "/stack-tests/upstream.py"]
+    # The image's own check asks the gateway's port, so the stand-in has one of its own. With none,
+    # `up --wait` of Compose 2.x, as GitHub's ARM runners have it, fails: "has no healthcheck".
     healthcheck:
-      disable: true
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/seen', timeout=3)"
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 2s
     volumes:
       - "${STACK_TESTS:?check_stack.py sets STACK_TESTS}:/stack-tests:ro"

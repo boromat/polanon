@@ -1,0 +1,556 @@
+{
+ "entities": [
+  {
+   "value": "943 476 5018",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Rosalind Tapperly",
+   "type": "PERSON"
+  },
+  {
+   "value": "40718 83921",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Alder Whitcombe",
+   "type": "PERSON"
+  },
+  {
+   "value": "QQ 41 77 30 C",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "17 Thimble Lane",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Shrewsbury",
+   "type": "LOCATION"
+  },
+  {
+   "value": "SY1 9QZ",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Pebblewick Joinery Ltd",
+   "type": "ORG"
+  },
+  {
+   "value": "00417739",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "GB 417 7390 02",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "00-4177391",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Cobalt Heron Logistics LLC",
+   "type": "ORG"
+  },
+  {
+   "value": "P.O. Box 4417",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Springfield",
+   "type": "LOCATION"
+  },
+  {
+   "value": "IL 62704",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "987-65-4417",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Dwayne",
+   "type": "PERSON"
+  },
+  {
+   "value": "900 41 7733",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "07/19/1988",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "Marguerite Oldacre",
+   "type": "PERSON"
+  },
+  {
+   "value": "2208 Quillback Ave, Apt 5C",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Duluth",
+   "type": "LOCATION"
+  },
+  {
+   "value": "MN 55802-0417",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "48 Larkspur Terrace",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Dundee",
+   "type": "LOCATION"
+  },
+  {
+   "value": "The Old Kiln, 3 Mossgate Row",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Hexham",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Tobias Renwick",
+   "type": "PERSON"
+  },
+  {
+   "value": "Flat 9, 61 Copperbeck Road",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Leeds",
+   "type": "LOCATION"
+  },
+  {
+   "value": "LS6 0XQ",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "01632 960417",
+   "type": "PHONE"
+  },
+  {
+   "value": "Leona Vasquill",
+   "type": "PERSON"
+  },
+  {
+   "value": "000-41-7738",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "915 Juniper Hollow Rd",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Boise",
+   "type": "LOCATION"
+  },
+  {
+   "value": "ID 83709",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Kranichfeld Messtechnik GmbH",
+   "type": "ORG"
+  },
+  {
+   "value": "Amselgrund 12a",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "37083",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Göttingen",
+   "type": "LOCATION"
+  },
+  {
+   "value": "DE417739002",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "21/815/04177",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "04 177 390 218",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Friedhelm Osterkamp",
+   "type": "PERSON"
+  },
+  {
+   "value": "Bäckerei Sonnenkrume e.K.",
+   "type": "ORG"
+  },
+  {
+   "value": "HRA 41773",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Annegret Plöger",
+   "type": "PERSON"
+  },
+  {
+   "value": "HRB 904177",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Jörn Wieselhuber",
+   "type": "PERSON"
+  },
+  {
+   "value": "DE 904 177 331",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Postfach 10 44 17",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "28044",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Bremen",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Kastanienallee 77",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Erfurt",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Matuschek",
+   "type": "PERSON"
+  },
+  {
+   "value": "Swantje",
+   "type": "PERSON"
+  },
+  {
+   "value": "Brodersen",
+   "type": "PERSON"
+  },
+  {
+   "value": "Am Alten Deich 3",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "25813",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Husum",
+   "type": "LOCATION"
+  },
+  {
+   "value": "22.11.1979",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "65 221179 B 417",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "756.4177.3902.15",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Gletschermilch AG",
+   "type": "ORG"
+  },
+  {
+   "value": "CHE-417.739.021",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "417 739 028",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "41773902800017",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Atelier Brumeval SARL",
+   "type": "ORG"
+  },
+  {
+   "value": "6 rue des Tisserands",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "59280",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Armentières",
+   "type": "LOCATION"
+  },
+  {
+   "value": "2 88 07 99 417 739 10",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Capucine Delombre",
+   "type": "PERSON"
+  },
+  {
+   "value": "FR 00 417739028",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Anselmo Quirogal",
+   "type": "PERSON"
+  },
+  {
+   "value": "60318825-A",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "ES00 2100 0417 7300 0217 7390",
+   "type": "IBAN"
+  },
+  {
+   "value": "Yevheniia Kordun",
+   "type": "PERSON"
+  },
+  {
+   "value": "Y4177390B",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "calle del Almendro 27, 3.º B",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "37005",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Salamanca",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Ermanno Valtorri",
+   "type": "PERSON"
+  },
+  {
+   "value": "VLTRNN71T04Z999A",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "4 dicembre 1971",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "Oleificio Tre Gazze S.r.l.",
+   "type": "ORG"
+  },
+  {
+   "value": "07720460215",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "via dei Mulini 40",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Bitonto",
+   "type": "LOCATION"
+  },
+  {
+   "value": "417739025",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Femke Oostrakker",
+   "type": "PERSON"
+  },
+  {
+   "value": "04177390",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "NL009163320B01",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Fietsenmakerij De Kromme Spaak",
+   "type": "ORG"
+  },
+  {
+   "value": "19881342-4177",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Torvald Ekrot",
+   "type": "PERSON"
+  },
+  {
+   "value": "556041-7739",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Norrskata Bygg AB",
+   "type": "ORG"
+  },
+  {
+   "value": "Umeå",
+   "type": "LOCATION"
+  },
+  {
+   "value": "320777-4177",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Birgitte Ravnshøj",
+   "type": "PERSON"
+  },
+  {
+   "value": "b.ravnshoj@klinik.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "04 17 73 91",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Havkattens Røgeri ApS",
+   "type": "ORG"
+  },
+  {
+   "value": "Sildegade 11",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "6700",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Esbjerg",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Bořivoj Křepelka",
+   "type": "PERSON"
+  },
+  {
+   "value": "715432/4179",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Na Průhonu 208/4",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "779 00",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Olomouc",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Pivovar U Tří Sýkor s.r.o.",
+   "type": "ORG"
+  },
+  {
+   "value": "04177392",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "CZ6903158842",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "046 417 735",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "900-417-733",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "PL811204377500000",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "GB417739002000",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "Meridian Osprey Capital plc",
+   "type": "ORG"
+  },
+  {
+   "value": "213800ZXQWE55K81RT00",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "143/417/73908",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Wioletta Gąsiorek",
+   "type": "PERSON"
+  },
+  {
+   "value": "Birkenweg 5",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "15230",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Frankfurt (Oder)",
+   "type": "LOCATION"
+  },
+  {
+   "value": "904177338",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "710491-4177",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Jarosław Pęk",
+   "type": "PERSON"
+  },
+  {
+   "value": "Oona Fairbrass",
+   "type": "PERSON"
+  },
+  {
+   "value": "77304 17739",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Truro",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Gottlieb Sturmhöfel",
+   "type": "PERSON"
+  },
+  {
+   "value": "93 815 08154",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Kassel",
+   "type": "LOCATION"
+  }
+ ]
+}

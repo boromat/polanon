@@ -11,11 +11,12 @@ surname's token, ``<OSOBA_1:nazwisko:celownik>``, gives the surname alone.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from polanon._inflection import CASE_NAMES, case_of, inflected, surname
 from polanon.policy import CASED_TOKEN_PATTERN, LABEL_TO_ENTITY, SURNAME
+from polanon.types import check_function, check_mapping
 
 #: A token as an answer may hold it: ``<OSOBA_1>``, or with a case after a colon,
 #: ``<OSOBA_1:wołacz>``, or a surname's, ``<OSOBA_1:nazwisko>`` or ``<OSOBA_1:nazwisko:celownik>``.
@@ -27,9 +28,11 @@ _PARTIAL_RE = re.compile(r"<[A-Z_]*\d*(?::[^\W\d_]*){0,2}$")
 #: Longest fragment held back for the built-in labels; beyond this it cannot be a token any more.
 #: A custom entity type can have a longer label, so a mapping with longer tokens raises the limit.
 _MAX_PARTIAL = 32
-#: What a case adds to a token, a surname's with it: ":nazwisko:" and the longest name of a case,
-#: "miejscownik".
-_CASE_ROOM = len(f":{SURNAME}:") + max(len(name) for name in CASE_NAMES)
+#: The longest a token's colon and what follows it may be. The longest a case adds is
+#: ":nazwisko:miejscownik"; a model may write a longer word there, "dopełniaczliczbypojedynczej",
+#: and up to this length its token is restored without a case. A longer one stays as written, in a
+#: whole text as in a stream, which cannot hold a fragment back for ever.
+_CASE_ROOM = 64
 #: The Polish name of a case, as a mapping's key writes it, by the case.
 _CASE_NAMED = {case: name for name, case in CASE_NAMES.items()}
 
@@ -67,12 +70,19 @@ def restored(
     """
 
     def value(match: re.Match[str]) -> str:
+        if not within_room(match):
+            return match[0]
         original = _original(match, mapping, as_held=as_held)
         if original is None:
             return match[0]  # unknown, or a placeholder typed as it is: it stays as written
         return original if escape is None else escape(original)
 
     return _TOKEN_RE.sub(value, text)
+
+
+def within_room(match: re.Match[str]) -> bool:
+    """Return whether what follows the colon of a token is short enough to be restored."""
+    return match.end() - 1 - match.end("n") <= _CASE_ROOM
 
 
 def restoring_key(match: re.Match[str], mapping: _Values, *, as_held: bool = False) -> str | None:
@@ -154,14 +164,24 @@ class StreamRestorer:
     """Incrementally replaces tokens with their original values in a stream of text chunks."""
 
     def __init__(
-        self, mapping: dict[str, str], *, escape: Callable[[str], str] | None = None
+        self, mapping: Mapping[str, str], *, escape: Callable[[str], str] | None = None
     ) -> None:
         """Create a restorer for one conversation's token mapping.
 
+        An answer cut short by a limit of tokens and carried on by another call is one stream: feed
+        the rest to the same restorer and call :meth:`flush` only at the end. A new one for the
+        rest leaves a token cut between the two calls in both of its halves.
+
         Args:
-            mapping: token -> original value.
-            escape: applied to every value put back, such as escaping it for a JSON string.
+            mapping: token -> original value. It is read as it grows, never copied or modified.
+            escape: applied to every value put back. For a stream of JSON, such as a tool's
+                arguments, ``lambda value: json.dumps(value)[1:-1]``.
+
+        Raises:
+            TypeError: for a whole result in place of its mapping.
         """
+        check_mapping(mapping, required=True)
+        check_function("escape", escape, "html.escape")
         self.mapping = mapping
         self.buffer = ""
         self._escape = escape
@@ -171,8 +191,19 @@ class StreamRestorer:
         return restored(text, self.mapping, escape=self._escape)
 
     def feed(self, chunk: str) -> str:
-        """Consume one chunk and return the text that is safe to emit now."""
-        self.buffer += chunk
+        """Consume one chunk and return the text that is safe to emit now.
+
+        Raises:
+            TypeError: for anything but a str. The SDKs give None for a chunk that brings no text,
+                such as one with a tool call.
+        """
+        try:  # a check of the type before every chunk made a stream 2% slower
+            self.buffer += chunk
+        except TypeError:
+            raise TypeError(
+                f"feed takes a str, not {type(chunk).__name__}: skip a chunk that brings no text, "
+                'or feed it as text or ""'
+            ) from None
         partial = _PARTIAL_RE.search(self.buffer)
         if partial is None or self._too_long(partial[0]):
             emitted, self.buffer = self.buffer, ""
@@ -183,6 +214,8 @@ class StreamRestorer:
     def _too_long(self, fragment: str) -> bool:
         """Whether a fragment held back has grown past any token, with a case or without."""
         token, colon, case = fragment.partition(":")
+        if len(token) > self._max_partial:  # the mapping may have grown a longer token since
+            self._max_partial = max([self._max_partial, *map(len, list(self.mapping))])
         return len(token) > self._max_partial or len(colon + case) > _CASE_ROOM
 
     def flush(self) -> str:

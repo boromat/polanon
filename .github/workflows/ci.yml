@@ -4,21 +4,31 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Most dependencies have a lower bound only, so a release of one can break a fresh install on a
+  # day nobody commits: tokenizers 1.0 did. Every Monday the newest ones are tested.
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+  # release.yml runs all of this on the tag, and publishes the packages built here.
+  workflow_call:
 
 # Read-only by default: nothing here needs to write to the repository.
 permissions:
   contents: read
 
 # A new push to a pull request makes its previous run pointless. On main every commit keeps its
-# run: a cancelled one shows as failing on the README's badge until the next run ends.
+# run: a cancelled one shows as failing on the README's badge until the next run ends. The weekly
+# run has a group of its own, so it never takes a commit's place in the queue.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every job has a limit: a test that hangs would hold its machine, and a release, for six hours.
 jobs:
   test:
     name: Lint, types and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -53,9 +63,27 @@ jobs:
           python benchmarks/run.py --ner --markdown
           python benchmarks/run_agent.py --ner --markdown
 
+  # What `pre-commit install` runs on a contributor's machine. mypy runs there in an environment
+  # with httpx alone, so it sees the library otherwise than the jobs that install the extras.
+  hooks:
+    name: The pre-commit hooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Run every hook on every file
+        run: pip install pre-commit && pre-commit run --all-files --show-diff-on-failure
+
   haystack:
     name: The Haystack components
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -78,13 +106,10 @@ jobs:
           pytest tests/test_haystack.py tests/test_layering.py
           --cov --cov-config=tests/haystack.coveragerc --cov-report=term-missing
 
-      # The extra allows haystack-ai 3.0, so the oldest release it allows is tested as well.
-      - name: Test against the oldest Haystack allowed
-        run: pip install "haystack-ai==3.0.0" && pytest tests/test_haystack.py -p no:cacheprovider
-
   gateway:
     name: The gateway
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -103,11 +128,12 @@ jobs:
       # test_gateway_server.py serves the gateway with uvicorn over real sockets, with and
       # without workers; the main job has no uvicorn and skips it.
       - name: Test the gateway, end to end
-        run: pytest tests/test_gateway_payloads.py tests/test_gateway_app.py tests/test_gateway_cli.py tests/test_gateway_server.py tests/test_gateway_workers.py tests/test_layering.py
+        run: pytest tests/test_gateway*.py tests/test_layering.py
 
   docs:
     name: Documents, the docs extra
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -116,11 +142,17 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # Most tests stand in for tesseract. One reads a scan with the program itself.
+      - name: Install tesseract with its Polish data
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-pol
+
       # The extra with its OCR half, without spaCy: documents are masked with the rules. Pillow
-      # comes with the ocr extra and builds the scans the tests read; the tesseract program stays
-      # out, and the tests stand in for it.
+      # comes with the ocr extra and builds the scans the tests read.
       - name: Install
         run: pip install -e ".[dev,docs,ocr]"
+
+      - name: See that the test of a real scan is not skipped
+        run: python -c "from polanon.docs import ocr_available as ready; assert ready()"
 
       # The main job reads pypdf, python-docx and openpyxl as untyped, since it has none of them.
       - name: Type-check with the document packages installed
@@ -128,20 +160,13 @@ jobs:
 
       - name: Test reading and masking documents, and the command line that does it
         run: >-
-          pytest tests/test_docs_extract.py tests/test_docs_mask.py tests/test_cli.py
+          pytest tests/test_docs_*.py tests/test_cli.py
           tests/test_layering.py --cov --cov-config=tests/docs.coveragerc --cov-report=term-missing
 
-      # The extra allows these releases, so the oldest of each is tested as well.
-      - name: Test against the oldest packages allowed
-        run: >-
-          pip install "pypdf==6.21.1" "python-docx==1.1.0" "openpyxl==3.1.0" &&
-          pytest tests/test_docs_extract.py tests/test_docs_mask.py -p no:cacheprovider
-
-  # The command line reads files and pipes in Windows's code pages and UTF-16 and writes UTF-8 to
-  # its console, which only Windows exercises; the rest of the suite runs there as well.
-  windows:
-    name: Tests on Windows
-    runs-on: windows-latest
+  arbiter:
+    name: The arbiter's packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -151,21 +176,108 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install -e ".[dev,ner,judge]" anthropic openai
+        run: pip install -e ".[dev,arbiter]"
 
-      - name: Download the spaCy model
-        run: python -m spacy download pl_core_news_md
+      # FastPDN itself is not downloaded: a tokenizer and a network of a few bytes, made by the
+      # test, go through the real onnxruntime and tokenizers. tests/test_arbiter.py needs the spaCy
+      # model as well, and runs with the wheel.
+      # A package that does not import is a test skipped, and the job stayed green.
+      - name: Test loading and reading a model
+        run: |
+          pytest tests/test_arbiter_runtime.py tests/test_fastpdn.py -rs --junitxml=tests.xml
+          python .github/skipped.py tests.xml model
 
-      - name: Test
-        run: pytest -p no:cacheprovider
-
-  versions:
-    name: The built wheel on Python ${{ matrix.python }}
+  # The other end of what the extras allow: every job above gets the newest releases. All of them at
+  # once, on the oldest Python, which is the one that has wheels of them all. The bounds are read
+  # from pyproject.toml, so there is no list here to forget.
+  oldest:
+    name: The oldest packages the extras allow
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install tesseract with its Polish data
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-pol
+
+      # spaCy 3.7 and onnxruntime 1.18 were built for numpy 1 and do not say so.
+      - name: Install
+        run: |
+          python .github/oldest.py | tee oldest.txt
+          pip install -e ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" \
+            anthropic openai "numpy<2" --constraint oldest.txt
+
+      # Only the spaCy model is missing here. A package too old to be of use is often taken for one
+      # that is not installed, and its tests are skipped: pytesseract's were.
+      - name: Test
+        run: |
+          pytest -p no:cacheprovider -rs --junitxml=tests.xml
+          python .github/skipped.py tests.xml model
+
+      # The model made for spaCy 3.7 finds some other names than the one for 3.8, which the rest of
+      # the suite and the benchmarks expect. These files hold how polanon works with spaCy.
+      # pip takes the model by its address: `spacy download` of 3.7 reads its arguments with the
+      # typer of that time, which today's click makes take the model's name for its version.
+      - name: Test with the model of the oldest spaCy
+        run: |
+          model="pl_core_news_md-$(python -c 'import spacy; print(".".join(spacy.__version__.split(".")[:2]))').0"
+          pip install "https://github.com/explosion/spacy-models/releases/download/$model/$model-py3-none-any.whl"
+          pytest -p no:cacheprovider tests/test_ner_guard.py tests/test_ml_filter.py \
+            tests/test_arbiter.py tests/test_span_features.py tests/test_fastpdn.py
+
+  # The only place the packages are built. Every job below tests these files, and the release
+  # publishes them, so what users install is what was tested. The tools that build them are pinned by
+  # hash in .github/build-requirements.txt, setuptools among them.
+  build:
+    name: Build the wheel and the sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: |
+          pip install --require-hashes -r .github/build-requirements.txt
+          python -m build --no-isolation
+
+      # A file left out of MANIFEST.in, or a file of data left out of the wheel, may fail no test:
+      # the suite skips what it has no files for.
+      - name: Compare the packages with the repository
+        run: python .github/contents.py dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The whole suite, with every extra, against the installed wheel. On Windows this also exercises
+  # what only Windows has: code pages and UTF-16 in files and pipes, UTF-8 on the console.
+  wheel:
+    name: The wheel on ${{ matrix.os }}, Python ${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -174,21 +286,79 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
 
-      - name: Build and install the wheel with its extras
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      # The test of a real scan needs the program. The machines with Windows have no package of it
+      # with the Polish data, so there that one test is skipped, as .github/skipped.py says.
+      - name: Install tesseract with its Polish data, on Linux
         run: |
-          pip install build
-          python -m build --wheel
-          pip install "$(ls dist/polanon-*.whl)[ner,judge,keyfile]" pytest pytest-asyncio httpx \
-            anthropic openai
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-pol
+          fi
+
+      # Without pytest-cov and the linters: only what the tests need to run.
+      - name: Install the wheel with its extras
+        run: |
+          wheel="$(ls dist/polanon-*.whl)"
+          pip install "${wheel}[ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" \
+            pytest pytest-asyncio pyyaml anthropic openai
           python -m spacy download pl_core_news_md
 
       # The source tree is moved aside, so the tests import the installed wheel and nothing else.
+      # Every package is installed here, so a skipped test is a failure unless .github/skipped.py
+      # allows its reason: that is how a whole file of tests once ran nowhere.
       - name: Test the installed wheel
-        run: mv polanon .polanon-source && python -m pytest -p no:cacheprovider
+        run: |
+          mv polanon .polanon-source
+          python -m pytest -p no:cacheprovider -rs --junitxml=tests.xml
+          python .github/skipped.py tests.xml mypy
+
+  # What `pip install polanon` gets, from the wheel and from the sdist: no dependencies at all. The
+  # job above installs every extra, so it would not notice a core that needs one of them, on Windows
+  # alone or on the oldest Python alone least of all.
+  alone:
+    name: The packages alone on ${{ matrix.os }}, Python ${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCRIPTS: ${{ matrix.os == 'windows-latest' && 'Scripts' || 'bin' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Install each in a new environment, mask and restore
+        run: |
+          for package in dist/polanon-*.whl dist/polanon-*.tar.gz; do
+            python -m venv --clear .venv-bare
+            ".venv-bare/$SCRIPTS/python" -m pip install "$package"
+            ".venv-bare/$SCRIPTS/python" .github/smoke.py
+          done
 
   package:
-    name: Packages build, and the wheel works alone
+    name: What the packages hold, and what the commands say without an extra
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -196,14 +366,30 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build the wheel and the sdist
-        run: |
-          pip install build twine
-          python -m build
-          twine check --strict dist/*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
 
-      # What `pip install polanon` gets: no dependencies at all, and a command on the PATH. The
-      # README promises the core runs on the standard library alone.
+      - name: Check what PyPI will read
+        run: pip install twine && twine check --strict dist/*
+
+      - name: Install tesseract with its Polish data
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-pol
+
+      # The whole suite, from the sdist alone: a list of files kept here left out the new ones.
+      - name: Test the unpacked sdist
+        run: |
+          mkdir "$RUNNER_TEMP/sdist" && tar xzf dist/polanon-*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components=1
+          cd "$RUNNER_TEMP/sdist"
+          python -m venv "$RUNNER_TEMP/from-sdist"
+          "$RUNNER_TEMP/from-sdist/bin/pip" install \
+            ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" anthropic openai
+          "$RUNNER_TEMP/from-sdist/bin/python" -m spacy download pl_core_news_md
+          "$RUNNER_TEMP/from-sdist/bin/python" -m pytest -p no:cacheprovider -rs --junitxml=tests.xml
+          python "$GITHUB_WORKSPACE/.github/skipped.py" tests.xml workflows
+
+      # A command on the PATH, and what it says when an extra is missing.
       - name: Install the wheel alone and mask a document
         working-directory: /tmp
         run: |
@@ -228,9 +414,16 @@ jobs:
           /tmp/bare/bin/polanon --file notatka.txt --out notatka-zamaskowana.txt 2> /dev/null
           test "$(cat notatka-zamaskowana.txt)" = "PESEL <PESEL_1>"
 
+  # On both processors the release publishes for: the ARM image was first built after PyPI already
+  # had the release.
   docker:
-    name: The gateway's image
-    runs-on: ubuntu-latest
+    name: The gateway's image on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

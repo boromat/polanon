@@ -1,0 +1,27 @@
+{
+  "source": "identifiers/brief_de.txt",
+  "entities": [
+    {"value": "Lukas Sommerfeld", "type": "PERSON"},
+    {"value": "Am Alten Markt 5", "type": "ADDRESS"},
+    {"value": "28195", "type": "POSTAL_CODE"},
+    {"value": "Bremen", "type": "LOCATION"},
+    {"value": "4471220", "type": "CUSTOMER_NUMBER"},
+    {"value": "77-4412-9", "type": "CONTRACT_NUMBER"},
+    {"value": "12 O 345/24", "type": "CASE_NUMBER"},
+    {"value": "Unter den Linden 77", "type": "ADDRESS"},
+    {"value": "10117", "type": "POSTAL_CODE"},
+    {"value": "Berlin", "type": "LOCATION"},
+    {"value": "Kölner Str. 14-16", "type": "ADDRESS"},
+    {"value": "60311", "type": "POSTAL_CODE"},
+    {"value": "Frankfurt am Main", "type": "LOCATION"},
+    {"value": "Kaiserring 10", "type": "ADDRESS"},
+    {"value": "68161", "type": "POSTAL_CODE"},
+    {"value": "Mannheim", "type": "LOCATION"},
+    {"value": "Bergstraße 7 b", "type": "ADDRESS"},
+    {"value": "01069", "type": "POSTAL_CODE"},
+    {"value": "Dresden", "type": "LOCATION"},
+    {"value": "12 345 678 901", "type": "TAX_ID"},
+    {"value": "L01X00T47", "type": "DOCUMENT_NUMBER"},
+    {"value": "B072RRE2I55", "type": "DRIVING_LICENCE"}
+  ]
+}

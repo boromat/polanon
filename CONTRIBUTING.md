@@ -11,18 +11,51 @@ python -m spacy download pl_core_news_md
 pre-commit install
 ```
 
-Add `pip install -e ".[haystack]"` if you touch `polanon/integrations/haystack.py` or the Haystack
-examples: `tests/test_haystack.py` runs where the extra is installed, and a CI job of its own
-checks it with mypy and measures its coverage. Add `pip install anthropic openai` if you touch
-`examples/`: their tests run against the real SDKs, offline, and are skipped without them.
+**This install skips the tests of DOCX, XLSX and PDF files, of the gateway's server, of Haystack, of
+the arbiter's packages and of the examples:** `pytest` passes and only lists them as skipped (`-rs`
+says why). Install what you touch:
+
+| You touch | Add |
+|---|---|
+| `polanon/docs/` | `pip install -e ".[docs,ocr]"` |
+| `polanon/gateway/` | `pip install -e ".[gateway]"` |
+| `polanon/integrations/haystack.py`, the Haystack examples | `pip install -e ".[haystack]"` |
+| `polanon/guards/arbiter.py`, `polanon/guards/_fastpdn.py` | `pip install -e ".[arbiter]"` |
+| `examples/` | `pip install -e ".[docs]" anthropic openai` |
+
+Or everything at once, as CI tests the wheel:
+
+```bash
+pip install -e ".[dev,ner,judge,arbiter,haystack,gateway,keyfile,docs,ocr]" anthropic openai
+```
+
+Two tests need a program pip does not install, and are skipped without it: a real scan needs
+tesseract with its Polish data (`apt install tesseract-ocr tesseract-ocr-pol`), and the JavaScript
+examples need Node.js. `tests/test_documentation.py` compares the table with what the tests skip.
 
 ## Quality bar
 
 - `ruff check .`, `ruff format --check .`, `mypy polanon` and `pytest --cov` pass locally. CI runs
-  them, runs the tests on Windows as well, then runs them again against the built wheel on Python
-  3.11, 3.12 and 3.13, and masks a document with a wheel installed on its own.
+  them and the `pre-commit` hooks, then runs the whole suite against the built wheel with every
+  extra, on Linux and Windows with Python 3.11, 3.12 and 3.13, and against the unpacked sdist. On
+  the same systems and Pythons it installs the wheel and the sdist with no extra and masks a
+  sentence. It runs every Monday too, with the newest release of each dependency.
+- One job runs the suite with the oldest release of every package an extra allows, on Python 3.11.
+  The versions are the lower bounds in `pyproject.toml`, so a new dependency needs one that works:
+  `python .github/oldest.py` prints them.
+- CI stops at a skipped test unless `.github/skipped.py` lists its reason. A test that cannot run
+  on Windows, or needs a program CI does not install, gets its reason written there.
+- `pre-commit run --all-files` passes too. After `pre-commit install` every commit runs it on the
+  files you changed: whitespace and ends of files, YAML and TOML, large files, private keys, names
+  that differ in case alone, conflict markers, actionlint for the workflows, ruff, ruff-format, and
+  mypy on the whole package. The first run downloads the
+  tools, Go for actionlint among them where it is not installed.
+- ruff and mypy are pinned in the `dev` extra to the releases in `.pre-commit-config.yaml`;
+  `pre-commit autoupdate` changes one, you change the other.
 - The core imports nothing but the standard library at module level; spaCy, httpx and cryptography
-  are loaded inside the functions that need them. `tests/test_layering.py` enforces it.
+  are loaded inside the functions that need them. `tests/test_layering.py` enforces it: it follows
+  relative and indirect imports and those by name, and runs `import polanon` with nothing else to
+  import. A package imported inside a function has to be named by an extra.
 - Type hints on every signature, Google-style docstrings on the public API.
 - Tests for every behaviour change, and no network in them: the judges are tested with
   `httpx.MockTransport`. Coverage stays at 90% or above.
@@ -67,3 +100,27 @@ scheme of stable pseudonyms, which gives an index built before other tokens than
 after it. New features and fixes go out under the third number, also when a fix changes what is
 masked, since that is what it is for. Each release says in `CHANGELOG.md` which of these it is.
 1.0.0 comes once the public API has settled.
+
+A public name that gets a better one stays as an alias that raises `DeprecationWarning` and names the
+new one, at least until the second number goes up. `tests/test_api_stability.py` lists the aliases.
+
+## A release
+
+Merge to `main`, then tag the merged commit. `release.yml` stops at a tag that is not on `main` or
+does not match the version and `CHANGELOG.md`, or while entries are left under `[Unreleased]`, runs
+all of CI on it, and only then publishes the wheel and the sdist that CI tested. A red job publishes nothing: PyPI never lets a version be
+replaced. To try the packages before the merge:
+
+```bash
+pip install build && python -m build
+python .github/contents.py dist
+python -m venv .venv-bare
+.venv-bare/bin/pip install dist/polanon-*.whl
+.venv-bare/bin/python .github/smoke.py
+```
+
+`contents.py` compares both packages with what git tracks: a new file outside the folders in
+`MANIFEST.in`, or one in `polanon/` that is not Python, is named there.
+
+The tools that build the packages are pinned in `.github/build-requirements.txt`; its
+first lines say how to write it again.

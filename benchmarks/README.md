@@ -14,8 +14,8 @@ can only come out the same or better.
 
 | Configuration | Fully masked | Partially masked | Missed | Over-masked spans |
 |---|---:|---:|---:|---:|
-| polanon, guards only, no model | 177 / 190 (93%) | 0 | 13 | 0 |
-| polanon, guards + `pl_core_news_md` | **188 / 190 (99%)** | 0 | 2 | 6 |
+| polanon, guards only, no model | 182 / 190 (96%) | 0 | 8 | 0 |
+| polanon, guards + `pl_core_news_md` | **189 / 190 (99%)** | 0 | 1 | 6 |
 | Presidio 2.2.366, set up for Polish with the same model | 127 / 190 (67%) | 28 | 35 | 53 |
 | Presidio, phone recognizer at leniency 0 | 146 / 190 (77%) | 32 | 12 | 89 |
 
@@ -35,7 +35,8 @@ With polanon, identifiers, contact details, bank accounts, secrets and people ar
 without any model at all. Polish identifiers come from regex plus a checksum; foreign ones from the label or official
 shape an invoice prints them in; people from `PersonNameGuard`, which knows Polish first names in
 every grammatical case, and, on foreign letters, from a form of address, a label or a closing
-formula. A town after a Polish postcode or in a form field comes from a rule as well. What the
+formula. A town beside a Polish or a foreign postcode, in a form field or after "z siedzibą w" comes from a
+rule as well. What the
 model adds is the other places and company names without a legal form.
 
 <details>
@@ -44,7 +45,7 @@ model adds is the other places and company names without a legal form.
 | Entity | Annotated | Masked | Partial | Missed | Right type |
 |---|---:|---:|---:|---:|---:|
 | `PERSON` | 42 | 42 | 0 | 0 | 42 |
-| `LOCATION` | 25 | 23 | 0 | 2 | 23 |
+| `LOCATION` | 25 | 24 | 0 | 1 | 24 |
 | `ADDRESS` | 17 | 17 | 0 | 0 | 17 |
 | `ORG` | 17 | 17 | 0 | 0 | 17 |
 | `POSTAL_CODE` | 16 | 16 | 0 | 0 | 16 |
@@ -69,10 +70,10 @@ model adds is the other places and company names without a legal form.
 
 **Read the number honestly.** Thirteen short documents are a regression check, not a research
 benchmark, and the corpus was written by the same person who wrote the guards, who tuned them
-against it; Presidio was never tuned on it. The misses are
-instructive: *Bristol* and one *Zürich* are missed on the foreign invoices, where the town stands
-before a British postcode and after a Swiss one, and a place anywhere but after a Polish postcode
-or in a form field comes from a statistical model, not a rule. So do the over-masked spans:
+against it; Presidio was never tuned on it. The miss is
+instructive: one *Zürich* on the Swiss invoice, where no postcode stands beside it, and a place
+anywhere but beside a postcode, in a form field or in a contract's formulas comes from a
+statistical model, not a rule. So do the over-masked spans:
 *ksiegowosci* typed without Polish letters, which the model takes for a place, the hospital ward *Oddział Chorób Wewnętrznych*, read as a company, and on the
 foreign invoices country names, a Swedish line item, the month *August*, which a Polish model reads
 as names, and the label phrase *Company Registered in England and Wales*, read as a company. Without
@@ -82,18 +83,236 @@ the hospital's company name are all masked by rules.
 [`tests/test_benchmark.py`](../tests/test_benchmark.py) turns these numbers into floors so they
 cannot quietly get worse.
 
+## Numbers and foreign addresses
+
+[`samples/identifiers/`](samples/identifiers/) holds twelve more documents for what the thirteen
+have little of: the numbers of contracts, policies, customers, claims, documents and cases,
+company registers, firms without a legal form, and German, British and American addresses. They
+are scored apart, with `run.py --set`, so the table above stays comparable with Presidio's.
+Seven were used to write the rules. Two were written before the rules and scored once those were
+done, and nothing was adjusted to them. Three hold nothing to mask, only text that reads like it:
+"Wzór umowy nr 3", "Windows 11, 12345 users", "Wyrok TSUE C-311/18".
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `identifiers`, 7 documents, 112 values | no model | 33, 6, 0 | **112, 0, 0** |
+| | `pl_core_news_md` | 48, 11, 9 | **112, 0, 9** |
+| `blind`, 2 documents, 56 values | no model | 18, 3, 1 | **55, 0, 1** |
+| | `pl_core_news_md` | 24, 4, 3 | **56, 0, 3** |
+| `plain`, 3 documents, nothing to mask | no model | 0, 0, 0 | 0, 0, 0 |
+| | `pl_core_news_md` | 0, 0, 8 | 0, 0, 8 |
+
+One author wrote the documents and the rules, the blind ones too, so the blind score shows that
+the rules reach past the exact wording they were written on, and no more than that. The extra spans
+with the model are the model's: "Vertragsnummer" as a person, "BDO" as a company. The one without
+it is "NINO", the name of the British number, which is also a first name.
+
+## Papers of identity, addresses abroad and company paperwork
+
+[`samples/documents/`](samples/documents/) holds eight more: passports, driving licences and identity
+cards in letters and chats, addresses in nineteen countries, and letterheads, stamps and register
+extracts of companies. Two of the eight hold nothing to mask. They are scored with `run.py --set` as
+well.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `documents`, 3 documents, 189 values | no model | 121, 1, 1 | **189, 0, 0** |
+| | `pl_core_news_md` | 136, 6, 18 | **189, 0, 18** |
+| `documents_blind`, 3 documents, 257 values | no model | 181, 10, 1 | **250, 3, 1** |
+| | `pl_core_news_md` | 210, 13, 29 | **252, 3, 18** |
+| `documents_plain`, 2 documents, nothing to mask | no model | 0, 0, 2 | 0, 0, 1 |
+| | `pl_core_news_md` | 0, 0, 17 | 0, 0, 16 |
+
+The blind documents, one of the two without data among them, were written by another language model
+that did not see the rules, and no rule was adjusted to them until 27
+December 2026: 224 without a model and 241 with it were the last results before that. The rest came
+from reading what was missed, so the set is a regression check now.
+
+## Numbers of people, cards, meters and other countries
+
+[`samples/numbers/`](samples/numbers/) holds six more: prescriptions, certificates, professional
+licences, library cards, meters, contracts without "nr", what other countries number people and
+companies by, and addresses with no postcode or with their parts in separate fields. Two of the six
+hold nothing to mask.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `numbers`, 2 documents, 106 values | no model | 34, 3, 0 | **106, 0, 0** |
+| | `pl_core_news_md` | 41, 6, 10 | **106, 0, 10** |
+| `numbers_other`, 2 documents, 256 values | no model | 150, 12, 1 | **224, 4, 1** |
+| | `pl_core_news_md` | 168, 17, 22 | **234, 6, 23** |
+| `numbers_plain`, 2 documents, nothing to mask | no model | 0, 0, 3 | 0, 0, 3 |
+| | `pl_core_news_md` | 0, 0, 15 | 0, 0, 15 |
+
+`numbers_other` and one of the two without data were written by another language model that did not
+see the rules. Rules written before those documents were read masked **175** of the 256 values without
+a model and 189 with it, which is the blind result. The rest came from reading what was missed, so the
+set is a regression check now, and no longer blind. What it still misses are mostly names in foreign
+sentences and a number whose label stands in another sentence.
+
+## Customers and contracts under their keys
+
+[`samples/keys/`](samples/keys/) holds two: numbers under `customer_id`, `contract_number`, `id_klienta`
+and the like, in JSON, code, a query and a table, and what a program numbers, `request_id`,
+`client_id` of OAuth, a UUID, the columns of a CREATE. Both were written by the author of the rules,
+before them, so they are a regression check and no measure of what other texts give.
+
+| Set | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---:|---:|
+| `keys`, 29 values, no model | 1, 0, 3 | **29, 0, 3** |
+| `keys_plain`, nothing to mask, no model | 0, 0, 2 | 0, 0, 2 |
+
+The extra ones are `"order_id": 600700800` and the like, nine digits a Polish phone may have. Had every
+name in "id" counted, `client_id`, `member_id`, `user_id` and `policy_id` among them, `keys_plain`
+would have 8. [`klucze_audytu.py`](klucze_audytu.py) counts the same for the results of an agent's tools.
+
+[`samples/objects/`](samples/objects/) holds the same question one level up: the `id` inside
+`"customer": {...}`, and the ids of orders, users, tasks and of what a customer's object holds. Written
+by the same author before the rule, so a regression check as well.
+
+| Set | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---:|---:|
+| `objects`, 20 values, no model | 0, 0, 0 | **20, 0, 0** |
+| `objects_plain`, nothing to mask, no model | 0, 0, 0 | 0, 0, 0 |
+
+Had every `id` counted, `objects_plain` would have 34 extra, and with the objects of `client`, `user`,
+`member` and `account` 4. A number a database gave a customer's row is masked, as it is under
+`customer_id`: nothing in the text tells the two apart.
+
+## Numbers without "nr" and names under "osoba"
+
+[`samples/bare/`](samples/bare/) holds the numbers of customers, policies, contracts and claims written
+without "nr", and the versions, dates, amounts and keys that read like them.
+[`samples/people/`](samples/people/) holds names on no list under `osoba`, `pracownik`, `klient` or
+inside `"customer": {...}`, and the firms, programs, files and remarks that stand under the same fields
+or under `name`. The author of the rules wrote both, the texts with nothing to mask before the rules but
+for a few lines, so they are a regression check.
+
+| Set | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---:|---:|
+| `bare`, 28 values, no model | 3, 0, 0 | **28, 0, 0** |
+| `bare_plain`, nothing to mask, no model | 0, 0, 0 | 0, 0, 0 |
+| `people`, 23 values, no model | 7, 0, 0 | **23, 0, 0** |
+| `people_plain`, nothing to mask, no model | 0, 0, 0 | 0, 0, 1 |
+
+[`samples/forms/`](samples/forms/) holds the same numbers on a line of a form without quotes,
+"klient: 77310-452" and "Nr karty: 771034", and the dates, amounts, ranges, versions and counts that
+stand after the same words. The author of the rule wrote both, so they are a regression check too.
+
+| Set | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---:|---:|
+| `forms`, 20 values, no model | 0, 0, 0 | **20, 0, 0** |
+| `forms_plain`, nothing to mask, no model | 0, 0, 0 | 0, 0, 0 |
+
+[`samples/form_names/`](samples/form_names/) holds people on such a line, "Osoba kontaktowa: Sędzimir
+Ogórkowicz", "customer: ...", and the roles, remarks and states that stand there, "Inspektor Nadzoru",
+"High Priority". The names left are those nothing tells from such words, "Thorvald Quisenberry".
+
+| Set | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---:|---:|
+| `form_names`, 52 values, no model | 19, 0, 0 | **37, 0, 0** |
+| `form_names_plain`, nothing to mask, no model | 0, 0, 0 | 0, 0, 0 |
+
+The extra one in `people_plain` is a firm, "Zefirtech Montage". Had every `name` counted, `people_plain` would have 7
+extra, and 20 without the lists of words that are no part of a name.
+
+## Claims, cards, plates and streets without a number
+
+[`samples/papers/`](samples/papers/) holds four: claims, student and service cards, the PWZ of doctors,
+driving licences and land registers in groups, plates of Poland and of other countries, contracts in
+several formats, firms beside their NIP, REGON or KRS, and streets whose number is a word or that have none.
+Two of the four hold nothing to mask: versions, request ids, error codes, and the numbers of invoices and
+orders, which stay readable on purpose.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `papers`, 1 document, 98 values | no model | 16, 3, 0 | **98, 0, 0** |
+| | `pl_core_news_md` | 27, 14, 8 | **98, 0, 8** |
+| `papers_blind`, 1 document, 172 values | no model | 92, 1, 1 | **153, 0, 0** |
+| | `pl_core_news_md` | 121, 14, 16 | **169, 0, 15** |
+| `papers_plain`, 2 documents, nothing to mask | no model | 0, 0, 0 | 0, 0, 0 |
+| | `pl_core_news_md` | 0, 0, 23 | 0, 0, 23 |
+
+`papers` was written with the rules, so its 100% says nothing about other texts. `papers_blind` and one of
+the two without data were written by another language model that did not see the rules. Rules frozen before
+those were read masked **117** of the 172 values without a model and **146** with it, and that is the blind
+result. The rest came from reading what was missed, so the set is a regression check now. Before the
+scoring a few invented numbers in it were changed, because one stood inside another, and 15 numbers of
+invoices and orders were taken out of the values. Of the 19 it still misses without a model, most are names
+of people and towns in sentences.
+
+## Company paperwork and papers from abroad
+
+[`samples/paperwork/`](samples/paperwork/) holds four: letterheads, footers, stamps and invoice tables,
+personal, tax and register numbers of other countries, and foreign addresses with shortened streets,
+floors and boxes. Two of the four hold nothing to mask.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `paperwork`, 1 document, 196 values | no model | 63, 8, 0 | **196, 0, 0** |
+| | `pl_core_news_md` | 89, 16, 20 | **196, 0, 20** |
+| `paperwork_blind`, 1 document, 322 values | no model | 259, 12, 12 | **322, 0, 13** |
+| | `pl_core_news_md` | 271, 21, 44 | **322, 0, 46** |
+| `paperwork_plain`, 2 documents, nothing to mask | no model | 0, 0, 4 | 0, 0, 5 |
+| | `pl_core_news_md` | 0, 0, 32 | 0, 0, 33 |
+
+`paperwork` was written with the rules, so its 100% says nothing about other texts. `paperwork_blind` was
+written by another language model that did not see the rules. Rules frozen before it was read masked
+**270** of the 322 values without a model and **279** with it, and that is the blind result. The rest came
+from reading what was missed, so the set is a regression check now. A few annotations and one invented
+number were corrected, and every version is scored on the corrected set. The 13 extra spans are first
+names and signatures its author did not write down.
+
+## Letters, chats, reports and the numbers of trade
+
+[`samples/letters/`](samples/letters/) holds four: papers named inside a sentence, plates in lowercase,
+addresses as people say them, foreign headings of a table, references and who signs. Two of the four hold
+nothing to mask. [`samples/trade/`](samples/trade/) holds two with the numbers of invoices, orders and
+delivery notes, scored with `BUSINESS_DOCUMENT`, a type off by default, turned on.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `letters`, 1 document, 114 values | no model | 56, 2, 0 | **114, 0, 0** |
+| | `pl_core_news_md` | 72, 7, 12 | **114, 0, 12** |
+| `letters_blind`, 1 document, 278 values | no model | 179, 6, 0 | **237, 4, 0** |
+| | `pl_core_news_md` | 205, 11, 28 | **250, 5, 27** |
+| `letters_plain`, 2 documents, nothing to mask | no model | 0, 0, 6 | 0, 0, 4 |
+| | `pl_core_news_md` | 0, 0, 33 | 0, 0, 31 |
+| `trade`, 1 document, 26 values | no model | 0, 0, 0 | **26, 0, 0** |
+| `trade_blind`, 1 document, 35 values | no model | 0, 0, 0 | **34, 0, 0** |
+
+`letters` and `trade` were written with the rules, so their 100% says nothing about other texts. The blind
+ones were written by another language model that did not see the rules. Rules frozen before they were read
+masked **193** of the 278 values without a model and **213** with it, and **30** of the 35: that is the
+blind result. The rest came from reading what was missed, so the sets are a regression check now.
+
+## Numbers in a sentence and uneven tables
+
+[`samples/labels/`](samples/labels/) holds three: numbers after "ma numer", "(nr ...)" and "kod klienta:",
+several after one label, digits in uneven groups, and tables whose rows are longer or shorter than their
+headings. One of the three holds nothing to mask. The author of the rules wrote them, so they are a
+regression check and no measure of what other texts give.
+
+| Set | Configuration | Before: masked, partial, extra | Now: masked, partial, extra |
+|---|---|---:|---:|
+| `labels`, 2 documents, 52 values | no model | 10, 2, 0 | **52, 0, 0** |
+| | `pl_core_news_md` | 14, 3, 1 | **52, 0, 1** |
+| `labels_plain`, 1 document, nothing to mask | no model | 0, 0, 0 | 0, 0, 0 |
+| | `pl_core_news_md` | 0, 0, 1 | 0, 0, 1 |
+
 ## An AI agent's calls
 
 The documents above are what a person writes. An AI agent sends something else, and
-[`agent_corpus.py`](agent_corpus.py) holds nine calls of an invented one, a personal assistant
+[`agent_corpus.py`](agent_corpus.py) holds ten calls of an invented one, a personal assistant
 on a home server, as its client sends them to a model: an English system prompt with a Polish
 memory of its user, sixteen tool definitions, Polish questions and Markdown answers, and the JSON
 its tools return from a smart home, a web search, a shell, a mailbox, a contact book and files.
 English stands next to Polish on one line, there is code, a traceback, a system log, a
 configuration file with keys in it, a lease with two PESEL numbers, a court's summons, mail in
 German and Ukrainian, a page in Chinese, identifiers such as `notify.mobile_app_pixel_7_tomka`,
-and every call sends the history again. Eight calls use Chat Completions, one the Responses API.
-The 125 values that must not reach the model are marked where they are written, and stand 284
+and every call sends the history again. All but one use Chat Completions, that one the Responses
+API. The tenth call, a contractor's papers, came later and has its own table below; the numbers up to
+there are of the first nine. The 125 values that must not reach the model are marked where they are written, and stand 284
 times in the nine calls; 31 more, such as a first name alone, the byline of a published review
 or the town in a court's name, may be masked or not.
 
@@ -107,7 +326,7 @@ have gone out as written.
 
 | Configuration | Leaked | Tokens that hide nothing | Their uses |
 |---|---:|---:|---:|
-| polanon, guards only, no model | 28 of 284 | 0 | 0 of 318 |
+| polanon, guards only, no model | 26 of 284 | 0 | 0 of 320 |
 | polanon 0.3.5, guards + `pl_core_news_md` | 5 of 243 | 37 | 110 of 410 |
 | polanon, guards + `pl_core_news_md` | **2 of 284** | 6 | **6 of 361** |
 | the same, `institutions="readable_with_town"` | 2 of 284 | 6 | 6 of 354 |
@@ -124,12 +343,23 @@ Two birthdays under a contact's `birthday` key and a login made of a surname in 
 `/home/tmalinowski`, leaked too until a key that names a birthday was read as its label and a
 login made of a known surname was masked with the person. `mode="paranoid"` takes every name the
 model finds and wastes more than half of the token uses, on "return", "message", "notify" and
-"That's". On the thirteen documents it masks the same 188 values as the default, with 8
+"That's". On the thirteen documents it masks the same 189 values as the default, with 8
 over-masked spans instead of 6. What the default still masks for nothing, six uses in all, is
 three German nouns, "Poland" in an English review, the name of a speaker in a smart home and
 "thanks" in Ukrainian; before the filters for products, code, the English of software, Chinese
 and the parties of a contract it was 83 uses, 57 of them "Max". "Poland" passed for a part of
 "Ola", a first name that may be masked, until such a value stopped excusing more than itself.
+
+The tenth call holds a company's extract from the court register, a driver's form with an ID card, a
+passport and a licence, and addresses in Prague and The Hague:
+
+| Tenth call, 33 occurrences | Leaked before | Leaked now | Uses that hide nothing |
+|---|---:|---:|---:|
+| guards only, no model | 17 | 1 | 0 of 34 |
+| guards + `pl_core_news_md` | 13 | **0** | 1 of 37 |
+
+`run_agent.py` prints the sum of all ten: 2 of 317 leaked with the model and 7 of 398 uses over
+nothing, 18 of 317 and none without it.
 
 The court's summons is what a lawyer's mail holds: a district court and its civil department, a
 bailiff at another court with his case number, a city office's decision with its case reference
@@ -185,49 +415,49 @@ On the 1,000 OpenPII texts never read, with 5,255 values:
 
 | Configuration | Masked whole | Spans outside the values |
 |---|---:|---:|
-| polanon, guards only, no model | 2,796 (53%) | 105 |
-| polanon, guards + `pl_core_news_md` | **3,765 (72%)** | **299** |
-| the same with its ML filter off | 3,765 (72%) | 425 |
-| the same, `mode="paranoid"` | 3,812 (73%) | 858 |
-| guards + the [arbiter](#the-arbiter) | 4,032 (77%) | 256 |
-| guards + `pl_core_news_md` + polanon's [judge](#a-judge-of-what-is-left) | 4,851 (92%) | 287 |
-| guards + the arbiter + the judge | 4,969 (95%) | 256 |
+| polanon, guards only, no model | 3,045 (58%) | 153 |
+| polanon, guards + `pl_core_news_md` | **3,923 (75%)** | **342** |
+| the same with its ML filter off | 3,923 (75%) | 462 |
+| the same, `mode="paranoid"` | 3,963 (75%) | 899 |
+| guards + the [arbiter](#the-arbiter) | 4,144 (79%) | 301 |
+| guards + `pl_core_news_md` + polanon's [judge](#a-judge-of-what-is-left) | 4,881 (93%) | 333 |
+| guards + the arbiter + the judge | 4,992 (95%) | 302 |
 | Presidio 2.2.366, set up for Polish with the same model | 3,456 (66%) | 2,640 |
 
 | Value | Annotated | polanon, with the model | the same with the judge | Presidio |
 |---|---:|---:|---:|---:|
-| People | 1,558 | 79% | 92% | 70% |
-| Streets with their house numbers | 701 | 64% | 82% | 33% |
+| People | 1,558 | 83% | 93% | 70% |
+| Streets with their house numbers | 701 | 69% | 84% | 33% |
 | E-mail addresses | 554 | 99% | 99% | 99% |
-| Cities | 503 | 84% | 86% | 81% |
+| Cities | 503 | 85% | 87% | 81% |
 | Phone numbers | 437 | 60% | 83% | 34% |
 | Postcodes | 300 | 98% | 99% | 0% |
-| Driving licences | 189 | 51% | 100% | 89% |
-| Passports | 145 | 98% | 100% | 100% |
+| Driving licences | 189 | 52% | 100% | 89% |
+| Passports | 145 | 99% | 100% | 100% |
 | PESEL, NIP, ID card and payment card numbers that pass their checksum | 74 | 100% | 100% | 85% |
-| The same that fail it | 794 | 30% | 100% | 82% |
+| The same that fail it | 794 | 37% | 100% | 82% |
 
 Most of OpenPII's numbers are random digits. A real PESEL, NIP, ID card or card number always
 passes its checksum, so the two are counted apart: polanon masks every valid one, and one that
 fails only after its label, where a typo is likely. Presidio reads random codes without a label
 too, which wins it the driving licences, with patterns of low score that also take product codes
 and order numbers. A span outside the values is not always an error: dates and ages are left out
-of the values, so a masked date of birth counts there for both. Presidio's spans are scored as
+of the values, so a masked date of birth counts there for both. 0.6.0 masks more of them: with the
+model it has 45 spans outside the values in places where 0.5.2 had none, 43 of them dates of
+birth, and it masks 159 values 0.5.2 left and leaves none 0.5.2 masked. Presidio's spans are scored as
 polanon's are, after the step that since 0.5.1 leaves the quotation marks around a name out of
 it. One of its spans was a closing mark and the line break after it, read as a place, so it has
 2,640 spans outside the values and not the 2,641 of before.
 
 polanon's judge, the model that reads the masked text after the guards, takes those codes from
-their context instead. With it polanon masks every driving licence and 793 of the 794 numbers
-that fail their checksum, and no more spans fall outside the values than without it. That costs
-time: 257 seconds for the 1,000 texts on an RTX 4070 Ti, against 15 without the judge and 22 for
-Presidio, and about 1.3 s a text on six CPU cores. The judge's rows do not repeat to the digit
-and move by a few values between runs and machines: measured once more for 0.5.2, on a CPU, the
-row without the arbiter gave 4,851 and 290, and the row with it 4,969 and 255. One value of each
-is the house number 0.5.2 masks after a street in a form's field, which the judge did not find
-either: on that text 0.5.1 with the judge masked one of the two address values, three times of
-three, and 0.5.2 both. The rest is that movement, and on KPWr, where the guards mask what they
-masked, the same run gave 1,494 and 1,523. The judge learned from the other parts of OpenPII and
+their context instead. With it polanon masks every driving licence and 792 of the 794 numbers
+that fail their checksum, and about as many spans fall outside the values as without it. That
+costs time: about 250 seconds for the 1,000 texts on an RTX 4070 Ti, against 15 without the judge
+and 22 for Presidio, and about 1.3 s a text on six CPU cores. The judge's rows do not repeat to
+the digit and move by a few values between runs and machines: 0.5.2, measured twice, gave 4,851
+values with 287 and with 290 spans outside them in the row without the arbiter, and 4,969 with
+256 and with 255 in the row with it. For 0.6.0 they were measured once, on the GPU, and on KPWr
+the same run gave 1,494 and 1,523. The judge learned from the other parts of OpenPII and
 KPWr, never these, but OpenPII's texts all come from one generator, so its gain there flatters.
 On pl-pii-bench, which nothing here learned from, the judge names 78.1% of what 0.5.0's guards
 leave, 548 of 702 leaks, with 4.5 false alarms per 100 texts; with 0.4.8's guards it named 77.5%,
@@ -235,12 +465,12 @@ the number the comparisons of judges below were made on.
 
 On KPWr only recall counts, since it names much more than these four kinds. Rules alone find 46%
 of the people; with the same spaCy model both find 90% of 949, and of the 1,557 values polanon
-masks 1,393 (89.5%) and Presidio 1,384 (88.9%), ahead on streets, 66 of 95 against 56, and
-behind on companies, 63 of 76 against 65. With the judge polanon masks 1,495 (96.0%), 911 of the
+masks 1,392 (89.4%) and Presidio 1,384 (88.9%), ahead on streets, 66 of 95 against 56, and
+behind on companies, 63 of 76 against 65. With the judge polanon masks 1,494 (96.0%), 910 of the
 949 people; with the arbiter and the judge, 1,523 (97.8%).
 
 Of the 50,512 streets in TERYT, written with a house number in a form, before a postcode and in a
-sentence, the rules mask 95.3% whole in all three, 98.0% of those with "ul.".
+sentence, the rules mask 95.6% whole in all three, 98.3% of those with "ul.".
 
 ## The ML filter
 
@@ -266,8 +496,8 @@ above never use, and measured on data nothing else read:
 |---|---:|---:|
 | OpenPII held out, 1,290 texts: the hand-written filters alone | 4,878 | 539 |
 | the same with the ML filter | 4,878 | **400** |
-| OpenPII test part above: the hand-written filters alone | 3,765 | 425 |
-| the same with the ML filter | 3,765 | **299** |
+| OpenPII test part above: the hand-written filters alone | 3,923 | 462 |
+| the same with the ML filter | 3,923 | **342** |
 
 On KPWr's test part and its held-out documents it masks the same values whole, and on the sample
 documents it changes nothing. On the agent's calls it drops one token, "Przewodniczącego", the
@@ -328,10 +558,10 @@ for that. On the final part, measured once, with 0.4.5:
 | KPWr, 316 sentences with values: the spaCy guard | 380 | 188 |
 | the same with the arbiter | 430 | 188 |
 
-On OpenPII's test part it masks 4,032 values whole instead of 3,765, with 256 spans outside the
-values instead of 299: 1,439 of 1,558 people instead of 1,231, 480 of 701 streets instead of
-452, 455 of 503 cities instead of 424. On KPWr's test part, 1,502 of 1,557 instead of 1,393: 920
-people instead of 856, 89 streets of 95 instead of 66. (0.4.5 masked 5 and 1 more whole: what is
+On OpenPII's test part it masks 4,144 values whole instead of 3,923, with 301 spans outside the
+values instead of 342: 1,471 of 1,558 people instead of 1,300, 501 of 701 streets instead of
+481, 456 of 503 cities instead of 426. On KPWr's test part, 1,502 of 1,557 instead of 1,392: 920
+people instead of 855, 89 streets of 95 instead of 66. (0.4.5 masked 5 and 1 more whole: what is
 only added no longer takes the type or the place of what the spaCy guard masks.) FastPDN learned KPWr's train part, so the
 KPWr numbers flatter it. On the 13 documents and on the agent's calls it changes nothing: their
 names the spaCy guard already masks, and the agent's English, code and JSON are decided as the

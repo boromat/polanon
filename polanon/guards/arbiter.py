@@ -29,16 +29,16 @@ the spaCy guard; on an agent's recorded calls, 0.4.5 took 1.4 times as long. See
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
 from bisect import bisect_left
 from collections import OrderedDict
 from itertools import accumulate, pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 
 from polanon._canonical import _is_title
+from polanon._remembered import text_digest
 from polanon.guards import _arbiter_weights as fitted
 from polanon.guards import ner
 from polanon.guards._fastpdn import DEFAULT_DIRECTORY
@@ -51,7 +51,7 @@ from polanon.guards._span_features import (
     span_vector,
 )
 from polanon.guards.base import Guard
-from polanon.types import ADDED_SCORE, ADDED_SOURCE, Span
+from polanon.types import ADDED_SCORE, ADDED_SOURCE, Span, as_path, check_cache_texts
 
 #: The spaCy model the arbiter and its ML filter were fitted with: the only one it reads with.
 SPACY_MODEL = "pl_core_news_md"
@@ -277,12 +277,21 @@ class ArbiterGuard(Guard):
             fastpdn_dir: where `python -m polanon.fastpdn` exported FastPDN;
                 ~/.cache/polanon/fastpdn by default.
             cache_texts: how many texts to remember what the models found in and what the arbiter
-                kept of it, by the text's SHA-256 digest, never as written; 0 reads and decides
-                every text every time.
+                kept of it, by a keyed digest of the text, never as written; 0 reads and decides
+                every text every time. See :class:`~polanon.guards.ner.NerGuard`.
             threads: how many threads onnxruntime may use for one text; its default otherwise.
             fastpdn: an object with FastPDN's ``entities(text)``, in place of the exported model.
+
+        Raises:
+            TypeError: for a `fastpdn_dir` that is no path, a `cache_texts` that is no number and
+                `threads` that are no int.
         """
-        self.fastpdn_dir = Path(fastpdn_dir) if fastpdn_dir is not None else DEFAULT_DIRECTORY
+        check_cache_texts(cache_texts)
+        if threads is not None and not isinstance(threads, SupportsIndex):
+            raise TypeError(f"threads is an int, or None, not {type(threads).__name__}")
+        self.fastpdn_dir = (
+            as_path("fastpdn_dir", fastpdn_dir) if fastpdn_dir is not None else DEFAULT_DIRECTORY
+        )
         self.cache_texts = cache_texts
         self.threads = threads
         self._fastpdn = fastpdn
@@ -330,7 +339,7 @@ class ArbiterGuard(Guard):
         A reading is kept for the review that follows detection even with no texts remembered,
         as the spaCy guard keeps the words of the last texts for its ML filter.
         """
-        digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        digest = text_digest(text)
         if reuse:
             with ner._CACHE_LOCK:
                 found = self._read.get(digest)
@@ -354,24 +363,27 @@ class ArbiterGuard(Guard):
         for offset, piece in ner._chunks(text, ner.CHUNK_CHARS):
             if not piece.strip():
                 continue
-            document = nlp(piece)
-            for entity in document.ents:
-                kind = ner.LABEL_MAP.get(entity.label_)
-                if kind:
-                    reading.md_raw.extend(
-                        line_spans(text, offset + entity.start_char, offset + entity.end_char, kind)
-                    )
-            for token in document:
-                if not token.is_space:
-                    reading.words.append(
-                        (offset + token.idx, offset + token.idx + len(token.text), Word.of(token))
-                    )
-            proposed = []
+            # FastPDN reads first, so the words in spaCy's memory are there no longer than needed.
             runs = [(0, len(piece))] if self._for_training else polish_runs(piece)
             reading.runs.extend((offset + a, offset + b) for a, b in runs)
-            for run_start, run_end in runs:
-                for entity in fastpdn.entities(piece[run_start:run_end]):
-                    start, end = _trim(piece, run_start + entity.start, run_start + entity.end)
+            entities = [
+                (*_trim(piece, run_start + entity.start, run_start + entity.end), entity)
+                for run_start, run_end in runs
+                for entity in fastpdn.entities(piece[run_start:run_end])
+            ]
+            with self._spacy.words_forgotten_after():
+                document = nlp(piece)
+                for entity in document.ents:
+                    kind = ner.LABEL_MAP.get(entity.label_)
+                    if kind:
+                        start, end = offset + entity.start_char, offset + entity.end_char
+                        reading.md_raw.extend(line_spans(text, start, end, kind))
+                for token in document:
+                    if not token.is_space:
+                        start = offset + token.idx
+                        reading.words.append((start, start + len(token.text), Word.of(token)))
+                proposed = []
+                for start, end, entity in entities:
                     if start >= end:
                         continue
                     reading.details.append(
@@ -382,12 +394,15 @@ class ArbiterGuard(Guard):
                         span = document.char_span(start, end, label=kind, alignment_mode="expand")
                         if span is not None:
                             proposed.append(span)
-            for span in filter_spans(proposed):
+                joined = [
+                    (span.start_char, span.end_char, span.label_) for span in filter_spans(proposed)
+                ]
+            for span_start, span_end, label in joined:
                 # Expanding to md's tokens brings back what was trimmed: "**Do" of "**Do x**".
-                start, end = _trim(piece, span.start_char, span.end_char)
+                start, end = _trim(piece, span_start, span_end)
                 if start >= end:
                     continue
-                for part in line_spans(text, offset + start, offset + end, span.label_):
+                for part in line_spans(text, offset + start, offset + end, label):
                     # A span FastPDN ran across a line break leaves "Gdyni." on its first line.
                     part_start, part_end = _trim(text, part.start, part.end)
                     if part_start < part_end and not ner._is_only_labels(text[part_start:part_end]):
@@ -437,7 +452,7 @@ class ArbiterGuard(Guard):
         spans = ner._without_labels_of_values(text, spans, others)
         if not spans:
             return spans
-        digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        digest = text_digest(text)
         key = (digest, ner._places(spans, others))
         if self.cache_texts > 0:
             with ner._CACHE_LOCK:
@@ -445,7 +460,9 @@ class ArbiterGuard(Guard):
                 if kept_at is not None:
                     self._decided.move_to_end(key)
                     return _marked(text, spans, kept_at)
-        kept_at = self._decide(text, spans, others)
+        reading = self._reading(text, reuse=True)
+        with self._spacy.words_forgotten_after() as nlp:
+            kept_at = self._decide(text, spans, others, reading, nlp.vocab)
         if self.cache_texts > 0:
             with ner._CACHE_LOCK:
                 self._decided[key] = kept_at
@@ -454,11 +471,9 @@ class ArbiterGuard(Guard):
         return _marked(text, spans, kept_at)
 
     def _decide(
-        self, text: str, spans: list[Span], others: list[Span]
+        self, text: str, spans: list[Span], others: list[Span], reading: _Reading, vocab: Any
     ) -> tuple[tuple[int, bool], ...]:
         """The positions in `spans` of the spans to mask, and whether each is only added."""
-        reading = self._reading(text, reuse=True)
-        vocab = self._models()[0].vocab
         under_review = _Text(text, reading, others, vocab)
         asked = {(span.start, span.end, span.entity_type) for span in spans}
         kept = []

@@ -13,9 +13,13 @@ this module and the module of the mapping store:
 """
 
 import dataclasses
+import datetime
+import decimal
+import numbers
 import re
-from collections.abc import Callable, Iterator, Mapping
-from typing import Any
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from pathlib import Path, PurePath
+from typing import Any, NamedTuple
 
 try:
     from haystack import Document, component, default_from_dict, default_to_dict
@@ -38,15 +42,37 @@ except ModuleNotFoundError as missing:  # pragma: no cover - the haystack job ha
     ) from None
 
 from polanon import (
+    Allowlist,
     Anonymizer,
+    Institutions,
     MappingStore,
     Pseudonyms,
     StreamRestorer,
+    _check_arbiter,
     default_guards,
     stored_mapping,
 )
-from polanon.policy import Mode, check_mode
-from polanon.turn import _with_known_values
+from polanon._detection import entity_types
+from polanon.allowlist import allowlist_of
+from polanon.guards.base import Guard
+from polanon.guards.recognizers_pl import is_valid_pesel, pesel_with_its_zeros
+from polanon.guards.secrets import key_words, says_about_a_value
+from polanon.index import _index, check_store
+from polanon.institutions import check_institutions
+from polanon.leaks import digits_of
+from polanon.policy import TOKEN_PATTERN, Mode, check_mode
+from polanon.pseudonyms import check_scope_and_digits
+from polanon.turn import _Label, _label_in, _only_holds, _with_known_values
+from polanon.types import (
+    Span,
+    as_path,
+    check_cache_texts,
+    check_flag,
+    check_function,
+    check_items,
+    check_mapping,
+    check_texts,
+)
 
 #: The environment variable the key is read from unless a component is given another Secret.
 KEY_VARIABLE = "POLANON_KEY"
@@ -62,6 +88,8 @@ _KEYED = "polanon:"
 
 #: Fields of ``meta`` that name the document a passage was cut from, in Haystack's splitters.
 _SOURCE_FIELDS = ("source_id", "parent_id", "__parent_id")
+
+_TOKEN = re.compile(TOKEN_PATTERN)
 
 #: The longest token held back in a stream: twelve digits lengthened twice, behind a long label.
 _LONGEST_TOKEN = 64
@@ -109,21 +137,100 @@ class _Masker:
         scope: str = "",
         digits: int = 12,
         with_ner: bool = False,
-        spacy_model: str = "pl_core_news_md",
+        spacy_model: str | Path = "pl_core_news_md",
         mode: Mode = "normal",
         ml_filter: bool = True,
+        enabled: Iterable[str] | None = None,
+        allowlist: Allowlist | Iterable[str] | None = None,
+        institutions: Institutions = "readable",
+        arbiter: bool = False,
+        fastpdn_dir: str | Path | None = None,
+        cache_texts: int = 20_000,
     ) -> None:
+        """Take the settings; the key is read and the language model loaded by :meth:`warm_up`.
+
+        Give the maskers of the documents and of the questions the same settings: a value masked in
+        one and left readable in the other is not found.
+
+        Args:
+            store: the application's store of what tokens hide, kept apart from the documents.
+            key: a Haystack Secret with the key in hexadecimal; the ``POLANON_KEY`` variable when
+                omitted.
+            scope: a name that keeps the tokens of one index apart from another's.
+            digits: digits in a token's number, from 6 to 24; see :class:`~polanon.Pseudonyms`.
+            with_ner: add the spaCy guard, which :func:`~polanon.default_guards` has by default
+                and these components do not.
+            spacy_model: the spaCy model it loads, a name or a directory.
+            mode: "normal" or "paranoid", how much of what the model reads as a name is masked.
+            ml_filter: let the ML filter drop more of it in the normal mode.
+            enabled: the entity types to mask; :data:`~polanon.DEFAULT_ENABLED` when omitted.
+            allowlist: public names left readable, as in :class:`~polanon.Anonymizer`. A saved
+                pipeline holds a list of them, so put no name there that is to stay hidden; an
+                :class:`~polanon.Allowlist` works, and cannot be saved. Names to mask are `known`
+                of ``run``, which is never saved.
+            institutions: what the names of courts and offices become: "readable",
+                "readable_with_town" or "masked", which needs ``with_ner=True``, as in
+                :class:`~polanon.Anonymizer`.
+            arbiter: read with FastPDN too; it needs ``with_ner=True`` and what
+                :func:`~polanon.default_guards` says.
+            fastpdn_dir: where FastPDN was exported, for the arbiter.
+            cache_texts: how many texts the guards remember what they found in, 0
+                for none; see :func:`~polanon.default_guards`.
+
+        Raises:
+            TypeError: for a setting of a wrong type, such as a key given as text, or a switch
+                that is None.
+            ValueError: for digits outside 6 to 24, an unknown mode, entity type or value of
+                `institutions`, an arbiter with settings it does not take, and a `fastpdn_dir`
+                without the arbiter, which nothing would read.
+        """
         check_mode(mode)
+        check_store(store, "get", "add")
+        if not hasattr(key, "resolve_value") or isinstance(key, type):
+            raise TypeError(
+                f"key is a Secret, not {type(key).__name__}: put the key into the variable "
+                f'{KEY_VARIABLE} and leave `key` out, or pass Secret.from_env_var("...")'
+            )
+        check_scope_and_digits(scope, digits)
+        check_flag("with_ner", with_ner)
+        if with_ner and not isinstance(spacy_model, str | Path):
+            raise TypeError(
+                "spacy_model is the name of a model's package or its directory, a str or a Path, "
+                f"not {type(spacy_model).__name__}"
+            )
         if not isinstance(ml_filter, bool):
             raise TypeError(f"ml_filter is True or False, not {type(ml_filter).__name__}")
+        check_institutions(institutions)
+        check_cache_texts(cache_texts)
+        check_flag("arbiter", arbiter)
+        if arbiter:
+            _check_arbiter(
+                with_ner=with_ner, spacy_model=spacy_model, mode=mode, ml_filter=ml_filter
+            )
+        elif fastpdn_dir is not None:
+            raise ValueError("fastpdn_dir says where the arbiter reads FastPDN: pass arbiter=True")
         self.store = store
         self.key = key
         self.scope = scope
         self.digits = digits
         self.with_ner = with_ner
-        self.spacy_model = spacy_model
+        # As text, which is what a saved pipeline can hold.
+        self.spacy_model = str(spacy_model) if isinstance(spacy_model, Path) else spacy_model
         self.mode: Mode = mode
         self.ml_filter = ml_filter
+        # Sorted, so that one set of types is saved as one list.
+        self.enabled = None if enabled is None else sorted(entity_types(enabled, frozenset()))
+        # A generator is read once: checked here and then kept, it left no name to allow.
+        self.allowlist = (
+            allowlist
+            if allowlist is None or hasattr(allowlist, "drop_allowed")
+            else check_texts("allowlist", allowlist, one="name")
+        )
+        self._allowed = allowlist_of(self.allowlist)
+        self.institutions: Institutions = institutions
+        self.arbiter = arbiter
+        self.fastpdn_dir = None if fastpdn_dir is None else str(as_path("fastpdn_dir", fastpdn_dir))
+        self.cache_texts = cache_texts
         self._anonymizer: Anonymizer | None = None
 
     def warm_up(self) -> None:
@@ -144,20 +251,37 @@ class _Masker:
             spacy_model=self.spacy_model,
             mode=self.mode,
             ml_filter=self.ml_filter,
+            arbiter=self.arbiter,
+            fastpdn_dir=self.fastpdn_dir,
+            cache_texts=self.cache_texts,
         )
-        self._anonymizer = Anonymizer(guards, pseudonyms=pseudonyms)
+        self._anonymizer = Anonymizer(
+            [*guards, _SurnameFields()],
+            enabled=self.enabled,
+            allowlist=self._allowed,
+            pseudonyms=pseudonyms,
+            institutions=self.institutions,
+        )
 
     def _masking(self, known: list[str] | None) -> Anonymizer:
         self.warm_up()
         assert self._anonymizer is not None  # set by warm_up
-        if isinstance(known, str):
-            # The value itself stays out of the message: it is what the caller wants kept hidden.
-            raise TypeError("known takes a list of values, not a single string")
-        terms = [term for term in known or () if term.strip()]
+        listed = check_texts("known", () if known is None else known, one="value")
+        terms = [term for term in listed if term.strip()]
         return _with_known_values(self._anonymizer, terms) if terms else self._anonymizer
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize the settings; the key only by the name of its variable."""
+        """Serialize the settings; the key only by the name of its variable.
+
+        Raises:
+            SerializationError: for a store without a ``to_dict``, and an allowlist not given as a
+                list of names: left out without a word, it would change what the pipeline masks.
+        """
+        if self.allowlist is not None and not isinstance(self.allowlist, list):
+            raise SerializationError(
+                f"the allowlist is of type {type(self.allowlist).__name__}, which cannot be saved: "
+                "give the masker the list of names itself"
+            )
         return default_to_dict(
             self,
             store=_store_to_dict(self.store),
@@ -168,6 +292,12 @@ class _Masker:
             spacy_model=self.spacy_model,
             mode=self.mode,
             ml_filter=self.ml_filter,
+            enabled=self.enabled,
+            allowlist=self.allowlist,
+            institutions=self.institutions,
+            arbiter=self.arbiter,
+            fastpdn_dir=self.fastpdn_dir,
+            cache_texts=self.cache_texts,
         )
 
     @classmethod
@@ -217,31 +347,47 @@ class PolanonDocumentMasker(_Masker):
             ``documents``: the masked documents, in the same order.
 
         Raises:
+            TypeError: for anything but a list of documents.
             ValueError: for a document with a blob or an embedding.
             MaskingUnavailableError: when masking fails; none of the documents may be written.
         """
+        documents = check_items("documents", documents, one="Document", attribute="blob")
         for position, document in enumerate(documents):
             _check_maskable(document, position)
         anonymizer = self._masking(known)
         pseudonyms = anonymizer.pseudonyms
         assert pseudonyms is not None  # every masker is built with them
         contents: list[str | None] = [None] * len(documents)
-        meta_texts: list[list[str]] = [[] for _ in documents]
+        meta_texts: list[list[str | None]] = [[] for _ in documents]
         chosen: list[str | None] = [None] * len(documents)
         for group in _by_source(documents):
             texts = [documents[index].content or "" for index in group]
-            pieces = [_masked_pieces(documents[index]) for index in group]
-            flat = [text for strings in pieces for text in strings]
-            result = anonymizer.index_chunks([*texts, *flat], self.store)
+            fields = [_collected(documents[index].meta) for index in group]
+            for index, values in zip(group, fields, strict=True):
+                if _chosen_id(documents[index]):
+                    values.append([_Piece("", documents[index].id)])
+            flat = [piece for values in fields for pieces in values for piece in pieces]
+            # Each read after the label of its field, and never as a passage cut from the content.
+            labelled = [piece.before + piece.text + piece.after for piece in flat]
+            result = _index(anonymizer, texts, self.store, apart=labelled)
             rest = iter(result.texts[len(texts) :])
-            masked = result.texts[: len(texts)]
-            for index, content, strings in zip(group, masked, pieces, strict=True):
+
+            def masked(piece: _Piece, rest: Iterator[str] = rest) -> str:
+                text = piece.unwrapped(next(rest))
+                if text is None:
+                    return _index(anonymizer, [], self.store, apart=[piece.text]).texts[0]
+                return text
+
+            for index, content, values in zip(group, result.texts, fields, strict=False):
                 original = documents[index]
                 contents[index] = None if original.content is None else content
-                done = [next(rest) for _ in strings]
+                for pieces in values:
+                    written = "\n".join([masked(piece) for piece in pieces])
+                    # A number that was not masked stays a number.
+                    same = written == "\n".join(piece.text for piece in pieces)
+                    meta_texts[index].append(None if same else written)
                 if _chosen_id(original):
-                    chosen[index] = done.pop()
-                meta_texts[index] = done
+                    chosen[index] = meta_texts[index].pop() or original.id
         return {"documents": _with_keyed_ids(documents, contents, meta_texts, chosen, pseudonyms)}
 
 
@@ -261,15 +407,21 @@ class PolanonStreamRestorer:
         Args:
             store: the store the documents were indexed into.
             on_text: called with every piece ready to show, such as ``print`` with ``end=""``.
+
+        Raises:
+            TypeError: for a store that is none, and an `on_text` that is no function.
         """
+        check_store(store, "get")
+        check_function("on_text", on_text, "print")
         self._lookup = _LazyMapping(store)
-        self._restorer = StreamRestorer(self._lookup)  # type: ignore[arg-type]
+        self._restorer = StreamRestorer(self._lookup)
         # Tokens arrive after this is built, so the restorer cannot size what it holds back by them.
         self._restorer._max_partial = _LONGEST_TOKEN
         self.on_text = on_text
 
     def remember(self, mapping: Mapping[str, str]) -> None:
         """Learn what the tokens of the question stand for."""
+        check_mapping(mapping, required=True)
         self._lookup.known.update(mapping)
 
     def __copy__(self) -> "PolanonStreamRestorer":
@@ -290,6 +442,11 @@ class PolanonStreamRestorer:
 
     def __call__(self, chunk: StreamingChunk) -> None:
         """Restore a chunk and show it; the last chunk of a reply also shows what was held back."""
+        if not hasattr(chunk, "finish_reason"):
+            raise TypeError(
+                f"the callback takes a StreamingChunk, not {type(chunk).__name__}: pass a text to "
+                "feed()"
+            )
         shown = self.feed(chunk.content or "")
         if chunk.finish_reason is not None:
             shown += self.flush()
@@ -363,8 +520,11 @@ class PolanonQueryMasker(_Masker):
             ``query``, masked, and ``mapping``, what its tokens stand for.
 
         Raises:
+            TypeError: for a question that is not a str, and a `stream` that restores nothing.
             MaskingUnavailableError: when masking fails; nothing of the question may be sent.
         """
+        if stream is not None and not hasattr(stream, "remember"):
+            raise TypeError(f"stream is a PolanonStreamRestorer, not {type(stream).__name__}")
         result = self._masking(known).mask_query(query, self.store, mapping)
         if stream is not None:
             stream.remember(result.mapping)
@@ -386,6 +546,7 @@ class PolanonRestorer:
         Args:
             store: the application's store of what tokens hide.
         """
+        check_store(store, "get")
         self.store = store
 
     @component.output_types(replies=list[ChatMessage], documents=list[Document])
@@ -404,12 +565,21 @@ class PolanonRestorer:
 
         Returns:
             ``replies`` and ``documents``, with the original values in place of the tokens.
+
+        Raises:
+            TypeError: for replies that are no list of ChatMessage, such as texts, documents that
+                are no list of Document, and a whole result in place of its mapping.
         """
+        check_mapping(mapping)
+        if replies:
+            replies = check_items("replies", replies, one="ChatMessage", attribute="is_from")
+        if documents:
+            documents = check_items("documents", documents, one="Document", attribute="blob")
         replies, documents = replies or [], documents or []
         texts = [text for reply in replies for text in _message_texts(reply)]
         for document in documents:
             texts.append(document.content or "")
-            texts.extend(_texts(document.meta, top=True))
+            texts.extend(_texts(document.meta))
         values = (mapping or {}) | stored_mapping(self.store, *texts)
 
         def restore(text: str) -> str:
@@ -421,12 +591,7 @@ class PolanonRestorer:
                 dataclasses.replace(
                     document,
                     content=None if document.content is None else restore(document.content),
-                    meta=_rebuilt(
-                        document.meta,
-                        iter([restore(text) for text in _texts(document.meta, top=True)]),
-                        _unchanged,
-                        top=True,
-                    ),
+                    meta=_restored(document.meta, restore),
                 )
                 for document in documents
             ],
@@ -483,48 +648,70 @@ def _is_identifier(value: str) -> bool:
     return _HASH.fullmatch(value.removeprefix(_KEYED)) is not None
 
 
-def _texts(value: Any, *, top: bool = False) -> Iterator[str]:
-    """Every string of a JSON-like value that is text to mask or restore, in order.
-
-    Identifiers of documents are left to :func:`_rebuilt`. The keys of a nested mapping are text,
-    and so are the members of a set; the keys of ``meta`` itself are the names of its fields.
-    """
-    if isinstance(value, str):
-        if not _is_identifier(value):
-            yield value
-    elif isinstance(value, Mapping):
-        for key, item in value.items():
-            if not top and isinstance(key, str) and not _is_identifier(key):
-                yield key
-            yield from _texts(item)
-    elif isinstance(value, list | tuple | set | frozenset):
-        for item in value:
-            yield from _texts(item)
+#: What to put in place of a text, a number or another plain value, read under a label or None.
+_Leaf = Callable[[Any, _Label | None], Any]
 
 
 def _rebuilt(
-    value: Any, texts: Iterator[str], identifier: Callable[[str], str], *, top: bool = False
+    value: Any,
+    leaf: _Leaf,
+    identifier: Callable[[str], str],
+    label: _Label | None = None,
+    holder: Any = None,
+    *,
+    top: bool = False,
 ) -> Any:
-    """Return `value` with its texts, in the order :func:`_texts` gives them, taken from `texts`.
+    """Return a JSON-like value with each plain value in it replaced by what `leaf` gives.
 
-    Identifiers of documents go through `identifier` instead.
+    Identifiers of documents go through `identifier` instead. The keys of a nested mapping are
+    text, and so are the members of a set; the keys of ``meta`` itself are the names of its fields.
+    A value is read under the label its key gives it, as :class:`~polanon.MaskedTurn` reads it, and
+    `holder`, the key an object or a list of objects stands under.
     """
-    if isinstance(value, str):
-        return identifier(value) if _is_identifier(value) else next(texts)
+    if isinstance(value, str) and _is_identifier(value):
+        return identifier(value)
+    value = _plain(value)
     if isinstance(value, Mapping):
         rebuilt: dict[Any, Any] = {}
         for key, item in value.items():
+            field = key
+            under = _field_label(key, holder) or (label if _only_holds(key) else None)
             if not top and isinstance(key, str):
-                key = identifier(key) if _is_identifier(key) else next(texts)
-            rebuilt[key] = _rebuilt(item, texts, identifier)
+                key = identifier(key) if _is_identifier(key) else leaf(key, None)
+            elif not top and not isinstance(key, tuple | frozenset):
+                key = leaf(key, None)
+            rebuilt[key] = _rebuilt(item, leaf, identifier, under, field)
         return rebuilt
-    if isinstance(value, list):
-        return [_rebuilt(item, texts, identifier) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_rebuilt(item, texts, identifier) for item in value)
-    if isinstance(value, set | frozenset):
-        return type(value)(_rebuilt(item, texts, identifier) for item in value)
-    return value
+    if isinstance(value, list | tuple | set | frozenset):
+        items = [_rebuilt(item, leaf, identifier, label, holder) for item in value]
+        if isinstance(value, list):
+            return items
+        return tuple(items) if isinstance(value, tuple) else type(value)(items)
+    return leaf(value, label)
+
+
+def _texts(value: Any) -> list[str]:
+    """Every text of a JSON-like value to restore: strings and paths, with no identifiers."""
+    found: list[str] = []
+
+    def collect(item: Any, _: _Label | None) -> Any:
+        if isinstance(item, str | PurePath):
+            found.append(str(item))
+        return item
+
+    _rebuilt(value, collect, _unchanged, top=True)
+    return found
+
+
+def _restored(value: Any, restore: Callable[[str], str]) -> Any:
+    """Return a JSON-like value with every text in it restored."""
+
+    def put(item: Any, _: _Label | None) -> Any:
+        if isinstance(item, PurePath):
+            return type(item)(restore(str(item)))
+        return restore(item) if isinstance(item, str) else item
+
+    return _rebuilt(value, put, _unchanged, top=True)
 
 
 def _unchanged(identifier: str) -> str:
@@ -536,18 +723,175 @@ def _chosen_id(document: Document) -> bool:
     return not _is_identifier(document.id)
 
 
-def _masked_pieces(document: Document) -> list[str]:
-    """The texts of a document's ``meta`` to mask, and last its ``id`` if the caller chose it."""
-    pieces = list(_texts(document.meta, top=True))
-    if _chosen_id(document):
-        pieces.append(document.id)
-    return pieces
+#: What the values of a field for a surname are read after. No text says it, so the guard below
+#: finds the values of such fields and nothing else.
+_SURNAME = _Label("nazwisko z pola: ")
+_FIRST_NAME = _Label("imię: ")
+_SURNAME_KEYS = re.compile(r"nazwisk|surname|lastname|familyname|fullname|nachname")
+_FIRST_NAME_KEYS = re.compile(r"^imi(?:e|ona)|firstname|givenname|vorname")
+
+
+def _field_label(key: Any, holder: Any = None) -> _Label | None:
+    """The label the value of a field is read after, or None for a field that says nothing."""
+    if not isinstance(key, str):
+        return None
+    words = key_words(key)
+    name = "".join(words)
+    # "last_name" is a name; "password_name", for which the word is on that list, is none.
+    if words[-1:] == ["name"] or not says_about_a_value(words):
+        if _SURNAME_KEYS.search(name):
+            return _SURNAME
+        if _FIRST_NAME_KEYS.search(name):
+            return _FIRST_NAME
+    return _label_in(key, holder)
+
+
+class _SurnameFields(Guard):
+    """Reports what a field for a surname holds: "Wichrowski" alone is a name no rule reads."""
+
+    name = "surname_fields"
+
+    _value = re.compile(rf"(?m)^{re.escape(_SURNAME.before)}[ \t]*(\S.*?)[ \t]*$")
+
+    def detect(self, text: str, enabled: set[str]) -> list[Span]:
+        """Return the value of every such field that is text and holds no token yet."""
+        if "PERSON" not in enabled:
+            return []
+        return [
+            Span(match.start(1), match.end(1), "PERSON", 1.0, self.name)
+            for match in self._value.finditer(text)
+            if any(char.isalpha() for char in match[1]) and _TOKEN.search(match[1]) is None
+        ]
+
+
+class _Piece(NamedTuple):
+    """One line of a value as it is masked: after its label, and between the label's quotes."""
+
+    before: str
+    text: str
+    after: str = ""
+
+    def unwrapped(self, masked: str) -> str | None:
+        """Return the masked text without its label, or None if the masking touched the label."""
+        if not masked.startswith(self.before) or not masked.endswith(self.after):
+            return None
+        return masked[len(self.before) : len(masked) - len(self.after)]
+
+
+def _plain_number(value: Any) -> int | float:
+    """A number of another library as one of Python's own, or NaN for one that is no number."""
+    try:
+        return int(value) if value == int(value) else float(value)
+    except (ValueError, ArithmeticError):
+        return float("nan")
+
+
+def _plain(value: Any) -> Any:
+    """Return an array of numpy's as a list, and its date as Python's; any other value as it is.
+
+    A loader of tables leaves both in ``meta``, where nothing read them.
+    """
+    if hasattr(value, "tolist") and type(value).__module__.partition(".")[0] == "numpy":
+        read = value.tolist()
+        if isinstance(read, list | datetime.date):
+            return read
+        if type(value).__name__ == "datetime64":  # nanoseconds, which Python's dates do not hold
+            return value.astype("datetime64[us]").tolist()
+    return value
+
+
+def _decoded(value: bytes | bytearray | memoryview) -> str | None:
+    """Return the text of bytes, in UTF-8 or in the Polish code page of Windows, or None."""
+    held = bytes(value)
+    try:
+        return held.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        text = held.decode("cp1250")
+    except UnicodeDecodeError:
+        return None
+    # An image or an archive decodes here now and then, and has control characters no text has.
+    return None if any(char < " " and char not in "\t\n\r" for char in text) else text
+
+
+def _pieces(value: Any, label: _Label | None) -> list[_Piece]:
+    """Return what of a plain value is masked, or nothing for one that stays as it is.
+
+    A number and a date are masked where the field says that they identify somebody, and a number
+    also when it is a PESEL; what else they may say, a page or a year, nothing here can tell.
+    """
+    if isinstance(value, PurePath):
+        return [_Piece("", str(value))]
+    if isinstance(value, bytes | bytearray | memoryview):
+        value = _decoded(value)  # None for no text: nothing here can read it
+    if isinstance(value, bool) or value is None:
+        return []
+    if isinstance(value, numbers.Real | decimal.Decimal):  # numpy's numbers are such as well
+        value = _plain_number(value)
+    if isinstance(value, int | float):
+        digits = digits_of(value)
+        if digits is None:
+            return []
+        if label is not None and len(digits) in label.digits:
+            width = next((width for width in label.widths if len(digits) <= width), 0)
+            return [_Piece(label.before, digits.zfill(width))]
+        digits = pesel_with_its_zeros(digits, labelled=False)
+        return [_Piece("", digits)] if is_valid_pesel(digits) else []
+    if isinstance(value, datetime.date):
+        if label is None or not label.before.startswith("data urodzenia"):
+            return []
+        if isinstance(value, datetime.datetime) and value.time() == datetime.time():
+            value = value.date()
+        return [_Piece(label.before, value.isoformat())]
+    if not isinstance(value, str):
+        return []
+    if value.isdigit():
+        pesel = label is not None and label.before == "PESEL: "
+        value = pesel_with_its_zeros(value, labelled=pesel)
+    if label is None or not label.texts:
+        return [_Piece("", value)]
+    lines = []
+    for line in value.split("\n"):
+        quote = ("'" if '"' in line else '"') if label.quoted and not line.isdigit() else ""
+        lines.append(_Piece(label.before + quote, line, quote))
+    return lines
+
+
+def _collected(meta: Mapping[str, Any]) -> list[list[_Piece]]:
+    """Return the pieces of every plain value of a ``meta``, in the order they are put back."""
+    found: list[list[_Piece]] = []
+
+    def collect(value: Any, label: _Label | None) -> Any:
+        found.append(_pieces(value, label))
+        return value
+
+    _rebuilt(meta, collect, _unchanged, top=True)
+    return found
+
+
+def _with_masked(
+    meta: Mapping[str, Any], texts: list[str | None], identifier: Callable[[str], str]
+) -> dict[str, Any]:
+    """Return a ``meta`` with its plain values replaced by `texts`, None keeping the value."""
+    left = iter(texts)
+
+    def put(value: Any, _: _Label | None) -> Any:
+        text = next(left)
+        if text is None:
+            return value
+        if isinstance(value, bytes | bytearray | memoryview):
+            return type(value)(text.encode("utf-8"))
+        return type(value)(text) if isinstance(value, PurePath) else text
+
+    rebuilt: dict[str, Any] = _rebuilt(meta, put, identifier, top=True)
+    return rebuilt
 
 
 def _with_keyed_ids(
     originals: list[Document],
     contents: list[str | None],
-    meta_texts: list[list[str]],
+    meta_texts: list[list[str | None]],
     chosen: list[str | None],
     pseudonyms: Pseudonyms,
 ) -> list[Document]:
@@ -559,6 +903,10 @@ def _with_keyed_ids(
     other one becomes a keyed fingerprint. As Haystack's splitters do, each ``id`` is computed
     before the identifiers of other documents in the batch are written in, so that they can point
     both ways, and so that indexing the masked documents again gives the same ones.
+
+    Two documents that differ only in how they write a value, "Jan Kowalski" and "Jana
+    Kowalskiego", come out alike, and one would replace the other in the store. One of them keeps
+    the ``id`` they share; every other gets a keyed fingerprint of its own.
     """
     inside = {original.id for original in originals}
 
@@ -573,12 +921,20 @@ def _with_keyed_ids(
     ids = [
         given
         if given is not None
-        else Document(
-            content=content, meta=_rebuilt(original.meta, iter(texts), before, top=True)
-        ).id
+        else original.id
+        if original.id.startswith(_KEYED)  # given here before, to one of two alike
+        else Document(content=content, meta=_with_masked(original.meta, texts, before)).id
         for original, content, texts, given in zip(
             originals, contents, meta_texts, chosen, strict=True
         )
+    ]
+    owners: dict[str, str] = {}
+    for original, new in zip(originals, ids, strict=True):
+        # The document this masker wrote keeps its id; of two others, the same one every time.
+        owners[new] = min(owners.get(new, original.id), original.id, key=lambda i: (i != new, i))
+    ids = [
+        new if owners[new] == original.id else keyed(original.id)
+        for original, new in zip(originals, ids, strict=True)
     ]
     twins = {original.id: new for original, new in zip(originals, ids, strict=True)}
 
@@ -589,7 +945,7 @@ def _with_keyed_ids(
         Document(
             id=new,
             content=content,
-            meta=_rebuilt(original.meta, iter(texts), after, top=True),
+            meta=_with_masked(original.meta, texts, after),
             score=original.score,
         )
         for original, content, texts, new in zip(originals, contents, meta_texts, ids, strict=True)
@@ -602,7 +958,7 @@ def _message_texts(message: ChatMessage) -> list[str]:
         if isinstance(part, TextContent):
             texts.append(part.text)
         elif isinstance(part, ToolCall):
-            texts.extend(_texts(part.arguments, top=True))
+            texts.extend(_texts(part.arguments))
         elif isinstance(part, ReasoningContent):
             texts.append(part.reasoning_text)
     return texts
@@ -620,9 +976,7 @@ def _restored_message(message: ChatMessage, restore: Callable[[str], str]) -> Ch
         if isinstance(part, TextContent):
             return TextContent(restore(part.text))
         if isinstance(part, ToolCall):
-            restored = [restore(text) for text in _texts(part.arguments, top=True)]
-            arguments = _rebuilt(part.arguments, iter(restored), _unchanged, top=True)
-            return dataclasses.replace(part, arguments=arguments)
+            return dataclasses.replace(part, arguments=_restored(part.arguments, restore))
         if isinstance(part, ReasoningContent):
             return dataclasses.replace(part, reasoning_text=restore(part.reasoning_text))
         return part

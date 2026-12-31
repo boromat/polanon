@@ -420,7 +420,7 @@ def test_the_cases_of_a_double_adjectival_surname_are_masked_in_the_next_message
         ("Anna Sowa", "Góry Sowie zwiedzali Sowieci."),
         ("Anna Mała", "Mało kto wie."),
         ("Jan Sokół", "Jadę do Sokołów Podlaski, a potem w Sokołowie."),
-        ("Jan Kur", "Mieszkam w Kurów, dawniej w Kurowie."),
+        ("Jan Kur", "Byłem w Kurów, dawniej w Kurowie."),
     ],
 )
 def test_a_surname_s_case_stays_where_its_capital_tells_no_name(person, text):

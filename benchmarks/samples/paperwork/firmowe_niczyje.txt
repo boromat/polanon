@@ -1,0 +1,104 @@
+CNP, EGN i OIB to numery nadawane w innych krajach, mają 10, 11 albo 13 cyfr
+OIB 2026 i OIB nr 3, wersja CNP 1.4.2
+Karta pojazdu kosztuje 75 zł, dowód rejestracyjny 54,50 zł
+Dowód rejestracyjny: pole D.1, pole P.3, 12000 druków
+Wzór DR/2026, blankiet KP/12, formularz PC/3
+Zezwolenie na pracę typu A wydaje wojewoda, art. 88 ust. 1
+Zezwolenie na pobyt czasowy: 3 lata, opłata 340 zł
+Wiza krajowa ważna 365 dni, wizy: 120000 wniosków w 2025 r.
+Visa i Mastercard: opłata 1,4%, Visa 2026
+Residence permit: 12000 applications in 2025
+Książeczka sanitarna ważna 2 lata, patent żeglarski od 14 lat
+Świadectwo kwalifikacyjne E1, D1 lub E3
+Medicare Part B, plan G, 2026
+Numéro fiscal : voir page 12
+REA 2026, RCS 1.2, FN 12, FN klucz
+Company 2026 results, company number of employees 120000
+CUI-1234, CIF 2026 Hamburg port
+av. 14 osób na dobę, r. 2026, pl. 3
+Pl. 12, 10000 sztuk w kartonie
+V. 12, 20199 Punktów w rankingu
+Al. 5, 12000 Osób na trybunach
+Str. 12, 20260 Zeichen
+Loc. 14, 12045 Rows
+Est. 1998, 12000 Customers
+Rozdział 12, 10117 Wyrazów
+Windows 11, 12345 Users
+Box 12, 45000 Items
+Ch. 4, 20000 Words
+Cours 3, 12000 Euros
+C/ 12, 28999 Puntos
+CP 2.0, 45000 Tokens
+g. 12-3, godz. 12 A 4
+Sala 12, 3º, 2. tura, II/3 kwartał
+Hala 7, 12000 Palet
+Sprzedawca odpowiada za wady, nabywca płaci w terminie
+| Sprzedawca | Nabywca |
+|---|---|
+| podpis | podpis |
+| data | data |
+
+Kontrahent;NIP;Kwota
+(brak);;0,00
+nazwa firmy;numer;wartość
+
+FAKTURA
+Termin 14 dni, NIP sprzedawcy podaj poniżej
+ORYGINAŁ
+strona 1/2, 00-000 przykład kodu
+Biuro rachunkowe prowadzi księgi, salon fryzjerski czynny do 18
+Gabinet lekarski nr 12, warsztat samochodowy w budowie
+Firma transportowa szuka kierowcy
+Biuro projektowe odpowiada w 5 dni
+Directors: see page 4
+Director: TBD
+Président : élu pour 5 ans
+Geschäftsführer: siehe Impressum
+Administrator: root
+Nombre: Producto Nuevo
+nome: valore, cognome: stringa
+Nom : voir annexe, Jméno: vyplňte
+naam: string, navn: tekst
+His name is on the list, my name is not
+Queries to the help desk, questions to support
+geboortedatum: dd-mm-jjjj, Datum narození: dd.mm.rrrr
+né en France, nato per volare 2026
+Bedrijf: siehe oben
+Empresa: n/a
+Payee: see invoice
+Nazwa firmy: podaj pełną nazwę
+kod;miasto;opis
+nazwa;ilość;VAT
+Kątownik;120;23%
+Śruba ocynk;500;8%
+
+nazwa;NIP
+wzór;0
+kod;cena
+45120;12,00
+45121;13,00
+
+ulica;miasto
+nieznana;brak
+
+odbiorca	Dział Kadr
+dostawca	magazyn
+
+Portable: 2026 edition, Portable Document Format 1.7
+Móvil: no
+Passport: required, green card lottery 2026
+Prawo jazdy: ABC, kategoria B
+W miejscowości nadmorskiej, w miejscowościach
+Rynek 2026: wzrost o 12%, rynek 16 krajów
+skrytka pocztowa kosztuje 120 zł, skr. 5
+Blachy trapezowe
+FE 12345 w ofercie od maja
+blacha powlekana
+S235JR 2000x1000
+Tablice informacyjne
+[10:02] Bot: A4 100 g, 45 sztuk
+Biuro na Rynku, Unit Yard 3
+bez nr: nr 12, 45000 sztuk
+adres: 12, 45000 rekordów
+Suite 300 testów, Unit 5 lekcja
+sprzedaż e y do

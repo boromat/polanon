@@ -21,12 +21,45 @@ The corpus is thirteen short synthetic documents (190 annotated occurrences), te
 foreign invoices, which makes this a regression check with a readable output, not a research
 benchmark. Nobody should quote these numbers as a general accuracy claim for any language.
 
+``--set identifiers`` scores the documents of ``samples/identifiers`` instead: contract, customer
+and document numbers, case numbers, company registers and foreign addresses. ``blind`` is the part
+of them written before the rules and never used to adjust them, ``plain`` the text that reads like
+them and holds nothing to mask, where every span is an extra one. ``documents``,
+``documents_blind``, written by an author who did not see the rules, and ``documents_plain`` are the
+same for papers of identity, addresses abroad and the paperwork of companies. ``numbers``,
+``numbers_other``, by another author, and ``numbers_plain`` hold the numbers of patients,
+professions, cards, meters and contracts, and what other countries number people and companies by.
+``papers``, ``papers_blind``, by another author, and ``papers_plain`` hold claims, plates, licences,
+student cards, land registers and streets without a number, beside versions and invoices.
+``paperwork``, ``paperwork_blind``, by another author, and ``paperwork_plain`` hold what a firm that
+hires and delivers abroad has: personal numbers and permits of other countries, papers of a car,
+shortened foreign addresses, letterheads, stamps, footers and the parties of an invoice in a table.
+``labels`` holds numbers after a label in a sentence and tables with rows longer or shorter than
+their headings, and ``labels_plain`` what only reads like them.
+``keys`` holds customers and contracts under the names of their fields, and ``keys_plain`` what a
+program numbers. ``objects`` holds the ``id`` of a customer inside the customer's own object, and
+``objects_plain`` the ids of orders, users, tasks and whatever else an object holds.
+``bare`` holds the numbers of customers, policies, contracts and claims written without "nr", and
+``bare_plain`` versions, amounts, dates and keys that read like them. ``forms`` holds numbers on a
+line of a form, "klient: 77310-452", and ``forms_plain`` what else stands there; ``form_names``
+holds people on such a line, "Osoba kontaktowa: ...", and ``form_names_plain`` roles and remarks.
+``people`` holds names no list knows under a field that says they are somebody's, ``osoba`` or
+``klient``, and ``people_plain`` the firms, programs, files and remarks such a field, or ``name``,
+holds as well.
+``letters``, ``letters_blind``, by another author, and ``letters_plain`` hold letters, chats and
+reports: papers named inside a sentence, plates in lowercase, addresses as people say them, foreign
+headings, references of letters and who signs. ``trade`` and ``trade_blind`` hold the numbers of
+invoices, orders and delivery notes, scored with ``BUSINESS_DOCUMENT``, off by default, turned on.
+They are kept apart so that the numbers published for the first thirteen documents, Presidio's too,
+stay comparable.
+
 Usage:
     python benchmarks/run.py              # guards that need no model
     python benchmarks/run.py --ner        # also load the Polish spaCy model
     python benchmarks/run.py --ner --markdown   # table ready to paste into the README
     python benchmarks/run.py --ner --paranoid   # the spaCy guard in mode="paranoid"
     python benchmarks/run.py --ner --institutions masked   # courts and offices masked too
+    python benchmarks/run.py --set identifiers   # or blind, plain, documents, ...
 """
 
 from __future__ import annotations
@@ -34,6 +67,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -55,6 +89,89 @@ from polanon.policy import ENTITY_TYPES, Mode
 SAMPLES = Path(__file__).parent / "samples"
 GOLD = Path(__file__).parent / "gold"
 
+#: The sets of documents: a folder of ``samples`` and which of its names belong to the set.
+SETS: dict[str, tuple[str, Callable[[str], bool]]] = {
+    "core": ("", lambda name: True),
+    "identifiers": (
+        "identifiers",
+        lambda name: not name.startswith("blind_") and name not in _PLAIN,
+    ),
+    "blind": ("identifiers", lambda name: name.startswith("blind_") and name not in _PLAIN),
+    "plain": ("identifiers", lambda name: name in _PLAIN),
+    "documents": (
+        "documents",
+        lambda name: not name.startswith("slepy_") and name not in _PLAIN,
+    ),
+    "documents_blind": (
+        "documents",
+        lambda name: name.startswith("slepy_") and name not in _PLAIN,
+    ),
+    "documents_plain": ("documents", lambda name: name in _PLAIN),
+    "numbers": ("numbers", lambda name: not name.startswith("obcy_") and name not in _PLAIN),
+    "numbers_other": ("numbers", lambda name: name.startswith("obcy_") and name not in _PLAIN),
+    "numbers_plain": ("numbers", lambda name: name in _PLAIN),
+    "papers": ("papers", lambda name: not name.startswith("slepy_") and name not in _PLAIN),
+    "papers_blind": ("papers", lambda name: name.startswith("slepy_") and name not in _PLAIN),
+    "papers_plain": ("papers", lambda name: name in _PLAIN),
+    "paperwork": (
+        "paperwork",
+        lambda name: not name.startswith("slepy_") and name not in _PLAIN,
+    ),
+    "paperwork_blind": (
+        "paperwork",
+        lambda name: name.startswith("slepy_") and name not in _PLAIN,
+    ),
+    "paperwork_plain": ("paperwork", lambda name: name in _PLAIN),
+    "labels": ("labels", lambda name: name not in _PLAIN),
+    "labels_plain": ("labels", lambda name: name in _PLAIN),
+    "keys": ("keys", lambda name: name not in _PLAIN),
+    "keys_plain": ("keys", lambda name: name in _PLAIN),
+    "objects": ("objects", lambda name: name not in _PLAIN),
+    "objects_plain": ("objects", lambda name: name in _PLAIN),
+    "bare": ("bare", lambda name: name not in _PLAIN),
+    "bare_plain": ("bare", lambda name: name in _PLAIN),
+    "forms": ("forms", lambda name: name not in _PLAIN),
+    "forms_plain": ("forms", lambda name: name in _PLAIN),
+    "form_names": ("form_names", lambda name: name not in _PLAIN),
+    "form_names_plain": ("form_names", lambda name: name in _PLAIN),
+    "people": ("people", lambda name: name not in _PLAIN),
+    "people_plain": ("people", lambda name: name in _PLAIN),
+    "letters": ("letters", lambda name: not name.startswith("slepy_") and name not in _PLAIN),
+    "letters_blind": ("letters", lambda name: name.startswith("slepy_") and name not in _PLAIN),
+    "letters_plain": ("letters", lambda name: name in _PLAIN),
+    "trade": ("trade", lambda name: not name.startswith("slepy_")),
+    "trade_blind": ("trade", lambda name: name.startswith("slepy_")),
+}
+#: Types off by default that a set is about, and that are asked for there.
+ALSO_ASKED_FOR = {
+    "trade": {"BUSINESS_DOCUMENT"},
+    "trade_blind": {"BUSINESS_DOCUMENT"},
+}
+#: Documents that hold nothing to mask.
+_PLAIN = frozenset(
+    {
+        "zwykly_tekst.txt",
+        "formularz_nic.txt",
+        "nazwiska_nic.txt",
+        "plain_text.txt",
+        "blind_plain.txt",
+        "zwykle.txt",
+        "slepy_zwykly.txt",
+        "niczyje.txt",
+        "obcy_nic.txt",
+        "klucze_techniczne.txt",
+        "obiekty_techniczne.txt",
+        "slepy_pisma_nic.txt",
+        "pisma_niczyje.txt",
+        "bez_nr_nic.txt",
+        "osoby_nic.txt",
+        "firmowe_niczyje.txt",
+        "slepy_firmowe_nic.txt",
+        "listy_niczyje.txt",
+        "slepy_listy_nic.txt",
+    }
+)
+
 #: How the configuration line names each value of ``--institutions``.
 INSTITUTIONS_SAID = {
     "readable": "readable",
@@ -64,8 +181,9 @@ INSTITUTIONS_SAID = {
 
 #: The entity types the library masks by default. DATE is deliberately outside it: a date rarely
 #: identifies anyone on its own and masking it makes the answers worse, so the annotations do not
-#: mark dates either and the guards are not asked to find them here.
-EVALUATED = set(ENTITY_TYPES) - {"DATE"}
+#: mark dates either and the guards are not asked to find them here. The numbers of invoices and
+#: orders are off by default as well, and scored in the sets ``trade`` alone.
+EVALUATED = set(ENTITY_TYPES) - {"DATE", "BUSINESS_DOCUMENT"}
 
 
 @dataclass(frozen=True)
@@ -175,16 +293,29 @@ def evaluate(
 
 
 def run(
-    guards: list[Guard], *, union: bool = False, institutions: Institutions = "readable"
+    guards: list[Guard],
+    *,
+    union: bool = False,
+    institutions: Institutions = "readable",
+    documents_of: str = "core",
 ) -> tuple[dict[str, Score], int, int]:
-    """Evaluate every sample and return merged scores, extra spans and the document count."""
+    """Evaluate every sample of a set and return merged scores, extra spans and how many there are.
+
+    `documents_of` names one of :data:`SETS`.
+    """
+    folder, belongs = SETS[documents_of]
+    enabled = EVALUATED | ALSO_ASKED_FOR.get(documents_of, set())
     totals: dict[str, Score] = {}
     extra = 0
-    documents = sorted(path.name for path in SAMPLES.glob("*.txt"))
+    documents = sorted(
+        path.relative_to(SAMPLES).as_posix()
+        for path in (SAMPLES / folder).glob("*.txt")
+        if belongs(path.name)
+    )
     for name in documents:
         text, gold = load_gold(name)
         scores, document_extra = evaluate(
-            text, gold, guards, EVALUATED, union=union, institutions=institutions
+            text, gold, guards, enabled, union=union, institutions=institutions
         )
         extra += document_extra
         for entity_type, score in scores.items():
@@ -285,12 +416,14 @@ def main() -> int:
         default="readable",
         help="what the names of courts and offices become, as in Anonymizer(institutions=...)",
     )
+    parser.add_argument("--set", choices=SETS, default="core", help="which documents to score")
     args = parser.parse_args()
 
     mode: Mode = "paranoid" if args.paranoid else "normal"
     totals, extra, documents = run(
         guards_for(args.ner, args.spacy_model, mode, not args.no_ml_filter, args.arbiter),
         institutions=args.institutions,
+        documents_of=args.set,
     )
     model = f" + spaCy NER, {mode}" if args.ner else ""
     if args.ner and args.arbiter:

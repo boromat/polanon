@@ -1,0 +1,32 @@
+Do oddzwonienia: klient 88140-227 pyta o raty, klientka 90033-004 o zwrot.
+Klient 4471-0093 prosi o fakturę.
+Pacjent PC-20933 nie odebrał wyników, abonent AB/118204 zgłasza awarię.
+Mój numer klienta: 7 041 883 26, proszę o korektę.
+Numer klienta to 3 118 204 77.
+Do polisy na życie TZ/0044918/B dopisano drugą osobę.
+Rozwiązujemy umowę najmu (NAJ/2022/0319) z końcem stycznia.
+Umowa zlecenia (UZ-118204) wygasa jutro.
+W każdym mailu podaj nr zgłoszenia szkody (nasz: 0071-AC-662190).
+Numer polisy (mój: 1003-77-4182) jest na odwrocie.
+Pacjentka o numerze kartoteki PC-20817 zgłosiła się na kontrolę.
+Klient o numerze umowy 77/118391/K czeka na odpowiedź.
+
+| Pacjent | Nr karty | Wynik |
+|---|---|---|
+| Anna Nowak | 440718 | 2,31 |
+| Jan Kowalski | 440725 | 97 |
+
+nr karty pacjenta;badanie
+551208;TSH
+
+{"kunde": {"id": "KD-118834"}}
+{"kunden": [{"id": 20933718}]}
+{"mitarbeiter": {"id": "MA-60318"}}
+{"klient": 88120034, "saldo": 15}
+{"klient": "88140-519"}
+{"pacjent": "PAC-60477"}
+{"polisa": "TZ/0055123/C"}
+{"umowa": "NAJ/2023/0417"}
+
+polisa;składka
+7712-4418;150

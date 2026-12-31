@@ -382,6 +382,11 @@ class FastPDN:
         self.unknown_id = int(config["unknown_id"])
         self.subword_prefix: str | None = config.get("subword_prefix") or None
         tokenizer: Any = Tokenizer.from_file(str(self.directory / TOKENIZER_FILE))
+        # A BPE model remembers how it cut up to 10,000 words, for as long as the process runs: the
+        # surnames of every text. spaCy's words are forgotten after each, so these are not kept.
+        resize = getattr(getattr(tokenizer, "model", None), "_resize_cache", None)
+        if resize is not None:  # tokenizers before 0.21 has no way to turn it off
+            resize(0)
         max_length, stride = int(config["max_length"]), int(config["stride"])
         pad_id = int(config["pad_id"])
         self._reader: _Legacy | _Compiled

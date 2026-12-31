@@ -21,6 +21,7 @@ from polanon import (
     MockJudge,
     RegexGuard,
     default_guards,
+    leaked_tokens,
     token_instructions,
 )
 from polanon.guards.base import Guard
@@ -90,7 +91,9 @@ def test_a_failing_detector_refuses_without_quoting_the_text():
         turn.mask_data({"note": "Jan Kowalski, PESEL 50810112354"})
     assert "Kowalski" not in str(error.value)
     assert "50810112354" not in str(error.value)
-    assert isinstance(error.value.__cause__, KeyError)
+    # Not the cause, which logger.exception prints; a debugger still finds it.
+    assert error.value.__cause__ is None
+    assert isinstance(error.value.__context__, KeyError)
     assert turn.mapping == {}
 
 
@@ -214,7 +217,7 @@ def test_a_surname_written_alone_in_a_note_is_the_same_person_and_comes_back_as_
         "<OSOBA_1:nazwisko:narzędnik> na poniedziałek."
     )
     assert turn.restore(masked["content"]) == note
-    assert turn.counts() == {"PERSON": 4}
+    assert turn.value_counts == {"PERSON": 4}
 
 
 def test_a_surname_s_token_a_model_writes_comes_back_as_the_surname_alone():
@@ -339,7 +342,7 @@ def test_counts_leave_out_placeholders_the_caller_wrote():
     turn = anonymizer.turn()
     masked = turn.mask("Pole <PESEL_1> wypełnia Jan Kowalski, PESEL 50810112354")
     assert masked == "Pole <PESEL_1> wypełnia <OSOBA_1>, PESEL <PESEL_2>"
-    assert turn.counts() == {"PERSON": 1, "PESEL": 1}
+    assert turn.value_counts == {"PERSON": 1, "PESEL": 1}
 
 
 ANTHROPIC = [
@@ -408,6 +411,30 @@ def test_an_anthropic_history_is_masked_where_it_carries_data():
     assert block["tool_use_id"] == "toolu_01"
     assert block["is_error"] is False
     assert json.loads(block["content"]) == {"client": "<OSOBA_1>", "pesel": "<PESEL_1>"}
+
+
+def test_a_signed_block_that_is_kept_is_kept_as_it_is():
+    """The provider signs a model's reasoning, and refuses a block whose text was changed.
+
+    The model wrote it from masked text. 0.5.2 kept it whole; the masking of a kept block's text,
+    new in 0.6.0, wrote tokens into it.
+    """
+    thinking = {
+        "type": "thinking",
+        "thinking": "Biuro przy ul. Lipowej 5 w Krakowie, kontakt: biuro@example.com.",
+        "signature": "c2ln",
+    }
+    redacted = {"type": "redacted_thinking", "data": "EmwKAhgBEgy3va3pzix"}
+    document = {"type": "document", "source": {"type": "text", "data": "Pisze Jan Kowalski."}}
+    messages = [
+        {"role": "user", "content": [{"type": "text", "text": "Gdzie jest biuro?"}, document]},
+        {"role": "assistant", "content": [thinking, redacted, {"type": "text", "text": "Już."}]},
+    ]
+    kept = anonymizer.turn(unknown_blocks="keep").mask_messages(messages)
+    assert kept[1]["content"][:2] == [thinking, redacted]
+    assert kept[0]["content"][1]["source"]["data"] == "Pisze <OSOBA_1>."
+    dropped = anonymizer.turn(unknown_blocks="drop").mask_messages(messages)
+    assert [block["type"] for block in dropped[1]["content"]] == ["text"]
 
 
 def test_a_block_that_cannot_be_masked_is_refused_unless_it_may_be_left_out():
@@ -727,3 +754,161 @@ def test_a_date_under_a_key_that_names_a_birthday_is_a_birth_date():
     assert re.fullmatch(r"<DATA_URODZENIA_\d+>", masked["family"][0]["birth_date"])
     assert masked["created"] == "2026-11-15"
     assert turn.restore_data(masked) == contact
+
+
+@pytest.mark.parametrize(
+    "born",
+    [
+        datetime.date(1985, 3, 12),
+        datetime.datetime(1985, 3, 12, 0, 0),
+        [datetime.date(1985, 3, 12)],
+        (datetime.date(1985, 3, 12), "1985-03-12"),
+        ["1985-03-12"],
+    ],
+)
+@pytest.mark.parametrize("default", [str, lambda value: value.isoformat()])
+def test_a_birth_date_a_database_returned_as_an_object_is_masked(born, default):
+    """A database driver returns a date, not a text: ``mask_data(row, default=str)``, as the README
+    writes it, let the birth date out, though the same date as a text had a token."""
+    turn = anonymizer.turn()
+    row = {"data_urodzenia": born, "utworzono": datetime.date(2024, 5, 6)}
+    masked = turn.mask_data(row, default=default)
+    assert "1985" not in str(masked)
+    assert "<DATA_URODZENIA_1>" in str(masked["data_urodzenia"])
+    assert type(masked["data_urodzenia"]) is (type(born) if isinstance(born, list | tuple) else str)
+    assert masked["utworzono"] == "2024-05-06"
+
+
+@pytest.mark.parametrize(
+    ("record", "secrets"),
+    [
+        ({"password": "Zima2026!"}, ["Zima2026!"]),
+        ({"haslo": "zimowy wieczór w górach"}, ["zimowy wieczór w górach"]),
+        ({"dane": {"dbPassword": 'Zi"ma2026'}}, ["ma2026"]),
+        ({"api_key": "abcd1234efgh", "clientSecret": "efgh5678ijkl"}, ["abcd1234", "efgh5678"]),
+        ({"passwords": ["Zima2026!", "Lato2026!"]}, ["Zima2026!", "Lato2026!"]),
+        ({"pin": 4321}, ["4321"]),
+    ],
+)
+def test_a_credential_in_a_tool_s_result_is_masked_by_the_key_it_stands_under(record, secrets):
+    """The turn masks a JSON value by value, and the guards never saw the key before it."""
+    turn = anonymizer.turn()
+    data = turn.mask_data(record)
+    message = {"role": "tool", "tool_call_id": "1", "content": json.dumps(record)}
+    sent = turn.mask_messages([message])[0]["content"]
+    for secret in secrets:
+        assert secret not in json.dumps(data, ensure_ascii=False)
+        assert secret not in sent
+    assert json.loads(sent) == data
+    assert turn.mask_data(data) == data, "a masked result sent back keeps its tokens"
+    if record != {"pin": 4321}:  # a number comes back as the text of it
+        assert turn.restore_data(data) == record
+
+
+@pytest.mark.parametrize(
+    ("record", "label"),
+    [
+        ({"pesel": 44051401359}, "PESEL"),
+        ({"id_klienta": 44051401359}, "PESEL"),  # the checksum and the date tell it
+        ({"pesel": 2070803628}, "PESEL"),  # a zero in front is lost in a number
+        ({"nip": 5260250274}, "NIP"),
+        ({"nipNabywcy": 5260250274}, "NIP"),
+        ({"telefon": 601234567}, "TELEFON"),
+        ({"phone_numbers": [601234567]}, "TELEFON"),
+        ({"telefon": 601234567.0}, "TELEFON"),  # a column with a gap in it, as pandas reads one
+        ({"nr_konta": 61109010140000071219812874}, "IBAN"),
+        ({"numer_karty": 4111111111111111}, "KARTA"),
+    ],
+)
+def test_an_identifier_kept_as_a_number_is_masked(record, label):
+    """JSON keeps a PESEL as a number as readily as a text, and a number went out as it was."""
+    turn = anonymizer.turn()
+    message = {"role": "tool", "tool_call_id": "1", "content": json.dumps(record)}
+    sent = json.loads(turn.mask_messages([message])[0]["content"])
+    assert f"<{label}_1>" in str(sent)
+    assert sent == anonymizer.turn().mask_data(record)
+    assert not re.search(r"\d{5}", str(sent))
+    assert leaked_tokens(record, turn.mapping) == [f"<{label}_1>"]
+
+
+def test_a_number_the_conversation_already_hides_is_masked_under_any_key():
+    turn = anonymizer.turn()
+    turn.mask("Telefon do klienta: +48 601 234 567, NIP 526-025-02-74.")
+    record = {"a": 601234567, "b": [48601234567, 5260250274], "c": 601234568}
+    assert turn.mask_data(record) == {
+        "a": "<TELEFON_1>",
+        "b": ["<TELEFON_1>", "<NIP_1>"],
+        "c": 601234568,
+    }
+    assert leaked_tokens(record, turn.mapping) == ["<NIP_1>", "<TELEFON_1>"]
+
+
+def test_other_numbers_stay_numbers():
+    """Nine digits are a phone number in a text, and an amount or an order's number in a record."""
+    record = {
+        "kwota": 123456789,
+        "order_id": 600700800,
+        "last_seen": 1763175604,
+        "phone_verified_at": 1763175604,
+        "telefon": 0,
+        "nip_count": 12,
+        "pesel": None,
+        "nip": True,
+        "ułamek": 0.44051401359,
+        "ujemna": -44051401359,
+    }
+    turn = anonymizer.turn()
+    assert turn.mask_data(record) == record
+    assert turn.mapping == {}
+
+
+def test_a_value_that_is_no_credential_stays_under_a_credential_s_key():
+    record = {"password": None, "token": "string", "password_policy": "strong", "pin": True}
+    assert anonymizer.turn().mask_data(record) == record
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"HASŁO": "Zima2026!"},
+        {"db_pass": "Zima2026!"},
+        {"password": {"value": "Zima2026!"}},
+        {"telefon": {"numer": 601234567}},
+        {"vat_id": 5260250274},
+        {"cellphone": 601234567},
+        {"data_urodzenia_klienta": datetime.date(1985, 3, 12)},
+        {"patientBirthDate": datetime.date(1985, 3, 12)},
+        {"data_ur": datetime.date(1985, 3, 12)},
+        {"data_urodzenia": {"value": datetime.date(1985, 3, 12)}},
+        {"data_urodzenia": 19850312},
+        {"data_urodzenia": "19850312"},
+    ],
+)
+def test_a_value_is_read_under_a_longer_key_and_one_level_below_it(record):
+    masked = anonymizer.turn().mask_data(record, default=str)
+    assert not re.search(r"\d{3}|1985", str(masked)), masked
+
+
+@pytest.mark.parametrize(
+    "said", ["Tel. (+48) 601 234 567", "Tel. 0048 601 234 567", "Tel. +48 601-234-567"]
+)
+def test_a_phone_hidden_in_any_spelling_is_known_as_a_number(said):
+    turn = anonymizer.turn()
+    turn.mask(said)
+    record = {"a": 601234567, "b": 48601234567}
+    assert leaked_tokens(record, turn.mapping) == ["<TELEFON_1>"]
+    assert turn.mask_data(record) == {"a": "<TELEFON_1>", "b": "<TELEFON_1>"}
+
+
+def test_a_landline_with_its_area_code_in_brackets_is_known_as_a_number():
+    turn = anonymizer.turn()
+    turn.mask("Tel. (22) 123 45 67")
+    assert turn.mask_data({"a": 221234567}) == {"a": "<TELEFON_1>"}
+
+
+def test_a_password_over_several_lines_is_masked_line_by_line():
+    turn = anonymizer.turn()
+    record = {"password": "Zima2026!\nLato2027!\n"}
+    masked = turn.mask_data(record)
+    assert masked == {"password": "<SEKRET_1>\n<SEKRET_2>\n"}
+    assert turn.restore_data(masked) == record

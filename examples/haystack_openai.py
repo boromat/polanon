@@ -9,8 +9,8 @@ Only masked text leaves the process: the documents are masked before OpenAI embe
 question and the passages the model reads hold tokens instead of names, numbers and addresses.
 That is the reason to mask before the embedder: a cloud embedder sees the text it is given, and a
 vector can be turned back into an approximation of it. The models are Haystack's defaults; pass
-`model=` to choose others. This recipe is not run in CI, since it needs a paid account; its offline
-twin, haystack_rag.py, is.
+`model=` to choose others. The tests run this recipe against a stand-in for
+OpenAI, never against the paid service.
 """
 
 from haystack import Pipeline

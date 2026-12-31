@@ -1,0 +1,37 @@
+{"request_id": 88120034, "trace_id": 8812003477120, "span_id": "7741-2290"}
+{"id": 88120034, "order_id": 600700800, "session_id": "88120034"}
+{"client_id": "904417338812-k3v9.apps.example.com", "grant_type": "authorization_code"}
+{"client_id": 118844177330021004, "guild_id": 118844177330021005}
+{"user_id": 88120034, "account_id": "904417338812", "org_id": 7741229}
+{"member_id": 118844177330021006, "channel_id": 118844177330021007}
+{"policy_id": 88120034, "policy_version": "2012-10-17", "effect": "Allow"}
+{"customer_id": 42, "customer_count": 88120034, "customer_since": 2019}
+{"customer_id": "8C1F0E2A-4B6D-4F0E-9A3C-5B7D9E1F2A3B", "customer_type": "B2B"}
+{"customer_id": "8c1f0e2a-4b6d-4f0e-9a3c-5b7d9e1f2a3b"}
+{"customer_id": "cus_NffrFeUfNV2Hib", "customer_id_type": "88120034"}
+{"customer_id": null, "contract_number": "", "contract_id": "string"}
+{"customer_id": {"type": "integer", "minimum": 10000, "description": "Id of the customer"}}
+{"contract_address": "0x88120034", "contract_version": "4417.2", "contract_value": 120000}
+{"customer_group_id": 88120034, "customer_segment": "4417-A", "contract_template_id": 88120035}
+{"employee_count": 12000, "patients": 40417, "customers": 88120, "contract_year": 2026}
+{"customer_number": 2025, "contract_number": "2025-12-31"}
+{"loan_id": 7, "lease_time": 86400, "lease_id": 7587862094, "agreement": true}
+{"product_id": 88120034, "shop_id": 71120035, "team_id": 71120034, "build_number": 88120036}
+{"id_zadania": 88120034, "id_sesji": 88120035, "nr_faktury": "FV/4417/26", "nr_zamowienia": 600700800}
+def get_customer(customer_id: int, contract_number: str = "") -> Customer: ...
+customer_id = request.args.get("customer_id", type=int)
+customer_id = Column(Integer, ForeignKey("customers.id"))
+assert response.json()["customer_id"] == customer.id
+CREATE TABLE orders (id INT, customer_id BIGINT NOT NULL, contract_number VARCHAR(4000));
+SELECT customer_id, count(*) FROM orders GROUP BY customer_id LIMIT 10000;
+ALTER TABLE orders ADD INDEX idx_customer_id (customer_id) KEY_BLOCK_SIZE=16384;
+customer_id: int
+contract_number: required
+lease_id: 7587862094
+
+request_id;shop_id;total
+88120034;71120035;149
+
+request_id,member_id,ms
+88120034,77120035,12
+Raport 12/2024 i raport 4471/2024 leżą w szafie, a w sali 88120 osób nie było.

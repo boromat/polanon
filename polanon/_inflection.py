@@ -155,6 +155,8 @@ def forget() -> None:
     """Drop the surnames declined for the latest people, and the people with them."""
     surname_forms.cache_clear()
     surname_cases.cache_clear()
+    _declined.cache_clear()
+    _name.cache_clear()
 
 
 class _Name(NamedTuple):
@@ -170,6 +172,13 @@ class _Name(NamedTuple):
     plain: bool
 
 
+#: How many names stay read: a person's is asked for one case after another.
+_READ_NAMES = 8
+#: How many words stay declined, for the same reason.
+_LATEST = 64
+
+
+@lru_cache(maxsize=_READ_NAMES)
 def _name(value: str) -> _Name | None:
     """Read a person's `value` for declining, or None when the rules cannot read it for sure."""
     words = reading(value).split(" ")
@@ -189,7 +198,7 @@ def _name(value: str) -> _Name | None:
 def _declined_words(name: _Name, case: str) -> list[str] | None:
     """Return the words of a name declined into `case`, each written as the value wrote it."""
     forms = [
-        _declined(lemma, kind, name.gender, case)
+        _declined(lemma, kind, name.gender).get(case)
         for lemma, kind in zip(name.lemmas, name.kinds, strict=True)
     ]
     declined = [form for form in forms if form is not None]
@@ -214,6 +223,8 @@ def _reading(words: list[str]) -> tuple[str, list[str], list[str]] | None:
     readings = set()
     for first, last, kinds in ((0, 1, ("first", "surname")), (1, 0, ("surname", "first"))):
         first_names = _by_tag(_first_names(words[first]))
+        if not first_names:
+            continue
         surnames = _by_tag(_surnames(words[last]))
         for tag in first_names.keys() & surnames.keys():
             for first_name in first_names[tag]:
@@ -245,31 +256,42 @@ def _by_tag(readings: set[tuple[Tag, str]]) -> dict[Tag, set[str]]:
     return table
 
 
-def _declined(lemma: str, kind: str, gender: str, case: str) -> str | None:
-    """Return one name in the nominative, `lemma`, declined into `case`, or None."""
+@lru_cache(maxsize=_LATEST)
+def _declined(lemma: str, kind: str, gender: str) -> Mapping[str, str]:
+    """Return one name in the nominative, `lemma`, in each case that has a form."""
     if kind == "first":
         decline = names.decline_masculine if gender == "m" else names.decline_feminine
-        return _form(decline(lemma.lower()), case)
-    parts = [_surname_part(part, gender, case) for part in lemma.split("-")]
-    declined = [part for part in parts if part is not None]
-    return "-".join(declined) if len(declined) == len(parts) else None
+        return _by_case(decline(lemma.lower()))
+    parts = [_surname_part(part, gender) for part in lemma.split("-")]
+    if len(parts) == 1:
+        return parts[0]
+    return {
+        case: "-".join(part[case] for part in parts)
+        for case in names.CASES
+        if all(case in part for part in parts)
+    }
 
 
-def _surname_part(lemma: str, gender: str, case: str) -> str | None:
+def _surname_part(lemma: str, gender: str) -> dict[str, str]:
     key = names.fold(lemma)
     if key.endswith(_ADJECTIVE_NOMINATIVE[gender]):
-        return lemma[:-1].lower() + _ADJECTIVE_ENDINGS[gender][case]
+        stem = lemma[:-1].lower()
+        return {case: stem + ending for case, ending in _ADJECTIVE_ENDINGS[gender].items()}
     if key in _A_SURNAMES:
-        return _form(names.decline_feminine(lemma.lower()), case)
+        return _by_case(names.decline_feminine(lemma.lower()))
     if gender == "f":
-        return lemma.lower()  # "Anna Nowak": a woman's surname of this shape does not change
-    return _form(names.decline_masculine(lemma.lower()), case)
+        # "Anna Nowak": a woman's surname of this shape does not change.
+        return dict.fromkeys(names.CASES, lemma.lower())
+    return _by_case(names.decline_masculine(lemma.lower()))
 
 
-def _form(forms: dict[str, set[str]], case: str) -> str | None:
-    """The form of a declension table in `case`: the shortest, then the first, of two or more."""
-    found = [form for form, cases in forms.items() if case in cases]
-    return min(found, key=lambda form: (len(form), form)) if found else None
+def _by_case(forms: dict[str, set[str]]) -> dict[str, str]:
+    """The form of a declension table in each case: the shortest, then the first, of several."""
+    found: dict[str, str] = {}
+    for form in sorted(forms, key=lambda form: (len(form), form)):
+        for case in forms[form]:
+            found.setdefault(case, form)
+    return found
 
 
 def _written_like(form: str, written: str) -> str:

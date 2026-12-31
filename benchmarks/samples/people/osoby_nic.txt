@@ -1,0 +1,66 @@
+{"osoba": "Osoba Fizyczna"}
+{"osoba": "Nieznana"}
+{"osoba": "Dowolna Osoba"}
+{"osoba": "string"}
+{"osoba_typ": "Osoba Prawna"}
+{"pracownik": "Brak Danych"}
+{"pracownik": "Tak"}
+{"pracownik": "Dział Sprzedaży"}
+{"pracownik": "Pracownik Biurowy"}
+{"klient": "Nowy Klient"}
+{"klient": "Klient Indywidualny"}
+{"klient": "Klient Detaliczny"}
+{"klient": "Android"}
+{"klient": "Mobile App"}
+{"klient": "Microsoft Outlook"}
+{"klient": "Google Chrome"}
+{"klient": "Zefirtech Instalacje"}
+{"klient": "Brzoskwinex Meble"}
+{"employee": "Full Time"}
+{"employee": "Part Time"}
+{"person": "First Person"}
+{"person": "Third Person"}
+{"person": "Not Applicable"}
+{"typ_klienta": "Klient Biznesowy"}
+{"customer": {"name": "Default Customer"}}
+{"customer": {"name": "Test Customer"}}
+{"customer": {"plan": {"name": "Fiber Premium"}}}
+{"customer": {"orders": [{"name": "Lampa Stojąca"}]}}
+{"kunde": {"name": "Zefirtech Montage"}}
+
+osoba;kwota
+Razem;35
+Dział Sprzedaży;20
+
+Klient;Wersja
+Mozilla Thunderbird;128
+Apple Mail;16
+
+{"name": "get_weather", "description": "Zwraca pogodę"}
+{"name": "raport.pdf", "size": 88120}
+{"name": "build-and-test", "status": "completed"}
+{"name": "Migracja Bazy", "done": false}
+{"name": "Testy Regresji", "done": true}
+{"name": "Unit Tests", "status": "passed"}
+{"name": "Visual Studio Code", "version": "1.96"}
+{"name": "Śruba Zamkowa", "price": 0.45}
+{"name": "Lampa Stojąca", "price": 219.99}
+{"name": "Night Shift", "enabled": true}
+{"name": "Raport Miesięczny", "format": "pdf"}
+{"name": "Kampania Zimowa", "budget": 9000}
+{"name": "Google Calendar", "scopes": 3}
+{"name": "Content-Type", "value": "text/html"}
+{"function": {"name": "send_mail", "arguments": "{}"}}
+{"tool": {"name": "Web Search"}}
+
+name,price,stock
+Desk Lamp,120.50,4
+Office Chair,99.00,2
+Water Bottle,15.00,9
+
+Name;Version
+Visual Studio;2022
+Adobe Reader;24
+
+pracownik: praca zdalna, klient: poczta przychodząca.
+Klient Outlook nie łączy się z serwerem, a osoba dzwoniąca czeka.

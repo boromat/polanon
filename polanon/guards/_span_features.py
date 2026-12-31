@@ -288,9 +288,12 @@ def span_vector(fragment: str, vocab: Vocab) -> list[float]:
             vectors.append(vocab.get_vector(word.lower()))
     if not vectors:
         return []
-    mean = [sum(column) / len(vectors) for column in zip(*vectors, strict=True)]
-    length = math.sqrt(sum(value * value for value in mean)) or 1.0
-    return [float(value) / length for value in mean]
+    import numpy  # a pipeline with vectors has it; the core does without
+
+    mean = numpy.asarray(vectors, dtype=numpy.float64).mean(axis=0)
+    length = math.sqrt(float(mean @ mean)) or 1.0
+    direction: list[float] = (mean / length).tolist()
+    return direction
 
 
 def span_context(text: str, span: Span) -> list[str]:

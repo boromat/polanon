@@ -1,0 +1,145 @@
+{
+ "source": "trade/slepy_handel.txt",
+ "entities": [
+  {
+   "value": "FV/418/11/2025",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "PRO-0092/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "KOR 17/2025",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "FS-2025-003841",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "0217/10/2025/HUR",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "FZAL/33/X/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "FK 34/X/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "NK-8/2025",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "ZAM-77120",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "WZ 1093/MAG2/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "4500318274",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "OF/2025/0618-B",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "0551/HK/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "2025/A/009317",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "INV-204418",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "INV-204391",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "PO 88-10427",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "DN/55021",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "CN-00716",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "RE-2025-10844",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "LS 730218",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "B-41907/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "GS-2025-0073",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "F20251107-018",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "BC-6613",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "BL 2025.0944",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "AV-0031/25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "D-1182-25",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "1427/FE/2025",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "ORD.0386-C",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "2291/V",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "FAC-25/06042",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "ALB-19377",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "2511000486",
+   "type": "BUSINESS_DOCUMENT"
+  },
+  {
+   "value": "OBJ-25-0729",
+   "type": "BUSINESS_DOCUMENT"
+  }
+ ]
+}

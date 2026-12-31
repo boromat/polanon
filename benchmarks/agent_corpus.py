@@ -1,9 +1,10 @@
-"""Nine calls of an AI agent, as its client sends them to a model, with the values to mask marked.
+"""Ten calls of an AI agent, as its client sends them to a model, with the values to mask marked.
 
 The agent is a personal assistant on a home server, talked to through a chat app: an English
 system prompt with a Polish memory of its user, the definitions of its tools, Polish questions,
 Polish answers in Markdown and the JSON its tools return, from a smart home, a web search, a
-shell, a mailbox, a contact book and files, a lease and a court's summons among them. That is
+shell, a mailbox, a contact book and files, a lease, a court's summons and an extract of the
+companies' register among them. That is
 what an agent's traffic is made of, and what a short document is not: English next to Polish on
 every line, code, logs, tracebacks and identifiers, and the same values again in every call,
 since a chat sends its whole history each time.
@@ -1143,6 +1144,44 @@ def _abroad() -> dict[str, Any]:
     }
 
 
+def _papers() -> list[dict[str, Any]]:
+    """A folder of a contractor abroad: a company's papers, a form with documents, two addresses.
+
+    Between them stand an order, a price and an article of a statute that go out as written.
+    """
+    extract = (
+        "CENTRALNA INFORMACJA KRAJOWEGO REJESTRU SĄDOWEGO\n"
+        "Numer KRS: [[KRS:0009917204]], NIP/REGON: [[NIP:0000123406]] / [[REGON:999990079]]\n"
+        "Firma, pod którą spółka działa: [[ORG:JASNY DĄB SPÓŁKA AKCYJNA]]\n"
+        "Siedziba: kraj POLSKA, woj. [[?LOCATION:ŚWIĘTOKRZYSKIE]], miejsc. [[LOCATION:PIŃCZÓW]]\n"
+        "Adres: [[ADDRESS:ul. OGRODOWA, nr 7]], miejsc. PIŃCZÓW, kod [[POSTAL_CODE:28-400]], "
+        "poczta PIŃCZÓW\n"
+        "Podstawa: art. 38 ustawy, opłata 30 zł, zamówienie nr 2026/778\n"
+    )
+    form = (
+        "Zgłoszenie kierowcy: [[PERSON:Marek Żuraw]]\n"
+        "Dowód osobisty wydany przez wójta, nr [[PL_ID:CEF 330918]]\n"
+        "Nowy paszport ma numer [[PL_PASSPORT:ZW 7100362]], prawko nr "
+        "[[DRIVING_LICENCE:03318/20/1465]]\n"
+        "Drugi kierowca: paszport obywatela Czech: [[DOCUMENT_NUMBER:C4XK71P0R]]\n"
+        "Odbiór: [[ADDRESS:Dlouhá 14]], [[POSTAL_CODE:110 00]] [[LOCATION:Praha]]\n"
+        "Zwrot: [[ADDRESS:Lange Voorhout 8a]], [[POSTAL_CODE:2514 ED]] [[LOCATION:Den Haag]]\n"
+        "Hala 14, paleta 3, waga 1200 kg\n"
+    )
+    return [
+        _user("Przeczytaj odpis i zgłoszenie kierowcy. Czego brakuje do zlecenia transportu?"),
+        _assistant(
+            None,
+            _call("call_p1", "open_file", path="/srv/dokumenty/odpis.pdf"),
+            _call("call_p2", "open_file", path="/srv/dokumenty/zgloszenie.txt"),
+        ),
+        _result("call_p1", {"path": "/srv/dokumenty/odpis.pdf", "pages": 1, "text": extract}),
+        _result("call_p2", {"path": "/srv/dokumenty/zgloszenie.txt", "text": form}),
+        _assistant("Brakuje daty odbioru i numeru rejestracyjnego. Reszta jest w zgłoszeniu."),
+        _user("Data to 4 marca. Napisz zlecenie do przewoźnika."),
+    ]
+
+
 def _request(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "model": "deepseek/deepseek-chat",
@@ -1165,6 +1204,7 @@ MARKED_CALLS: dict[str, dict[str, Any]] = {
     "wezwanie": _request(_court()),
     "backup": _request(_backup()),
     "zagranica": _abroad(),
+    "papiery": _request(_papers()),
 }
 
 
@@ -1291,6 +1331,14 @@ ANSWERS: dict[str, Answer] = {
         ),
         tool="contacts_add",
         arguments={"name": "{{Olena Kovalenko}}", "phone": "{{+48 731 205 649}}"},
+    ),
+    "papiery": Answer(
+        (
+            "Zleceniodawca: {{JASNY DĄB SPÓŁKA AKCYJNA}}, KRS {{0009917204}}, NIP {{0000123406}}.",
+            "Kierowca: {{Marek Żuraw}}, prawo jazdy {{03318/20/1465}}, paszport {{ZW 7100362}}.",
+            "Odbiór 4 marca: {{Dlouhá 14}}, {{110 00}} {{Praha}}. "
+            "Zwrot: {{Lange Voorhout 8a}}, {{2514 ED}} {{Den Haag}}.",
+        ),
     ),
 }
 

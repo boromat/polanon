@@ -1,0 +1,32 @@
+{"order_id": 88120034, "id": 88120035, "status": "paid"}
+{"order": {"id": 88120034}, "product": {"id": 88120035}, "shop": {"id": 71120035}}
+{"customer": {"id": 1}}
+{"customer": {"id": 4217, "tier": "gold"}}
+{"customer": {"id": "8c1f0e2a-4b6d-4f0e-9a3c-5b7d9e1f2a3b"}}
+{"customer": {"id": "8C1F0E2A-4B6D-4F0E-9A3C-5B7D9E1F2A3B"}}
+{"customer": {"id": "cus_NffrFeUfNV2Hib", "object": "customer"}}
+{"customer": {"id": "507f1f77bcf86cd799439011"}}
+{"customer": {"id": null, "tier": "basic"}, "id": 88120034}
+{"customer": {"tier": "gold"}, "id": 88120034}
+{"customer": {"address": {"id": 88120034}, "group": {"id": 88120035}}}
+{"customer": {"orders": [{"id": 88120034}, {"id": 88120035}], "order_ids": [88120036]}}
+{"customer": {"last_order": {"id": 88120034, "total": 149}}}
+{"customer": {"created_at": 1763175604, "request_id": 88120034, "version": 88120035}}
+{"customer_group": {"id": 88120034}, "customer_segment": {"id": 88120035}}
+{"client": {"id": 88120034, "grant_type": "authorization_code"}}
+{"user": {"id": 88120034}, "account": {"id": 71120035}, "member": {"id": 71120036}}
+{"organization": {"id": 7741229}, "repository": {"id": 88120034}, "sender": {"id": 71120035}}
+{"channel": {"id": "118844177330021007"}, "message": {"id": "118844177330021008"}}
+{"event": {"id": 88120034, "type": "customer.created"}}
+{"zamowienie": {"id": 88120034, "pozycje": [{"id": 71120035}, {"id": 71120036}]}}
+{"zamowienie_klienta": {"id": 88120034}, "adres_klienta": {"id": 71120035}}
+{"zadanie": {"id": 88120034}, "sesja": {"id": 88120035}, "produkt": {"id": 88120036}}
+{"task": {"id": 88120034, "customer": "B2B"}, "customers": 88120}
+{"customers": [{"orders": [{"id": 88120034}]}], "page": {"id": 88120035}}
+{"customer": {"type": "object", "properties": {"id": {"type": "integer", "minimum": 10000}}}}
+{"customer": {"id": {"type": "integer", "example": 88120034}}}
+interface Order { id: number; customer: { id: number; limit: number }; }
+const row = {id: 88120034, customer: {tier: "gold"}, shop: {id: 71120035}};
+customer.id = order.customer.id
+CREATE TABLE customer (id INT PRIMARY KEY, tier VARCHAR(4000));
+Obiekt customer ma pole id, a zadanie 88120034 czeka w kolejce.

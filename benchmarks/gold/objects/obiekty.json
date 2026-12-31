@@ -1,0 +1,85 @@
+{
+  "source": "objects/obiekty.txt",
+  "entities": [
+    {
+      "value": "44120034",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120035",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120036",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "K-77413",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120037",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120038",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120039",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120040",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120041",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120042",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "E-20418",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120043",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120044",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120045",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120046",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120047",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120048",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120049",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120050",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "44120051",
+      "type": "CUSTOMER_NUMBER"
+    }
+  ]
+}

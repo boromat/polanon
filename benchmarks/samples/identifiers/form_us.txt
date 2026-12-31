@@ -1,0 +1,10 @@
+Applicant: Mr. Walter Pennington
+SSN: 987-65-4321
+Home address: 1234 N Maple St Apt 5B, Springfield, IL 62704
+Previous address: 742 Birchwood Terrace, Suite 200, Austin, TX 78701-1234
+Mailing address: 12 Elm Loop, Boise, ID 83702
+ZIP code: 83702
+Work: 500 Oak Plaza, San Marcos, Texas 78666
+Contract No. C-2025-5561
+Case no. 1:25-cv-01234
+Customer ID: 88120034

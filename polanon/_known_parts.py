@@ -6,12 +6,13 @@ surname in the nominative after the name was masked in another case: "Lis" and "
 "Grzegorzem Lisem". A handle is the account: once "github.com/jkowalski" is masked, "jkowalski" in
 a JSON field, after "@" or in "jkowalski.github.io" is the same account. The pipeline treats such
 a part as a known value of the same type, so it is masked wherever it stands, by the rules every
-known value follows.
+known value follows. "12 i 14 maja 1985", masked as one birth date, is two: "12 maja 1985" as well.
 
 The cases of a surname that do not begin with it and that its stem gives, "Wróbla" after "Paweł
 Wróbel", "Koziołowi" after "Adam Kozieł", "Dudzie" after "Anna Duda", and "Kozieł" after "Adama
-Kozieła", are its forms. They are declined, not read, and many are ordinary words too ("Wody",
-"Zimą", "Górze"), so they are masked as whole words and only where a capital tells a name; see
+Kozieła", are its forms, and so is the plural that names the family, "Wróblów". They are declined,
+not read, and many are ordinary words too ("Wody", "Zimą", "Górze"), so they are masked as whole
+words and only where a capital tells a name; see
 :func:`polanon.guards.names_pl.capital_tells_a_name`. At the start of a sentence, where every word
 has a capital, a form is masked in a case a sentence may open with: "Wróbla nie było", "Dudzie
 wysłałem ofertę". The goat "Kozła" opening a sentence goes as Kozieł's genitive, as the season
@@ -21,24 +22,28 @@ wysłałem ofertę". The goat "Kozła" opening a sentence goes as Kozieł's geni
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Mapping
 from functools import lru_cache
 
 from polanon import _inflection
 from polanon._canonical import base_form
 from polanon._matching import skeleton
+from polanon._view import as_read
 from polanon.allowlist import WELL_KNOWN_NAMES
 from polanon.guards.names_pl import (
+    NAME_FORMS,
     OPENING_CASES,
     declined_surname_nominatives,
+    family_forms,
     fold,
     forget_forms,
     login_name_parts,
+    person_family_forms,
     person_name_forms,
     person_name_parts,
     surname_forms,
 )
-from polanon.guards.recognizers_pl import profile_handle
+from polanon.guards.recognizers_pl import dates_of_one_value, profile_handle
 
 #: A handle shorter than this is not masked on its own: "jk" or "ab" stand for nobody in prose.
 MIN_HANDLE_LENGTH = 4
@@ -71,24 +76,18 @@ def known_forms(value: str, entity_type: str, *, trusted: bool) -> list[str]:
     return list(_parts_and_forms(value, entity_type, trusted)[1])
 
 
-def opening_forms(value: str, entity_type: str, *, trusted: bool) -> list[str]:
-    """Return the forms of a person's surname that may open a sentence, to mask where they do.
-
-    See :func:`known_parts` for the arguments. They are the forms of :func:`known_forms` in the
-    cases a sentence may open with, :data:`~polanon.guards.names_pl.OPENING_CASES`, and the
-    surname declined with the first name where the rules read the name for sure: "Stępnia" of
-    "Jan Stępień", which no stem gives.
-    """
-    return list(_parts_and_forms(value, entity_type, trusted)[2])
-
-
 def form_keys(
     value: str, entity_type: str, *, trusted: bool
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return :func:`known_forms` and :func:`opening_forms` as the search reads them.
+    """Return a person's surname in the forms the search reads: anywhere, and opening a sentence.
 
-    Each read as :func:`~polanon._matching.skeleton` reads it, once per value: every text of a call
-    reads the forms of every value of the mapping, and reading them again for each text made a
+    The first are those of :func:`known_forms`. The second are the ones of them in the cases a
+    sentence may open with, :data:`~polanon.guards.names_pl.OPENING_CASES`, and the surname
+    declined with the first name where the rules read the name for sure: "Stępnia" of
+    "Jan Stępień", which no stem gives.
+
+    Each is read as :func:`~polanon._matching.skeleton` reads it, once per value: every text of a
+    call reads the forms of every value of the mapping, and reading them again for each text made a
     turn of 120 notes 9% slower once the forms that open a sentence came with them.
     """
     return _form_keys(value, entity_type, trusted)
@@ -131,8 +130,11 @@ def _parts_and_forms(
             # nominatives it may have are forms with their cases: "Kozieł", "Kozioł" and
             # "Koziołowi" after "Adama Kozieła".
             for surname in declined_surname_nominatives(value):
-                forms += [surname, *surname_forms(surname)]
+                forms += [surname, *surname_forms(surname), *family_forms(surname)]
                 opening += [surname, *surname_forms(surname, OPENING_CASES)]
+                opening += family_forms(surname, opening=True)
+        forms += person_family_forms(nominative, needs_first_name=needs_first_name)
+        opening += person_family_forms(nominative, needs_first_name=needs_first_name, opening=True)
         opening += _declined_surname(value, parts)
         parts = list(dict.fromkeys(parts)) or login_name_parts(value)
         return (
@@ -149,7 +151,42 @@ def _parts_and_forms(
             and fold(handle).replace("-", "") not in _WELL_KNOWN_HANDLES
         ):
             return (handle,), (), ()
-    return (), (), ()
+    if entity_type == "BIRTH_DATE":
+        return tuple(dates_of_one_value(value)), (), ()
+    return _shorter_numbers(value, entity_type), (), ()
+
+
+#: A Polish phone number with its country code, and a Polish IBAN or NIP with its "PL".
+_WITH_COUNTRY_CODE = re.compile(r"\(?(?:\+|00)?48\)?(?=(?:\D{0,3}\d){9}\D*$)")
+_WITH_COUNTRY = re.compile(r"(?i)PL(?=(?:(?:[\s-]?\d){26}|(?:[\s-]?\d){10})$)")
+
+
+def _shorter_numbers(value: str, entity_type: str) -> tuple[str, ...]:
+    """Return a number as it is also written: without its +48 or PL, a PESEL without its zeros.
+
+    "601-234-567" and "601.234.567" are the phone masked as "+48 601 234 567". The guards read it
+    on their own, and the last check before a call, which runs none, told nothing of it.
+    """
+    read = as_read(value).strip()
+    if entity_type == "PHONE":
+        code = _WITH_COUNTRY_CODE.match(read)
+        digits = re.sub(r"\D", "", read if code is None else read[code.end() :])
+        # With dots and slashes too, which the search takes out no more than any other mark, only
+        # spaces and hyphens.
+        groups = (digits[:3], digits[3:6], digits[6:])
+        return (digits, ".".join(groups), "/".join(groups)) if len(digits) == 9 else ()
+    elif entity_type in ("IBAN", "NIP"):
+        without = _WITH_COUNTRY.match(read)
+    elif entity_type == "PESEL":
+        digits = re.sub(r"\D", "", read)
+        shorter = digits.lstrip("0")
+        return (shorter,) if len(digits) == 11 and 8 <= len(shorter) <= 10 else ()
+    else:
+        return ()
+    if without is None:
+        return ()
+    # Its digits alone: the search takes the spaces and hyphens between digits out of the text.
+    return (re.sub(r"\D", "", read[without.end() :]),)
 
 
 def _declined_surname(value: str, parts: list[str]) -> list[str]:
@@ -202,50 +239,91 @@ _SEPARATORS = (".", "_", "-")
 
 #: A word written as a login or a handle is: small letters and digits, with dots, "_" or "-".
 _LOGIN = re.compile(r"(?<![\w.-])[a-z0-9ąćęłńóśźż][a-z0-9ąćęłńóśźż._-]*[a-z0-9ąćęłńóśźż](?![\w-])")
-#: What a login adds to a surname: an initial or two before it, then maybe a dot, "_" or "-";
-#: after it, maybe one of those and then an initial or two, then maybe digits. Letters glued
-#: straight on are left out: "malinowskie" may be an adjective as much as a login.
+#: What a login adds to a surname: an initial or two before it, then maybe a dot, "_" or "-", or a
+#: whole first name and one of those; after it, maybe one of those and then an initial or two or a
+#: whole first name, then maybe digits. Letters glued straight on are left out: "malinowskie" may be
+#: an adjective as much as a login.
 _LOGIN_BEFORE = re.compile(r"(?:[a-z]{1,2}[._-]?)?")
 _LOGIN_AFTER = re.compile(r"(?:[._-][a-z]{1,2})?\d*")
+_NO_LETTER = re.compile(r"[^a-z]")
 
 
-def logins_of(text: str, values: Iterable[tuple[str, str]]) -> list[str]:
-    """Return the words of `text` that are logins made of the surname of a known person.
+def login_surname(value: str) -> str | None:
+    """Return a surname as :func:`logins_of` looks it up, or None for what gives no login."""
+    return fold(value.lower()) if _gives_logins(value) else None
+
+
+def logins_of(text: str, surnames: Mapping[str, tuple[int, str]]) -> list[tuple[str, str]]:
+    """Return the words of `text` that are logins made of a known person's surname, and whose.
 
     A backup's settings an agent read held "user.name=Tomasz Malinowski" and the directory
     "/home/tmalinowski": the surname was masked, the login made of it went out. A word in
     lowercase that is a known surname of six letters or more with an initial, a dot, "_", "-" or
     digits around it, "tmalinowski", "t.malinowski", "malinowski85", is the person too, and so is
-    one of five letters with a dot, "_" or "-": "nowak_j". The surname alone in lowercase is left
-    as it is, since Zima, Kot or Wilk are ordinary words.
+    one of five letters with a dot, "_" or "-": "nowak_j". A whole first name may stand on either
+    side of such a mark: "tomasz.malinowski", "malinowski.tomasz". The surname alone in
+    lowercase is left as it is, since Zima, Kot or Wilk are ordinary words.
 
     Args:
         text: the text being masked.
-        values: the known values as ``(value, entity_type)``, the parts of names among them.
+        surnames: a surname as :func:`login_surname` gives it -> its place and its owner, such as
+            the person's token. Of two people a login may be made of, the first is its owner.
     """
-    surnames = {
-        fold(value.lower())
-        for value, entity_type in values
-        if entity_type == "PERSON" and value.isalpha() and len(value) >= MIN_SEPARATED_LOGIN_SURNAME
-    }
     if not surnames:
         return []
-    found: list[str] = []
+    found: list[tuple[str, str]] = []
     for match in _LOGIN.finditer(text):
         word = fold(match[0])
-        for surname in surnames:
-            at = word.find(surname)
-            if at < 0:
-                continue
-            before, after = word[:at], word[at + len(surname) :]
-            separated = before.endswith(_SEPARATORS) or after.startswith(_SEPARATORS)
-            if len(surname) < MIN_LOGIN_SURNAME and not separated:
-                continue
-            if (
-                (before or after)
-                and _LOGIN_BEFORE.fullmatch(before)
-                and _LOGIN_AFTER.fullmatch(after)
-            ):
-                found.append(match[0])
-                break
+        # The surnames a word may be made of are looked up: trying every known surname on every
+        # word took seconds in a list of 2000 people.
+        owners = [
+            surnames[surname]
+            for surname in _surnames_in_login(word)
+            if surname in surnames and _made_of(word, surname)
+        ]
+        if owners:
+            found.append((match[0], min(owners)[1]))
     return found
+
+
+def surnames_of(people: Mapping[str, str]) -> dict[str, tuple[int, str]]:
+    """Return what :func:`logins_of` looks surnames up in: a person's name or part -> its owner."""
+    surnames: dict[str, tuple[int, str]] = {}
+    for place, (name, owner) in enumerate(people.items()):
+        surname = login_surname(name)
+        if surname is not None:
+            surnames.setdefault(surname, (place, owner))
+    return surnames
+
+
+def _surnames_in_login(word: str) -> list[str]:
+    """Return every part of a folded word that :func:`_made_of` may take for its surname.
+
+    By :data:`_LOGIN_BEFORE` and :data:`_LOGIN_AFTER` it ends where a run of letters does, and
+    begins with the first run, after one or two letters of it, or with the second one.
+    """
+    first, *others = _NO_LETTER.split(word, maxsplit=2)
+    return [first, first[1:], first[2:], *others[:1]]
+
+
+def _gives_logins(value: str) -> bool:
+    return value.isalpha() and len(value) >= MIN_SEPARATED_LOGIN_SURNAME
+
+
+def _made_of(word: str, surname: str) -> bool:
+    """Whether a login is a surname with an initial, a separator or digits; both folded."""
+    at = word.find(surname)
+    if at < 0:
+        return False
+    before, after = word[:at], word[at + len(surname) :]
+    separated = before.endswith(_SEPARATORS) or after.startswith(_SEPARATORS)
+    if len(surname) < MIN_LOGIN_SURNAME and not separated:
+        return False
+    named = before[-1:] in _SEPARATORS and before[:-1] in NAME_FORMS  # "jan.wichrowski"
+    # "wichrowski.jan", "wichrowski_jan85"
+    then_named = after[:1] in _SEPARATORS and after[1:].rstrip("0123456789") in NAME_FORMS
+    return (
+        bool(before or after)
+        and (named or _LOGIN_BEFORE.fullmatch(before) is not None)
+        and (then_named or _LOGIN_AFTER.fullmatch(after) is not None)
+    )

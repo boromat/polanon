@@ -516,3 +516,37 @@ def test_the_polish_model_leaves_a_court_s_name_as_institutions_says(polish, cap
     masked = capsys.readouterr().out
     assert "<FIRMA_1>" in masked
     assert not any(word in masked for word in ("Sądu", "Rzeszow", "Wydział"))
+
+
+@pytest.mark.parametrize("options", [[], ["--restore", "--mapping", "mapping.json"], ["--json"]])
+def test_a_file_named_without_its_option_is_refused(options, tmp_path, monkeypatch, capsys):
+    """``polanon umowa.txt`` masked the name of the file, printed it and ended with 0."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "umowa.txt").write_text(TEXT, encoding="utf-8")
+    (tmp_path / "mapping.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_info:
+        main([*options, "umowa.txt"])
+    assert exit_info.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "name it with --file umowa.txt" in captured.err
+
+
+def test_words_that_are_no_file_are_masked_as_before(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "umowa.txt").write_text(TEXT, encoding="utf-8")
+    (tmp_path / "Kowalski").mkdir()
+    for words in (["Umowa", "umowa.txt"], ["Kowalski"], ["brak.txt"], ["x" * 5000], ["a\0b"]):
+        assert main(words) == 0
+        assert capsys.readouterr().out == " ".join(words) + "\n"
+    # The way the message gives to mask the name itself.
+    monkeypatch.setattr("sys.stdin", io.StringIO("umowa.txt"))
+    assert main([]) == 0
+    assert capsys.readouterr().out == "umowa.txt\n"
+
+
+def test_an_empty_file_is_named_not_answered_with_the_option_it_came_by(tmp_path, capsys):
+    path = tmp_path / "pusty.txt"
+    path.write_text(" \n", encoding="utf-8")
+    assert main(["--file", str(path)]) == 2
+    assert capsys.readouterr().err == f"nothing to mask: {path} holds no text\n"

@@ -1,0 +1,23 @@
+{"customer": {"id": 44120034}}
+{"order_id": 71120001, "customer": {"id": "44120035", "tier": "gold"}, "total": 149}
+{"klient": {"status": "aktywny", "id": 44120036}}
+{"pacjent": {"id": "K-77413", "oddzial": "B"}, "wizyta": {"id": 71120002}}
+{"customers": [{"id": 44120037, "tier": "gold"}, {"id": 44120038, "tier": "basic"}]}
+{"klienci": [{"id": 44120039}, {"id": 44120040}], "strona": 1}
+{"data": {"order": {"id": 71120003, "customer": {"address": {"id": 71120004}, "id": 44120041}}}}
+{"billingCustomer": {"id": 44120042, "group": {"id": 71120005}}}
+{"employee": {"id": "E-20418", "team": {"id": 71120006}}, "student": {"id": 44120043}}
+{"subscriber": {"tags": ["a", "b"], "ID": 44120044}}
+{"patient": {"note": "bed {12}", "id": 44120045}}
+{'customer': {'id': 44120046, 'active': True}}
+const order = {id: 71120007, customer: {id: 44120047, tier: "gold"}};
+params = {"customer": {"id": "44120048"}, "limit": 50}
+Odpowiedź API: {"abonent": {"id": 44120049}} i nic więcej.
+{"body": "{\"customer\": {\"tier\": \"gold\", \"id\": 44120050}}"}
+{
+  "invoice": {"id": 71120008},
+  "customer": {
+    "tier": "gold",
+    "id": 44120051
+  }
+}

@@ -1,0 +1,1652 @@
+{
+ "polanon": {
+  "Allowlist": {
+   "members": {
+    "allows": [
+     [
+      "fragment",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "drop_allowed": [
+     [
+      "spans",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "exempts": [
+     [
+      "entity_type",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "fragment",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "source",
+      "POSITIONAL_OR_KEYWORD",
+      ""
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "names",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "AnonymizationResult": {
+   "members": {
+    "judge_failed": null,
+    "judge_hits": null
+   },
+   "parameters": [
+    [
+     "original",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "anonymized",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "spans",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "judge_hits",
+     "POSITIONAL_OR_KEYWORD",
+     "0"
+    ],
+    [
+     "judge_failed",
+     "POSITIONAL_OR_KEYWORD",
+     "False"
+    ],
+    [
+     "entity_counts",
+     "POSITIONAL_OR_KEYWORD",
+     "<factory>"
+    ]
+   ]
+  },
+  "Anonymizer": {
+   "members": {
+    "anonymize": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      "None"
+     ]
+    ],
+    "anonymize_sync": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      "None"
+     ]
+    ],
+    "index_chunks": [
+     [
+      "chunks",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "store",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "lookup",
+      "KEYWORD_ONLY",
+      "True"
+     ]
+    ],
+    "mask_chunks": [
+     [
+      "chunks",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      "None"
+     ]
+    ],
+    "mask_query": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "store",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      "None"
+     ],
+     [
+      "lookup",
+      "KEYWORD_ONLY",
+      "True"
+     ]
+    ],
+    "restore": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "stream_restorer": [
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "sweep": [
+     [
+      "restored_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "mapping",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "turn": [
+     [
+      "known",
+      "KEYWORD_ONLY",
+      "()"
+     ],
+     [
+      "mapping",
+      "KEYWORD_ONLY",
+      "None"
+     ],
+     [
+      "unknown_blocks",
+      "KEYWORD_ONLY",
+      "raise"
+     ],
+     [
+      "plain_input",
+      "KEYWORD_ONLY",
+      "False"
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "guards",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "judge",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "enabled",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "judge_fallback",
+     "KEYWORD_ONLY",
+     "send_stage1"
+    ],
+    [
+     "allowlist",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "pseudonyms",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "institutions",
+     "KEYWORD_ONLY",
+     "readable"
+    ]
+   ]
+  },
+  "CASED_TOKEN_PATTERN": {},
+  "CompanyGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": []
+  },
+  "DEFAULT_ENABLED": {},
+  "DenylistGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": [
+    [
+     "terms",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "ENTITY_TYPES": {},
+  "Guard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "entity_types": null,
+    "name": null
+   },
+   "parameters": []
+  },
+  "InMemoryMappingStore": {
+   "members": {
+    "add": [
+     [
+      "entries",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "get": [
+     [
+      "tokens",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": []
+  },
+  "InternationalGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": []
+  },
+  "Judge": {
+   "members": {
+    "name": null,
+    "review": [
+     [
+      "masked_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": []
+  },
+  "JudgeError": {
+   "bases": [
+    "JudgeError",
+    "RuntimeError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "JudgeFallback": {
+   "members": {
+    "BLOCK": null,
+    "SEND_STAGE1": null
+   }
+  },
+  "JudgeFinding": {
+   "members": {
+    "reason": null
+   },
+   "parameters": [
+    [
+     "text",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "entity_type",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "reason",
+     "POSITIONAL_OR_KEYWORD",
+     ""
+    ]
+   ]
+  },
+  "MappingStore": {
+   "members": {
+    "add": [
+     [
+      "entries",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "get": [
+     [
+      "tokens",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "args",
+     "VAR_POSITIONAL",
+     null
+    ],
+    [
+     "kwargs",
+     "VAR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "MaskedChunks": {
+   "members": {},
+   "parameters": [
+    [
+     "texts",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mappings",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "MaskedTurn": {
+   "members": {
+    "counts": [],
+    "mapping": null,
+    "mask": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "mask_data": [
+     [
+      "value",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "default",
+      "KEYWORD_ONLY",
+      "None"
+     ]
+    ],
+    "mask_messages": [
+     [
+      "messages",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "restore": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "as_held",
+      "KEYWORD_ONLY",
+      "False"
+     ]
+    ],
+    "restore_data": [
+     [
+      "value",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "as_held",
+      "KEYWORD_ONLY",
+      "False"
+     ]
+    ],
+    "stream_restorer": [],
+    "sweep": [
+     [
+      "restored_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "unknown_tokens": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "anonymizer",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "known",
+     "KEYWORD_ONLY",
+     "()"
+    ],
+    [
+     "mapping",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "unknown_blocks",
+     "KEYWORD_ONLY",
+     "raise"
+    ],
+    [
+     "plain_input",
+     "KEYWORD_ONLY",
+     "False"
+    ]
+   ]
+  },
+  "MaskingUnavailableError": {
+   "bases": [
+    "MaskingUnavailableError",
+    "RuntimeError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "MockJudge": {
+   "members": {
+    "name": null,
+    "review": [
+     [
+      "masked_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "phrases",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "fail",
+     "POSITIONAL_OR_KEYWORD",
+     "False"
+    ]
+   ]
+  },
+  "NerModelUnavailableError": {
+   "bases": [
+    "NerModelUnavailableError",
+    "MaskingUnavailableError",
+    "RuntimeError",
+    "ModuleNotFoundError",
+    "ImportError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "PersonNameGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": []
+  },
+  "PseudonymCollisionError": {
+   "bases": [
+    "PseudonymCollisionError",
+    "RuntimeError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "Pseudonyms": {
+   "members": {
+    "allocate": [
+     [
+      "value",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "entity_type",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "taken",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "collisions": null,
+    "fingerprint": [
+     [
+      "value",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "entity_type",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "key_id": null,
+    "record_collision": [
+     [
+      "token",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "owner",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "settings": null,
+    "token": [
+     [
+      "value",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "entity_type",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "key",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "scope",
+     "KEYWORD_ONLY",
+     ""
+    ],
+    [
+     "digits",
+     "KEYWORD_ONLY",
+     "12"
+    ],
+    [
+     "collisions",
+     "KEYWORD_ONLY",
+     "None"
+    ]
+   ]
+  },
+  "RegexGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": []
+  },
+  "SecretsGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": []
+  },
+  "Span": {
+   "members": {
+    "length": null,
+    "score": null,
+    "source": null
+   },
+   "parameters": [
+    [
+     "start",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "end",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "entity_type",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "score",
+     "POSITIONAL_OR_KEYWORD",
+     "1.0"
+    ],
+    [
+     "source",
+     "POSITIONAL_OR_KEYWORD",
+     "guard"
+    ]
+   ]
+  },
+  "StoredValue": {
+   "members": {},
+   "parameters": [
+    [
+     "value",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "fingerprint",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "StreamRestorer": {
+   "members": {
+    "feed": [
+     [
+      "chunk",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "flush": []
+   },
+   "parameters": [
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "escape",
+     "KEYWORD_ONLY",
+     "None"
+    ]
+   ]
+  },
+  "SweepReport": {
+   "members": {
+    "is_clean": null
+   },
+   "parameters": [
+    [
+     "unknown_tokens",
+     "POSITIONAL_OR_KEYWORD",
+     "<factory>"
+    ],
+    [
+     "new_spans",
+     "POSITIONAL_OR_KEYWORD",
+     "<factory>"
+    ]
+   ]
+  },
+  "TOKEN_PATTERN": {},
+  "WELL_KNOWN_NAMES": {},
+  "arbiter_available": {
+   "parameters": [
+    [
+     "fastpdn_dir",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  },
+  "default_guards": {
+   "parameters": [
+    [
+     "denylist",
+     "KEYWORD_ONLY",
+     "()"
+    ],
+    [
+     "with_ner",
+     "KEYWORD_ONLY",
+     "True"
+    ],
+    [
+     "spacy_model",
+     "KEYWORD_ONLY",
+     "pl_core_news_md"
+    ],
+    [
+     "mode",
+     "KEYWORD_ONLY",
+     "normal"
+    ],
+    [
+     "ml_filter",
+     "KEYWORD_ONLY",
+     "True"
+    ],
+    [
+     "arbiter",
+     "KEYWORD_ONLY",
+     "False"
+    ],
+    [
+     "fastpdn_dir",
+     "KEYWORD_ONLY",
+     "None"
+    ]
+   ]
+  },
+  "leaked_tokens": {
+   "parameters": [
+    [
+     "payload",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "mask_known_values": {
+   "parameters": [
+    [
+     "text",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "merge_spans": {
+   "parameters": [
+    [
+     "spans",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "text",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  },
+  "ner_available": {
+   "parameters": [
+    [
+     "spacy_model",
+     "POSITIONAL_OR_KEYWORD",
+     "pl_core_news_md"
+    ]
+   ]
+  },
+  "stored_mapping": {
+   "parameters": [
+    [
+     "store",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "texts",
+     "VAR_POSITIONAL",
+     null
+    ]
+   ]
+  },
+  "sweep": {
+   "parameters": [
+    [
+     "restored_text",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "guards",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "enabled",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "allowlist",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "institutions",
+     "KEYWORD_ONLY",
+     "readable"
+    ]
+   ]
+  },
+  "token_for": {
+   "parameters": [
+    [
+     "entity_type",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "n",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "token_instructions": {
+   "parameters": [
+    [
+     "language",
+     "POSITIONAL_OR_KEYWORD",
+     "pl"
+    ]
+   ]
+  },
+  "tokens_in": {
+   "parameters": [
+    [
+     "texts",
+     "VAR_POSITIONAL",
+     null
+    ]
+   ]
+  }
+ },
+ "polanon.docs": {
+  "IMAGE_TOO_LARGE": {},
+  "MASKABLE_SUFFIXES": {},
+  "MAX_CHARS": {},
+  "OCR_UNAVAILABLE": {},
+  "SUPPORTED_SUFFIXES": {},
+  "TRUNCATION_MARKER": {},
+  "TextFormat": {},
+  "UNPACKS_TOO_LARGE": {},
+  "UNREADABLE": {},
+  "UNSUPPORTED": {},
+  "UnsupportedFileError": {
+   "bases": [
+    "UnsupportedFileError",
+    "ValueError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "extract_text": {
+   "parameters": [
+    [
+     "path",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "max_chars",
+     "KEYWORD_ONLY",
+     "200000"
+    ]
+   ]
+  },
+  "mask_file": {
+   "parameters": [
+    [
+     "src",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "dst",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "anonymizer",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  },
+  "mask_files": {
+   "parameters": [
+    [
+     "paths",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "out_dir",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "anonymizer",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "text_format",
+     "KEYWORD_ONLY",
+     "txt"
+    ]
+   ]
+  },
+  "masked_name": {
+   "parameters": [
+    [
+     "path",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "text_format",
+     "POSITIONAL_OR_KEYWORD",
+     "txt"
+    ]
+   ]
+  },
+  "ocr": {}
+ },
+ "polanon.gateway.app": {
+  "Gateway": {
+   "members": {
+    "aclose": []
+   },
+   "parameters": [
+    [
+     "anonymizer",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "config",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "transport",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "build",
+     "KEYWORD_ONLY",
+     "None"
+    ]
+   ]
+  },
+  "GatewayConfig": {
+   "members": {
+    "cors_origins": null,
+    "extension_token": null,
+    "gateway_key": null,
+    "instructions": null,
+    "max_body": null,
+    "pii_map": null,
+    "timeout": null,
+    "unsupported": null,
+    "upstream": null,
+    "upstream_key": null,
+    "workers": null
+   },
+   "parameters": [
+    [
+     "upstream",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "upstream_key",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "gateway_key",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "instructions",
+     "POSITIONAL_OR_KEYWORD",
+     "pl"
+    ],
+    [
+     "unsupported",
+     "POSITIONAL_OR_KEYWORD",
+     "refuse"
+    ],
+    [
+     "max_body",
+     "POSITIONAL_OR_KEYWORD",
+     "10485760"
+    ],
+    [
+     "timeout",
+     "POSITIONAL_OR_KEYWORD",
+     "600.0"
+    ],
+    [
+     "pii_map",
+     "POSITIONAL_OR_KEYWORD",
+     "False"
+    ],
+    [
+     "workers",
+     "POSITIONAL_OR_KEYWORD",
+     "1"
+    ],
+    [
+     "cors_origins",
+     "POSITIONAL_OR_KEYWORD",
+     "()"
+    ],
+    [
+     "extension_token",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  },
+  "cors_origin": {
+   "parameters": [
+    [
+     "value",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  }
+ },
+ "polanon.guards.arbiter": {
+  "ADDED_SCORE": {},
+  "ADDED_SOURCE": {},
+  "ArbiterGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": [
+    [
+     "fastpdn_dir",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ],
+    [
+     "cache_texts",
+     "KEYWORD_ONLY",
+     "20000"
+    ],
+    [
+     "threads",
+     "KEYWORD_ONLY",
+     "None"
+    ],
+    [
+     "fastpdn",
+     "KEYWORD_ONLY",
+     "None"
+    ]
+   ]
+  },
+  "DEFAULT_DIRECTORY": {},
+  "SPACY_MODEL": {},
+  "describe": {
+   "parameters": [
+    [
+     "span",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "info",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "text",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "fastpdn_type": {
+   "parameters": [
+    [
+     "group",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "polish_runs": {
+   "parameters": [
+    [
+     "piece",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "probability": {
+   "parameters": [
+    [
+     "on",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "categories",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "context",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "kind",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "vector",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  }
+ },
+ "polanon.guards.ner": {
+  "CACHE_TEXTS": {},
+  "CHUNK_CHARS": {},
+  "LABEL_MAP": {},
+  "LABEL_STOPWORDS": {},
+  "NAME_FORMS": {},
+  "NER_SCORE": {},
+  "NerGuard": {
+   "members": {
+    "detect": [
+     [
+      "text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ],
+     [
+      "enabled",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ],
+    "name": null
+   },
+   "parameters": [
+    [
+     "spacy_model",
+     "POSITIONAL_OR_KEYWORD",
+     "pl_core_news_md"
+    ],
+    [
+     "cache_texts",
+     "POSITIONAL_OR_KEYWORD",
+     "20000"
+    ],
+    [
+     "mode",
+     "POSITIONAL_OR_KEYWORD",
+     "normal"
+    ],
+    [
+     "ml_filter",
+     "POSITIONAL_OR_KEYWORD",
+     "True"
+    ]
+   ]
+  },
+  "SOFTWARE_WORDS": {},
+  "SUPPORTED": {}
+ },
+ "polanon.judge": {
+  "OllamaJudge": {
+   "members": {
+    "name": null,
+    "review": [
+     [
+      "masked_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "base_url",
+     "POSITIONAL_OR_KEYWORD",
+     "http://localhost:11434"
+    ],
+    [
+     "model",
+     "POSITIONAL_OR_KEYWORD",
+     "qwen2.5:1.5b"
+    ],
+    [
+     "timeout",
+     "POSITIONAL_OR_KEYWORD",
+     "20.0"
+    ],
+    [
+     "client",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  },
+  "RemoteJudge": {
+   "members": {
+    "name": null,
+    "review": [
+     [
+      "masked_text",
+      "POSITIONAL_OR_KEYWORD",
+      null
+     ]
+    ]
+   },
+   "parameters": [
+    [
+     "base_url",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "api_key",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "model",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "timeout",
+     "POSITIONAL_OR_KEYWORD",
+     "20.0"
+    ],
+    [
+     "client",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  }
+ },
+ "polanon.keyfile": {
+  "CorruptKeyFileError": {
+   "bases": [
+    "CorruptKeyFileError",
+    "KeyFileError",
+    "ValueError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "KeyFileError": {
+   "bases": [
+    "KeyFileError",
+    "ValueError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "MAGIC": {},
+  "UnsupportedKeyFileError": {
+   "bases": [
+    "UnsupportedKeyFileError",
+    "KeyFileError",
+    "ValueError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "VERSION": {},
+  "WrongPasswordError": {
+   "bases": [
+    "WrongPasswordError",
+    "KeyFileError",
+    "ValueError",
+    "Exception",
+    "BaseException"
+   ]
+  },
+  "load_mapping": {
+   "parameters": [
+    [
+     "path",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "password",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "save_mapping": {
+   "parameters": [
+    [
+     "mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "path",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "password",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  }
+ },
+ "polanon.policy": {
+  "CASED_TOKEN_PATTERN": {},
+  "ENTITY_TYPES": {},
+  "LABEL_TO_ENTITY": {},
+  "MODES": {},
+  "SURNAME": {},
+  "TOKEN_PATTERN": {},
+  "check_mode": {
+   "parameters": [
+    [
+     "mode",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "enabled_entities": {
+   "parameters": [
+    [
+     "policy_csv",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "entity_type_for_token": {
+   "parameters": [
+    [
+     "token",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "entity_type_named": {
+   "parameters": [
+    [
+     "name",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "token_for": {
+   "parameters": [
+    [
+     "entity_type",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "n",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  }
+ },
+ "polanon.report": {
+  "FIELDS": {},
+  "RESTORED_TOKEN_PATTERN": {},
+  "Replacement": {
+   "members": {},
+   "parameters": [
+    [
+     "token",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "entity_type",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "original",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "occurrences",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "ReplacementReport": {
+   "members": {
+    "to_csv": [],
+    "to_json": []
+   },
+   "parameters": [
+    [
+     "rows",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ]
+   ]
+  },
+  "replacement_report": {
+   "parameters": [
+    [
+     "result_or_mapping",
+     "POSITIONAL_OR_KEYWORD",
+     null
+    ],
+    [
+     "masked_text",
+     "POSITIONAL_OR_KEYWORD",
+     "None"
+    ]
+   ]
+  }
+ }
+}

@@ -1,0 +1,273 @@
+{
+  "source": "documents/slepy_firmy.txt",
+  "entities": [
+    {
+      "value": "Zakłady Mechaniczne Torwald Sp. z o.o.",
+      "type": "ORG"
+    },
+    {
+      "value": "ul. Hutnicza 48",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "41-808",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Zabrze",
+      "type": "LOCATION"
+    },
+    {
+      "value": "000-27-15-393",
+      "type": "NIP"
+    },
+    {
+      "value": "999997560",
+      "type": "REGON"
+    },
+    {
+      "value": "0009417382",
+      "type": "KRS"
+    },
+    {
+      "value": "0002715393",
+      "type": "NIP"
+    },
+    {
+      "value": "Wojciech Gradowski",
+      "type": "PERSON"
+    },
+    {
+      "value": "Mebloryt s.c.",
+      "type": "ORG"
+    },
+    {
+      "value": "D. Pawlaczyk",
+      "type": "PERSON"
+    },
+    {
+      "value": "R. Sobierański",
+      "type": "PERSON"
+    },
+    {
+      "value": "ul. Tartaczna 5A",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "63-600",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Kępno",
+      "type": "LOCATION"
+    },
+    {
+      "value": "0002038478",
+      "type": "NIP"
+    },
+    {
+      "value": "999996483",
+      "type": "REGON"
+    },
+    {
+      "value": "62 782 41 06",
+      "type": "PHONE"
+    },
+    {
+      "value": "Poznaniu",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Agrovendis Spółka Akcyjna",
+      "type": "ORG"
+    },
+    {
+      "value": "Lesznie",
+      "type": "LOCATION"
+    },
+    {
+      "value": "64-100",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "al. Konstytucji 3 Maja 17",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "0009283651",
+      "type": "KRS"
+    },
+    {
+      "value": "000 18 42 600",
+      "type": "NIP"
+    },
+    {
+      "value": "999993823",
+      "type": "REGON"
+    },
+    {
+      "value": "Elżbietę Kuczmę",
+      "type": "PERSON"
+    },
+    {
+      "value": "Piotrem Harasimem",
+      "type": "PERSON"
+    },
+    {
+      "value": "Harasim Transport Piotr Harasim",
+      "type": "ORG"
+    },
+    {
+      "value": "ul. Polna 112",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "62-030",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Luboń",
+      "type": "LOCATION"
+    },
+    {
+      "value": "0002518362",
+      "type": "NIP"
+    },
+    {
+      "value": "999992918",
+      "type": "REGON"
+    },
+    {
+      "value": "0009650274",
+      "type": "KRS"
+    },
+    {
+      "value": "RDF/618204/26/357",
+      "type": "CASE_NUMBER"
+    },
+    {
+      "value": "99999373400005",
+      "type": "REGON"
+    },
+    {
+      "value": "0003947088",
+      "type": "NIP"
+    },
+    {
+      "value": "FARMALUX DYSTRYBUCJA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ SPÓŁKA KOMANDYTOWA",
+      "type": "ORG"
+    },
+    {
+      "value": "PIASECZNO",
+      "type": "LOCATION"
+    },
+    {
+      "value": "ul. PUŁAWSKA 318, lok. 6",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "05-500",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Studio Kreda sp. z o.o. sp.k.",
+      "type": "ORG"
+    },
+    {
+      "value": "Plac Wolności 8/12",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "90-004",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Łódź",
+      "type": "LOCATION"
+    },
+    {
+      "value": "000-204-18-65",
+      "type": "NIP"
+    },
+    {
+      "value": "Natalia Cichosz",
+      "type": "PERSON"
+    },
+    {
+      "value": "biuro@studiokreda.example.pl",
+      "type": "EMAIL"
+    },
+    {
+      "value": "99999680400022",
+      "type": "REGON"
+    },
+    {
+      "value": "999993800",
+      "type": "REGON"
+    },
+    {
+      "value": "0003062711",
+      "type": "NIP"
+    },
+    {
+      "value": "Hydropomp Serwis S.A.",
+      "type": "ORG"
+    },
+    {
+      "value": "Wrocław",
+      "type": "LOCATION"
+    },
+    {
+      "value": "ul. Krzemowa 21",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "0009738416",
+      "type": "KRS"
+    },
+    {
+      "value": "Fundacji Zielony Próg",
+      "type": "ORG"
+    },
+    {
+      "value": "Artur Lisiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "0009502967",
+      "type": "KRS"
+    },
+    {
+      "value": "Bruktech Invest sp. z o.o. w likwidacji",
+      "type": "ORG"
+    },
+    {
+      "value": "0009164058",
+      "type": "KRS"
+    },
+    {
+      "value": "0001736217",
+      "type": "NIP"
+    },
+    {
+      "value": "999991735",
+      "type": "REGON"
+    },
+    {
+      "value": "Grażyna Stachurska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Rzeszowa",
+      "type": "LOCATION"
+    },
+    {
+      "value": "0009871530",
+      "type": "KRS"
+    },
+    {
+      "value": "999992947",
+      "type": "REGON"
+    }
+  ]
+}

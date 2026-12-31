@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from polanon import Anonymizer
+from polanon import Anonymizer, default_guards
 from polanon.guards.international import InternationalGuard
 from polanon.guards.recognizers_pl import (
     RegexGuard,
@@ -2361,3 +2361,223 @@ def test_coordinates_ksef_numbers_and_case_references_are_masked_by_default():
     assert result.anonymized == (
         "Pozycja GPS <GPS_1>, faktura KSeF <KSEF_1>, znak sprawy <ZNAK_SPRAWY_1>."
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "gps(geograficzn1" * 22,  # each repeat doubled the time: 5 s for these 352 characters
+        "gps(geograficzn1" * 5_000,
+        "gps geograficzngps" * 5_000,
+        "gps " * 20_000,
+        "gps" + " " * 5_000 + "x",
+    ],
+)
+def test_the_label_of_coordinates_is_read_in_linear_time(text):
+    started = time.perf_counter()
+    RegexGuard().detect(text, {"COORDINATES"})
+    assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "GPS: ",
+        "współrzędne geograficzne GPS (WGS84): ",
+        "współrzędne geograficzne",
+        "lokalizacja (geogr.) - ",
+        "GPS = [ ",
+        "współrzędne\n(",
+    ],
+)
+def test_coordinates_are_found_after_every_form_of_their_label(label):
+    text = label + "50,0413 21,9990"
+    spans = RegexGuard().detect(text, {"COORDINATES"})
+    assert [text[span.start : span.end] for span in spans] == ["50,0413 21,9990"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(
+            label + " " * 16_000 + end
+            for label in (
+                "Contact",
+                "adres",
+                'birth_date"',
+                "Moms",
+                "MVA/ IVA",
+                "nasz znak",
+                "St Nr.",
+            )
+            for end in ("", "brak")
+        ),
+        *(
+            label + " " * 16_000
+            for label in ("Bankgiro nr.", "Plusgiro nr", "Cell", "Company No", "A/C.", "Sort Code")
+        ),
+        *(label + " " * 16_000 for label in ("ABA", "code postal", "Długa 5")),
+        *(
+            label + gap * 16_000
+            for gap in " \n"
+            for label in (
+                "nr akt",
+                "sprawa egzekucyjna nr",
+                "driver's licence",
+                "VIN",
+                "dz. ewid. nr",
+                "PIN",
+                "rep. A",
+                "KSeF",
+                "księga wieczysta KW numer",
+            )
+        ),
+        "Dr " * 5_000,
+        "KW\n" * 5_000,
+        "\\" * 16_000,
+        "".join(f"Adres{' ' * 160}brak\nContact{' ' * 160}brak\n" for _ in range(200)),
+    ],
+)
+def test_a_label_before_a_long_run_of_spaces_is_read_in_linear_time(text):
+    """`\\s*[:-]?\\s*` shared a run of spaces out between its two halves in every way: "Contact" and
+    4 KB of spaces took 4 s, and a table padded with spaces, as a PDF gives it, seconds."""
+    started = time.perf_counter()
+    Anonymizer(default_guards(with_ner=False)).anonymize_sync(text)
+    assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("text", "phones"),
+    [
+        ("Budżet wynosi 123 456 789 zł, tel. 601 234 567.", ["601 234 567"]),
+        ("Kwota: 123456789 EUR; Jan 601234567 PLN 1500", ["601234567"]),
+        ("Populacja: 123 456 789 osób, 601 234 567 osoba kontaktowa", ["601 234 567"]),
+        ("Obrót 123 456 789 PLN, tel.: 601 234 567 zł 50", ["601 234 567"]),
+        (
+            "Dług 123 456 789 €, 601-234-567 zł, +48 602 234 567 zł",
+            ["601-234-567", "+48 602 234 567"],
+        ),
+        ("Kapitał 123 456 789 złotych, 601 234 567 złożył wniosek", ["601 234 567"]),
+    ],
+)
+def test_an_amount_or_a_count_is_no_phone_and_a_phone_beside_it_still_is(text, phones):
+    """Any nine digits were a phone, so a report lost its amounts to <TELEFON_1>."""
+    spans = RegexGuard().detect(text, {"PHONE"})
+    assert [text[s.start : s.end] for s in spans] == phones
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Imię\tTelefon\tWaluta\nJan\t601234567\tPLN\nEwa\t602234567\tEUR",
+        "telefon kontaktowy 601 234 567 zł",
+        "Tel. do Jana: 601 234 567 osób",
+        "Kontakt: Jan Nowak, 601 234 567 zł",
+        "Zadzwoń pod 601 234 567 euro",
+        "Jan,601234567,50 zł",
+    ],
+)
+def test_a_phone_in_the_column_before_a_currency_or_after_a_label_is_no_amount(text):
+    """The rule for amounts let these out in clear, which the code before it had not."""
+    found = {text[s.start : s.end] for s in RegexGuard().detect(text, {"PHONE"})}
+    assert found == set(re.findall(r"60[12] ?234 ?567", text))
+
+
+def test_eight_digits_are_a_date_only_after_a_birth_label():
+    text = "Data urodzenia: 19850312, partia 19850312"
+    spans = RegexGuard().detect(text, {"BIRTH_DATE", "DATE"})
+    assert [(s.start, s.entity_type) for s in spans] == [(16, "BIRTH_DATE")]
+
+
+# --- birth dates under a heading ---
+
+
+def _birth_dates(text):
+    spans = RegexGuard().detect(text, {"BIRTH_DATE"})
+    return [text[span.start : span.end] for span in sorted(spans)]
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Data urodzenia",
+        "DATA URODZENIA (rrrr-mm-dd)",
+        "Data ur.",
+        "Urodzony",
+        "date_of_birth",
+        "DOB",
+    ],
+)
+def test_dates_under_a_heading_of_birth_dates_are_found(heading):
+    text = (
+        f"Klient\t{heading}\tData umowy\r\n"
+        "A\t1985-03-12\t2024-01-02\r\n"
+        "B\t12.03.86\t2024-01-03\r\n"
+        "Razem\r\n"
+        "C\tbrak\t2024-01-04\r\n"
+        "\t1987-03-12 00:00:00\t2024-01-05\r\n"
+        "D\t1988/03/12\r\n"
+    )
+    assert _birth_dates(text) == ["1985-03-12", "12.03.86", "1987-03-12", "1988/03/12"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Data urodzenia\tMiasto\n\nKlient\tMiasto\n1985-03-12\tRadom",
+        "Klient\tData urodzenia\nFaktura\tData wystawienia\n1/24\t2024-05-06",
+        "Klient\tData umowy\nA\t2024-05-06",
+        "Data urodzenia\n1985\n",
+    ],
+)
+def test_only_the_dates_under_the_heading_are_birth_dates(text):
+    assert _birth_dates(f"Data urodzenia\tKlient\n1979-11-05\tA\n\n{text}") == ["1979-11-05"]
+
+
+def test_a_long_table_is_read_in_linear_time():
+    import time
+
+    def took(rows):
+        text = "Klient\tData urodzenia\n" + "A\t1985-03-12\n" * rows
+        began = time.perf_counter()
+        assert len(_birth_dates(text)) == rows
+        return time.perf_counter() - began
+
+    assert min(took(8000) for _ in range(3)) < 10 * min(took(2000) for _ in range(3))
+
+
+@pytest.mark.parametrize(
+    ("text", "towns"),
+    [
+        ("Miasto Radom", ["Radom"]),
+        ("MIASTO RADOM\n", ["RADOM"]),
+        ("Miejscowość Kędzierzyn-Koźle\r\nKraj Polska", ["Kędzierzyn-Koźle"]),
+        ("Miejsce urodzenia Łódź", ["Łódź"]),
+        ("Imię Szczepan\nMiasto Karlino\nTelefon 601 234 567", ["Karlino"]),
+        ("Ulica Lipowa 5, Miasto Nowy Sącz, Kod pocztowy 33-300", ["Nowy Sącz"]),
+        ("Miasto Karlino; Nr domu 5", ["Karlino"]),
+    ],
+)
+def test_a158_a_town_in_a_field_without_its_colon_is_masked(text, towns):
+    assert _found(text, "LOCATION") == towns
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Miasto Radom ogłosiło przetarg na remont ulic.",
+        "Wczoraj miasto Radom, jak co roku, ogłosiło przetarg.",
+        "Zamawiający: Miasto Radom",
+        "Zamawiający\nMiasto Radom\nul. Lipowa 5",
+        "Miasto Radom\nNIP 1234563218",
+        "Miasto Radom, reprezentowane przez Prezydenta Miasta",
+        "Partnerzy: Gmina Karlino, Miasto Radom, Powiat Lipski",
+        "Miasto Kobiet",
+        "Zobacz wystawę, Miasto Radom",
+        "Miasto Radom, wczoraj wieczorem",
+        "Miasto Kobiet\nFilm trwa dwie godziny.",
+        "City Hall\nPhone 601 234 567",
+    ],
+)
+def test_a158_an_office_a_title_and_a_sentence_are_no_field(text):
+    assert _found(text, "LOCATION") == []

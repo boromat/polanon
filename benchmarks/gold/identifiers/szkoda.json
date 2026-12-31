@@ -1,0 +1,16 @@
+{
+  "source": "identifiers/szkoda.txt",
+  "entities": [
+    {"value": "PL2025031744", "type": "CUSTOMER_NUMBER"},
+    {"value": "1029384756", "type": "CONTRACT_NUMBER"},
+    {"value": "AC-77120093", "type": "CONTRACT_NUMBER"},
+    {"value": "40018822", "type": "CUSTOMER_NUMBER"},
+    {"value": "Halina Morawska", "type": "PERSON"},
+    {"value": "DR/BAX nr 7120045", "type": "DOCUMENT_NUMBER"},
+    {"value": "WVW ZZZ 1KZ BW 104 217", "type": "VIN"},
+    {"value": "wvwzzz1kzbw104217", "type": "VIN"},
+    {"value": "04417/19/2602", "type": "DRIVING_LICENCE"},
+    {"value": "05518/15/2602", "type": "DRIVING_LICENCE"},
+    {"value": "WX 4417K", "type": "PLATE"}
+  ]
+}

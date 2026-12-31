@@ -1,0 +1,31 @@
+{
+  "source": "trade/handel.txt",
+  "entities": [
+    {"value": "FV/2026/03/0417", "type": "BUSINESS_DOCUMENT"},
+    {"value": "KOR/12/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "ZAM-2026-0418", "type": "BUSINESS_DOCUMENT"},
+    {"value": "WZ 441/03/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "27/2026/MAG", "type": "BUSINESS_DOCUMENT"},
+    {"value": "004417", "type": "BUSINESS_DOCUMENT"},
+    {"value": "OF/88/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "PF 19/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "4419/TR/26", "type": "BUSINESS_DOCUMENT"},
+    {"value": "PL-7741902", "type": "BUSINESS_DOCUMENT"},
+    {"value": "31/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "5/IV/2026", "type": "BUSINESS_DOCUMENT"},
+    {"value": "INV-20417", "type": "BUSINESS_DOCUMENT"},
+    {"value": "4500417733", "type": "BUSINESS_DOCUMENT"},
+    {"value": "CN-551", "type": "BUSINESS_DOCUMENT"},
+    {"value": "RE-2026-1187", "type": "BUSINESS_DOCUMENT"},
+    {"value": "B-90412", "type": "BUSINESS_DOCUMENT"},
+    {"value": "LS 77120", "type": "BUSINESS_DOCUMENT"},
+    {"value": "F2026-0093", "type": "BUSINESS_DOCUMENT"},
+    {"value": "BL-3310", "type": "BUSINESS_DOCUMENT"},
+    {"value": "88213", "type": "BUSINESS_DOCUMENT"},
+    {"value": "118/A", "type": "BUSINESS_DOCUMENT"},
+    {"value": "A-2026/77", "type": "BUSINESS_DOCUMENT"},
+    {"value": "250100417", "type": "BUSINESS_DOCUMENT"},
+    {"value": "OBJ-6612", "type": "BUSINESS_DOCUMENT"},
+    {"value": "3317/26", "type": "BUSINESS_DOCUMENT"}
+  ]
+}

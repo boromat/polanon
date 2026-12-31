@@ -13,6 +13,8 @@ times: a 3 MB file can hold a gigabyte. python-docx parses the whole document, a
 whole table of shared strings, before the first paragraph or row can be read, at about eight and
 three times the size of that XML in memory. So the sizes the archive declares are checked first,
 and a file that would unpack past `MAX_PARSED_XML_BYTES` or `MAX_UNPACKED_BYTES` is refused unread.
+So is one that asks for far more than it holds, such as a table cell a billion columns wide; see
+:mod:`polanon.docs._cells`.
 
 Reading PDF, DOCX and XLSX files needs the ``docs`` extra, ``pip install "polanon[docs]"``; scans
 and photos need OCR as well, see :mod:`polanon.docs.ocr`. Plain text, CSV and JSON need nothing
@@ -29,12 +31,24 @@ import io
 import itertools
 import json
 import logging
+import threading
 import zipfile
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
-from polanon.docs import ocr
+from polanon.docs import _docx_text, _json, _pdf, ocr
+from polanon.docs._cells import (
+    MAX_TEXT_CHARS,
+    NEARBY,
+    Labels,
+    TooMuchError,
+    check_document,
+    quiet,
+    with_joined_boxes,
+)
+from polanon.types import MaskingUnavailableError, as_path
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +58,9 @@ PDF_MARKER = b"%PDF-"
 #: How many characters :func:`extract_text` keeps unless told otherwise.
 MAX_CHARS = 200_000
 TRUNCATION_MARKER = "\n\n[... dokument skrócony / document truncated ...]"
+#: What a page of a PDF that is a picture reads as when OCR is not installed and other pages have
+#: text.
+UNREAD_PAGE_MARKER = "[... strona jest obrazem, nie odczytano / page is a picture, not read ...]"
 
 #: Why an :class:`UnsupportedFileError` was raised. Its message is one of these and nothing else,
 #: so a program can tell the cases apart and say so in its user's language.
@@ -62,7 +79,19 @@ MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 #: Cells of a workbook walked through, empty ones included, before the rest is left out. A row
 #: that names one cell in column A and one in XFD is still padded in between; this bounds the time
 #: such a file takes, since its size does not. A real export of 200,000 characters has far fewer.
+#: A DOCX whose tables have more, which takes a hostile file, is refused.
 MAX_XLSX_CELLS = 2_000_000
+
+
+#: What to do about each reason, in English, for a log or a terminal.
+_WHAT_TO_DO = {
+    UNREADABLE: "the file is damaged, protected with a password, or not what its name says: open "
+    "it in its own program and save it again, without a password",
+    OCR_UNAVAILABLE: 'it is a scan, and OCR is not installed: pip install "polanon[ocr]", and '
+    "tesseract with its Polish language data",
+    UNPACKS_TOO_LARGE: "it unpacks to more than polanon reads: split it into smaller files",
+    IMAGE_TOO_LARGE: "its picture has more pixels than OCR reads: scan it at a lower resolution",
+}
 
 
 class UnsupportedFileError(ValueError):
@@ -76,6 +105,7 @@ class UnsupportedFileError(ValueError):
         reason: the same reason, for a program to compare.
         filename: the file, named as it was given, where the function that raised it knows it,
             as :class:`OSError` names one.
+        hint: what to do about it, in English. A traceback shows it under the reason, as a note.
     """
 
     def __init__(self, reason: str, filename: str | None = None) -> None:
@@ -83,14 +113,23 @@ class UnsupportedFileError(ValueError):
         super().__init__(reason)
         self.reason = reason
         self.filename = filename
+        self.hint = _hint(reason)
+        if self.hint:
+            self.add_note(self.hint)
+
+
+def _hint(reason: str) -> str:
+    if reason == UNSUPPORTED:
+        return f"polanon reads {', '.join(sorted(SUPPORTED_SUFFIXES))} files: save it as one"
+    return _WHAT_TO_DO.get(reason, "")
 
 
 @contextlib.contextmanager
 def naming(path: Path) -> Iterator[None]:
-    """Name the file in an :class:`UnsupportedFileError` raised while it is read or masked."""
+    """Name the file in the error raised while it is read or masked, in its ``filename``."""
     try:
         yield
-    except UnsupportedFileError as exc:
+    except (UnsupportedFileError, MaskingUnavailableError) as exc:
         if exc.filename is None:
             exc.filename = str(path)
         raise
@@ -106,7 +145,13 @@ def extract_text(path: str | Path, *, max_chars: int | None = MAX_CHARS) -> str:
 
     Returns:
         The document as text: the pages of a PDF headed with their numbers, the sheets of a
-        workbook with their names, the cells of a row and of a CSV line apart by tabs.
+        workbook with their names, the cells of a row and of a CSV line apart by tabs. A DOCX comes
+        in its own order, with its headers, footers and notes at the end; text that was deleted
+        while changes were tracked, comments and properties are not in it. A PDF comes with the
+        fields of its form and the notes on its pages.
+
+    What a file shows and this does not read, such as a chart in a DOCX, or a page that is a picture
+    where OCR is not installed, is said in a warning in the log, and such a page in the text too.
 
     Raises:
         UnsupportedFileError: for a suffix no reader takes (:data:`UNSUPPORTED`), a file its
@@ -115,8 +160,18 @@ def extract_text(path: str | Path, *, max_chars: int | None = MAX_CHARS) -> str:
             (:data:`OCR_UNAVAILABLE`) or its picture is too large (:data:`IMAGE_TOO_LARGE`).
         ModuleNotFoundError: for a PDF, DOCX or XLSX file without the ``docs`` extra.
         OSError: when the file cannot be opened at all.
+        TypeError: for a `path` that is no path, and a `max_chars` that is no whole number.
+        ValueError: for a `max_chars` below zero, which cut the end of the text off.
     """
-    path = Path(path)
+    path = as_path("path", path)
+    if max_chars is not None:
+        if not isinstance(max_chars, int):
+            raise TypeError(
+                "max_chars is a number of characters, or None for all of them, not "
+                f"{type(max_chars).__name__}"
+            )
+        if max_chars < 0:
+            raise ValueError(f"max_chars is zero or more, or None for no limit, not {max_chars}")
     suffix = path.suffix.lower()
     with naming(path):
         extractor = _EXTRACTORS.get(suffix)
@@ -130,6 +185,15 @@ def extract_text(path: str | Path, *, max_chars: int | None = MAX_CHARS) -> str:
     return _truncate(text, max_chars)
 
 
+def _kind(path: Path) -> str:
+    """What the log calls a file: its kind, as people name files after whom they are about.
+
+    The program that asked for the file knows its name, and an :class:`UnsupportedFileError` has it.
+    """
+    suffix = path.suffix.lower()
+    return f"a {suffix} file" if suffix in _EXTRACTORS else "a file"
+
+
 @contextlib.contextmanager
 def parsing(path: Path) -> Iterator[None]:
     """Turn whatever a parser raises into :data:`UNREADABLE`, without quoting the file.
@@ -139,12 +203,14 @@ def parsing(path: Path) -> Iterator[None]:
     """
     try:
         yield
-    except (UnsupportedFileError, ModuleNotFoundError):
+    except (UnsupportedFileError, ModuleNotFoundError, MaskingUnavailableError):
         raise
     except ocr.ImageTooLargeError:
         raise UnsupportedFileError(IMAGE_TOO_LARGE) from None
+    except TooMuchError:
+        raise UnsupportedFileError(UNPACKS_TOO_LARGE) from None
     except Exception as exc:
-        logger.info("could not read %s: %s", path.name, type(exc).__name__)
+        logger.info("could not read %s: %s", _kind(path), type(exc).__name__)
         raise UnsupportedFileError(UNREADABLE) from None
 
 
@@ -195,6 +261,33 @@ def _join_capped(parts: Iterable[str], max_chars: int | None, separator: str = "
         if max_chars is not None and size > max_chars:
             break
     return separator.join(kept)
+
+
+def _row_text(cells: list[str], max_chars: int | None) -> str:
+    """Join the cells of a row by tabs, stopping past `max_chars` as :func:`_join_capped` does.
+
+    Many cells of an Office file can hold one long text that the file keeps once, so a single row
+    can come to gigabytes.
+
+    Raises:
+        TooMuchError: for a row longer than any text that is read whole.
+    """
+    limit = MAX_TEXT_CHARS if max_chars is None else max_chars
+    if sum(map(len, cells)) + len(cells) <= limit:
+        return "\t".join(cells)
+    if max_chars is None:
+        raise TooMuchError
+    return _join_capped((cell[: max_chars + 1] for cell in cells), max_chars, "\t")
+
+
+def _within_reason(parts: Iterable[str]) -> Iterator[str]:
+    """Pass the rows and paragraphs of an Office file on until they come to too much text."""
+    size = 0
+    for part in parts:
+        size += len(part)
+        if size > MAX_TEXT_CHARS:
+            raise TooMuchError
+        yield part
 
 
 def decode(raw: bytes, *, strict: bool = False) -> str:
@@ -285,24 +378,85 @@ def _from_plain(path: Path, max_chars: int | None) -> str:
     return decode(path.read_bytes())
 
 
+class _QuietPypdf:
+    """Keeps pypdf's warnings out of the log while files are read, and only then.
+
+    pypdf warns about damaged files in its own words, and some of those quote the file: given a
+    text file named .pdf it logged the first bytes it found in place of a header. Its errors still
+    show. The level of its logger is the application's to set, so the last of the threads reading a
+    file puts it back, unless somebody has set another one meanwhile.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._reading = 0
+        self._level = logging.NOTSET
+
+    def __enter__(self) -> None:
+        pypdf = logging.getLogger("pypdf")
+        with self._lock:
+            if not self._reading:
+                self._level = pypdf.level
+                if pypdf.getEffectiveLevel() < logging.ERROR:
+                    pypdf.setLevel(logging.ERROR)
+            self._reading += 1
+
+    def __exit__(self, *_: object) -> None:
+        pypdf = logging.getLogger("pypdf")
+        with self._lock:
+            self._reading -= 1
+            if not self._reading and pypdf.level == logging.ERROR:
+                pypdf.setLevel(self._level)
+
+
+_quiet_pypdf = _QuietPypdf()
+
+
 def _from_pdf(path: Path, max_chars: int | None) -> str:
+    with _quiet_pypdf:
+        return _read_pdf(path, max_chars)
+
+
+def _read_pdf(path: Path, max_chars: int | None) -> str:
     from pypdf import PdfReader
 
-    # pypdf warns about damaged files in its own words, and some of those quote the file: given a
-    # text file named .pdf it logged the first bytes it found in place of a header. Its errors
-    # still show.
-    logging.getLogger("pypdf").setLevel(logging.ERROR)
     with path.open("rb") as handle:
         if PDF_MARKER not in handle.read(1024):
             raise UnsupportedFileError(UNREADABLE)
     reader = PdfReader(str(path))
-    pages = (page.extract_text() or "" for page in reader.pages)
-    text = _join_capped(_numbered(pages), max_chars, "\n\n")
-    if text.strip():
-        return text
-    logger.info("PDF %s has no text layer, trying OCR", path.name)
-    _require_ocr()
-    return _join_capped(_numbered(ocr.ocr_pdf(path)), max_chars, "\n\n")
+    unread: list[int] = []
+    pictures = texts = False
+
+    def pages() -> Iterator[str]:
+        nonlocal pictures, texts
+        for number, page in enumerate(reader.pages, 1):
+            found = [_pdf.page_text(page)]
+            scan = _pdf.is_a_scan(page, found[0])
+            pictures = pictures or scan
+            if scan and ocr.ocr_available():
+                found.append(_pdf.tidied(ocr.ocr_page(page)))
+            found = [text for text in (*found, *_pdf.notes_of(page)) if text.strip()]
+            texts = texts or bool(found)
+            if scan and not ocr.ocr_available():
+                unread.append(number)
+                found.append(UNREAD_PAGE_MARKER)
+            yield "\n".join(found)
+
+    whole = _join_capped(_numbered(pages()), max_chars, "\n\n")
+    if _pdf.has_xfa(reader):
+        logger.warning("%s holds a form of the XFA kind, which is not read", _kind(path))
+    if not texts:
+        if not pictures and ocr.ocr_available():
+            # Letters drawn as lines, or nothing: an empty text would pass for the whole file.
+            raise UnsupportedFileError(UNREADABLE)
+        _require_ocr()
+        logger.warning("OCR found no text in %s", _kind(path))
+        return ""
+    if unread:
+        logger.warning(
+            "%s: %d of its pages are pictures, not read without OCR", _kind(path), len(unread)
+        )
+    return whole
 
 
 def _numbered(pages: Iterable[str]) -> Iterator[str]:
@@ -321,36 +475,56 @@ def refuse_if_it_unpacks_too_far(path: Path, *, streamed: Callable[[str], bool])
 
     Args:
         path: the file.
-        streamed: whether the parser reads a member piece by piece rather than whole.
+        streamed: whether the parser reads a member piece by piece rather than whole. A part among
+            the pictures that is XML is read whole whatever this says.
 
     Raises:
         UnsupportedFileError: with :data:`UNPACKS_TOO_LARGE`.
     """
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
-    total = sum(member.file_size for member in members)
-    parsed_whole = sum(member.file_size for member in members if not streamed(member.filename))
+        total = sum(member.file_size for member in members)
+        parsed_whole = sum(
+            member.file_size
+            for member in members
+            if not streamed(member.filename)
+            or ("/media/" in member.filename and _may_be_xml(archive, member))
+        )
     if total > MAX_UNPACKED_BYTES or parsed_whole > MAX_PARSED_XML_BYTES:
         raise UnsupportedFileError(UNPACKS_TOO_LARGE)
+
+
+def _may_be_xml(archive: zipfile.ZipFile, member: zipfile.ZipInfo) -> bool:
+    """Whether a part starts as XML does, in any encoding with the letters of ASCII in it."""
+    with archive.open(member) as part:
+        start = part.read(64)
+    return start.lstrip(b"\x00\xef\xbb\xbf\xff\xfe \t\r\n").startswith(b"<")
+
+
+def refuse_strict_workbook(path: Path) -> None:
+    """Refuse a workbook saved as a "Strict Open XML Spreadsheet", which openpyxl reads as empty.
+
+    Raises:
+        ValueError: for one; :func:`parsing` turns it into :data:`UNREADABLE`.
+    """
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            if name.startswith("xl/") and name.endswith(".xml"):
+                with archive.open(name) as part:
+                    if b"http://purl.oclc.org/ooxml/spreadsheetml/main" in part.read(4096):
+                        raise ValueError("the workbook is not in the namespace openpyxl reads")
 
 
 def _from_docx(path: Path, max_chars: int | None) -> str:
     from docx import Document
 
     refuse_if_it_unpacks_too_far(path, streamed=lambda name: name.startswith("word/media/"))
+    check_document(path, tables=True)
     document = Document(str(path))
-
-    def parts() -> Iterator[str]:
-        for paragraph in document.paragraphs:
-            if paragraph.text.strip():
-                yield paragraph.text
-        for table in document.tables:
-            for row in table.rows:
-                cells = [cell.text.strip() for cell in row.cells]
-                if any(cells):
-                    yield "\t".join(cells)
-
-    return _join_capped(parts(), max_chars)
+    for kind in _docx_text.unread(document):
+        logger.warning("%s holds %s, which are not read", _kind(path), kind)
+    lines = _docx_text.lines_of(document, MAX_XLSX_CELLS)
+    return _join_capped(_within_reason(_row_text(line, max_chars) for line in lines), max_chars)
 
 
 def _from_xlsx(path: Path, max_chars: int | None) -> str:
@@ -359,7 +533,13 @@ def _from_xlsx(path: Path, max_chars: int | None) -> str:
     refuse_if_it_unpacks_too_far(
         path, streamed=lambda name: name.startswith(("xl/worksheets/", "xl/media/"))
     )
-    workbook = load_workbook(str(path), read_only=True, data_only=True)
+    refuse_strict_workbook(path)
+    with quiet():
+        return _workbook_text(load_workbook(str(path), read_only=True, data_only=True), max_chars)
+
+
+def _workbook_text(workbook: Any, max_chars: int | None) -> str:
+    """The text of a workbook opened for reading, each cell as Excel shows it."""
 
     def parts() -> Iterator[str]:
         visited = 0
@@ -368,19 +548,28 @@ def _from_xlsx(path: Path, max_chars: int | None) -> str:
             # The declared dimension pads every row to the widest column the sheet claims: a 5 KB
             # file with cells in A1 and XFD1048576 made 17 billion empty cells to walk through.
             sheet.reset_dimensions()
-            for row in sheet.iter_rows(values_only=True):
+            labels = Labels(escapes=True)
+            above: deque[str] = deque(maxlen=NEARBY)
+            for number, row in enumerate(sheet.iter_rows(), 1):
                 visited += len(row)
                 if visited > MAX_XLSX_CELLS:
                     yield TRUNCATION_MARKER.strip()
                     return
-                values = ["" if cell is None else str(cell) for cell in row]
+                values = [
+                    ""
+                    if cell.value is None
+                    else labels.text(number, column, cell.value, cell.number_format)
+                    for column, cell in enumerate(row, 1)
+                ]
+                values = with_joined_boxes(values, above)
+                above.extend([value for value in values if value.strip()][:NEARBY])
                 while values and not values[-1].strip():
                     values.pop()
                 if values:
-                    yield "\t".join(values)
+                    yield _row_text(values, max_chars)
 
     try:
-        return _join_capped(parts(), max_chars)
+        return _join_capped(_within_reason(parts()), max_chars)
     finally:
         workbook.close()
 
@@ -436,11 +625,24 @@ def csv_rows(raw: str, dialect: type[csv.Dialect]) -> Iterator[list[str]]:
 
 def _from_csv(path: Path, max_chars: int | None) -> str:
     raw = decode(path.read_bytes())
-    return _join_capped(("\t".join(row) for row in csv_rows(raw, dialect_for(raw))), max_chars)
+    labels = Labels()
+    above: deque[str] = deque(maxlen=NEARBY)
+
+    def lines() -> Iterator[str]:
+        for number, row in enumerate(csv_rows(raw, dialect_for(raw)), 1):
+            # A spreadsheet that saved the file took the first zero of a PESEL.
+            values = [labels.text(number, at, value, None) for at, value in enumerate(row, 1)]
+            values = with_joined_boxes(values, above)
+            above.extend([value for value in values if value.strip()][:NEARBY])
+            yield "\t".join(values)
+
+    return _join_capped(lines(), max_chars)
 
 
 def _from_json(path: Path, max_chars: int | None) -> str:
     raw = decode(path.read_bytes())
+    if _json.is_json(raw):
+        raw = _json.with_zeros(raw)
     try:
         return json.dumps(json.loads(raw), ensure_ascii=False, indent=2)
     except json.JSONDecodeError:
@@ -449,12 +651,12 @@ def _from_json(path: Path, max_chars: int | None) -> str:
 
 def _from_image(path: Path, max_chars: int | None) -> str:
     _require_ocr()
-    return ocr.ocr_image(path)
+    return _pdf.tidied(ocr.ocr_image(path))
 
 
 def _require_ocr() -> None:
     """Refuse the file when reading it needs OCR and OCR is not installed."""
-    if not ocr.is_available():
+    if not ocr.ocr_available():
         raise UnsupportedFileError(OCR_UNAVAILABLE)
 
 

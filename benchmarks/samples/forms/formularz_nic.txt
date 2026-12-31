@@ -1,0 +1,47 @@
+klient: 3
+klient: 88140
+klient: 2026-12-03
+klient: 2026-12-03T14:00
+klient: 20261203
+klient: 2026/2027
+klient: 1200000 zł
+klient: 1200000
+klient: 10482,50
+klient: 1000-1500 zł miesięcznie
+klient: 88140-88160 osób
+klient: v14.2.1-rc3
+klient: TLS-1.3
+klient: SQL-20191
+klient: ISO-27001
+klient: HTTP/2
+klient: Windows-11
+klient: 8C1F0E2A-4B6D-4F0E-9A3C-5B7D9E1F2A3B
+klient: 8c1f0e2a-4b6d-4f0e-9a3c-5b7d9e1f2a3b
+klient: 2/10000 rekordów
+klient: port 50993
+klient: 08:00-16:00
+pracownik: 0800-1600
+pracownik: 8/12 godzin
+pacjent: 120/80 mmHg
+pacjent: 1800-2000 kcal
+uczeń: 2026/2027
+osoba: 2
+osoba: 40-45 kg
+employee: 12500 people
+customer: 12 of 40
+patient: 1200000 points
+liczba klientów: 7718204
+klienci: 7718204
+Nr karty: 4417
+Nr karty: 12/2027
+Nr karty: 2026-12-03
+Nr karty: 12000 osób
+Numer karty: brak
+Nr karty graficznej: 440718
+Nr karty katalogowej: 440719
+Nr karty sieciowej: 440721
+Karta: RTX 40900
+zamówienie: 77310-452
+faktura: 7718204
+zgłoszenie: 88140-519
+wersja: 77310-452

@@ -79,6 +79,14 @@ def test_the_operator_s_key_for_the_provider_is_named_in_the_banner(capsys):
     assert "the provider gets the operator's key" in capsys.readouterr().err
 
 
+def test_a_password_in_the_upstream_is_not_in_the_banner(capsys):
+    run(["--upstream", "https://operator:atrapa-hasla@provider.test/v1", "--rules-only"])
+    banner = capsys.readouterr().err
+    assert "-> https://provider.test/v1;" in banner
+    assert "operator:" not in banner
+    assert "atrapa-hasla" not in banner
+
+
 def test_a_key_for_stable_tokens_turns_them_on():
     status, served = run(UPSTREAM, {"POLANON_KEY": KEY})
     assert status == 0
@@ -115,10 +123,20 @@ def test_content_that_cannot_be_masked_may_be_passed_and_the_banner_says_so(caps
         run([*UPSTREAM, "--pass-unsupported", "--drop-unsupported"])
 
 
-def test_without_the_model_the_banner_says_places_are_not_masked(monkeypatch, capsys):
+def test_a94_without_the_model_the_gateway_starts_only_with_the_rules_asked_for(
+    monkeypatch, capsys
+):
     monkeypatch.setattr("polanon.gateway._build.ner_available", lambda model: False)
-    run(["--upstream", "https://provider.test/v1"])
-    assert "places are not masked" in capsys.readouterr().err
+    status, served = run(["--upstream", "https://provider.test/v1"])
+    assert status == BAD_SETTING
+    assert served.calls == []
+    said = capsys.readouterr().err
+    assert "places and many names go out unmasked" in said
+    assert "spacy download pl_core_news_md" in said
+    assert "--rules-only" in said
+    status, served = run(["--upstream", "https://provider.test/v1", "--rules-only"])
+    assert status == 0
+    assert "rules alone" in capsys.readouterr().err
 
 
 def test_without_the_extra_the_command_says_what_to_install(monkeypatch, capsys):
@@ -474,3 +492,22 @@ def test_the_arbiter_reaches_the_guards_and_the_banner(tmp_path, monkeypatch, ca
     assert status == 0
     assert isinstance(served.app._anonymizer.guards[-1], ArbiterGuard)
     assert "pl_core_news_md and FastPDN, the arbiter deciding" in capsys.readouterr().err
+
+
+def test_the_headers_to_pass_on_reach_the_gateway(capsys):
+    _, served = run([*UPSTREAM, "--pass-header", "Helicone-Auth", "--pass-header", "X-Trace"])
+    assert served.app._config.pass_headers == ("helicone-auth", "x-trace")
+    status, _ = run([*UPSTREAM, "--pass-header", "Cookie"])
+    assert status == BAD_SETTING
+    assert "'Cookie' cannot be passed on" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("port", ["99999", "-1", "x", "80.5"])
+def test_a_port_that_is_none_is_refused_before_anything_starts(port, capsys):
+    """99999 ended in a traceback of asyncio, after the banner had said the gateway was on."""
+    with pytest.raises(SystemExit) as exit_info:
+        run([f"--port={port}"])
+    assert exit_info.value.code == BAD_SETTING
+    captured = capsys.readouterr()
+    assert "is no port: give a number from 1 to 65535" in captured.err
+    assert "polanon gateway on" not in captured.err

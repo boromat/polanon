@@ -1,0 +1,22 @@
+{
+  "source": "identifiers/form_us.txt",
+  "entities": [
+    {"value": "Walter Pennington", "type": "PERSON"},
+    {"value": "987-65-4321", "type": "TAX_ID"},
+    {"value": "1234 N Maple St Apt 5B", "type": "ADDRESS"},
+    {"value": "Springfield", "type": "LOCATION"},
+    {"value": "IL 62704", "type": "POSTAL_CODE"},
+    {"value": "742 Birchwood Terrace, Suite 200", "type": "ADDRESS"},
+    {"value": "Austin", "type": "LOCATION"},
+    {"value": "TX 78701-1234", "type": "POSTAL_CODE"},
+    {"value": "12 Elm Loop", "type": "ADDRESS"},
+    {"value": "Boise", "type": "LOCATION"},
+    {"value": "83702", "type": "POSTAL_CODE"},
+    {"value": "500 Oak Plaza", "type": "ADDRESS"},
+    {"value": "San Marcos", "type": "LOCATION"},
+    {"value": "Texas 78666", "type": "POSTAL_CODE"},
+    {"value": "C-2025-5561", "type": "CONTRACT_NUMBER"},
+    {"value": "1:25-cv-01234", "type": "CASE_NUMBER"},
+    {"value": "88120034", "type": "CUSTOMER_NUMBER"}
+  ]
+}

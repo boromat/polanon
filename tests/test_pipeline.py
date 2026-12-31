@@ -278,7 +278,7 @@ def test_a_surname_a_second_person_comes_to_share_is_nobody_s_in_particular_from
         "Dzwoniła <OSOBA_1>. <OSOBA_3> oddzwoni jutro.",
         "Dzwoniła <OSOBA_2>. <OSOBA_3> nie było w biurze.",
     ]
-    assert turn.counts() == {"PERSON": 3}
+    assert turn.value_counts == {"PERSON": 3}
 
 
 def test_a_surname_that_had_a_token_of_its_own_in_an_earlier_turn_keeps_it():
@@ -752,11 +752,29 @@ def test_a_mapping_s_keys_are_worked_out_once_per_call_however_many_texts_use_it
     _matching.forget()
     anonymizer = Anonymizer(default_guards(with_ner=False))
     for _ in range(3):
-        anonymizer.anonymize_sync("Bez danych.", {"<TELEFON_1>": "600 100 200"})
+        anonymizer.anonymize_sync("Dzwonił Adam Nowak.", {"<TELEFON_1>": "600 100 200"})
     assert calls.count("600 100 200") == 1
     _matching.forget()
-    anonymizer.anonymize_sync("Bez danych.", {"<TELEFON_1>": "600 100 200"})
+    anonymizer.anonymize_sync("Dzwonił Adam Nowak.", {"<TELEFON_1>": "600 100 200"})
     assert calls.count("600 100 200") == 2
+
+
+def test_a_person_s_canonical_form_is_worked_out_once_per_call(monkeypatch):
+    """Each text of a call worked out the form of every person of the mapping again: a sentence
+    without data took 22 ms beside 400 people. `forget` drops the forms with the names in them."""
+    from polanon import _canonical, _matching
+
+    read: list[str] = []
+    person = _canonical._person
+    monkeypatch.setattr(_canonical, "_person", lambda name: read.append(name) or person(name))
+    _matching.forget()
+    anonymizer = Anonymizer(default_guards(with_ner=False))
+    for _ in range(3):
+        anonymizer.anonymize_sync("Dzwonił Adam Nowak.", {"<OSOBA_1>": "Jan Kowalski"})
+    assert read.count("Jan Kowalski") == 1
+    _matching.forget()
+    anonymizer.anonymize_sync("Dzwonił Adam Nowak.", {"<OSOBA_1>": "Jan Kowalski"})
+    assert read.count("Jan Kowalski") == 2
 
 
 def test_an_e_mail_written_with_at_in_brackets_keeps_the_token_of_the_plain_one():
@@ -894,17 +912,58 @@ def test_the_search_for_known_values_is_prepared_once_per_set_of_values():
     from polanon import _matching
 
     _matching.forget()
-    values = {f"<OSOBA_{n}>": f"Osobowa{n} Testowa" for n in range(1, 151)}
-    texts = [f"Wpis {n}: Osobowa{n} Testowa dzwoniła." for n in range(1, 41)]
+    # So many, and so long a text, that they are searched for in one pass and not one by one.
+    values = {f"<OSOBA_{n}>": f"Osobowa{n} Testowa" for n in range(1, 401)}
+    more = " Prosi o kontakt w sprawie faktury, która do dziś nie została opłacona." * 25
+    texts = [f"Wpis {n}: Osobowa{n} Testowa dzwoniła.{more}" for n in range(1, 41)]
     masked = [mask_known_values(text, values) for text in texts]
-    assert masked[0] == "Wpis 1: <OSOBA_1> dzwoniła."
+    assert masked[0] == f"Wpis 1: <OSOBA_1> dzwoniła.{more}"
     assert _matching._prepared_needles.cache_info().misses == 1
     assert _matching._prepared_tables.cache_info().hits >= len(texts) - 1
     masker = Anonymizer([RegexGuard()])
     for text in texts:
         masker.anonymize_sync(text, values)
-    assert _matching._value_keys.cache_info().hits >= len(values) * (len(texts) - 1)
+    assert _matching._value_keys.cache_info().misses == len(values)
     _matching.forget()
     assert _matching._prepared_needles.cache_info().currsize == 0
     assert _matching._prepared_tables.cache_info().currsize == 0
     assert _matching._value_keys.cache_info().currsize == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Nowak\tANNĄ NOWAK; nr rej. WA 12345 Anna Nowak",
+        "Lis, potem Piotr Lis i PIOTRA LISA",
+        "Tomasz Nowak; TOMASZA NOWAKA i Nowaka",
+        "Krzysztofie Zielińskim Krzysztof Zieliński, KRZYSZTOF ZIELIŃSKI",
+    ],
+)
+def test_a162_a_text_masked_again_with_its_own_mapping_comes_out_the_same(text):
+    """One person in two spellings was taken for two people the second time."""
+    from polanon import default_guards
+
+    anonymizer = Anonymizer(default_guards(with_ner=False))
+    first = anonymizer.anonymize_sync(text)
+    again = anonymizer.anonymize_sync(text, first.mapping)
+    assert (again.anonymized, again.mapping) == (first.anonymized, first.mapping)
+
+
+def test_a162_the_surname_of_two_people_is_still_nobody_s():
+    from polanon import default_guards
+
+    anonymizer = Anonymizer(default_guards(with_ner=False))
+    masked = anonymizer.anonymize_sync("Anna Nowak i Jan Nowak. Podpisano: Nowak").anonymized
+    assert masked == "<OSOBA_1> i <OSOBA_2>. Podpisano: <OSOBA_3>"
+
+
+def test_a162_the_order_a_store_gives_the_mapping_back_in_changes_nothing():
+    """The oldest token of a person is told by its number, not by its place in the mapping."""
+    from polanon import default_guards
+
+    anonymizer = Anonymizer(default_guards(with_ner=False))
+    first = anonymizer.anonymize_sync("ANNĄ NOWAK Anna Nowak")
+    assert list(first.mapping) == ["<OSOBA_1>", "<OSOBA_2>"]
+    turned = dict(reversed(first.mapping.items()))
+    for mapping in (first.mapping, turned):
+        assert anonymizer.anonymize_sync("Nowak", mapping).anonymized == "<OSOBA_1:nazwisko>"

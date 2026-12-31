@@ -1,0 +1,108 @@
+=== KADRY: dane cudzoziemców do zgłoszenia ===
+Rumunia: CNP 1850412223344, umowa od 1 maja.
+Bułgaria: EGN 7903154321
+Chorwacja: OIB: 33392005961
+Słowenia: EMŠO 0412985500123
+Estonia: isikukood 38504122215
+Litwa: asmens kodas 38504121230
+Łotwa: personas kods 120485-11223
+Grecja: AMKA 12048501234, ΑΦΜ 998877665
+Węgry: TAJ 123 456 788, adószám 22334455-2-42
+Finlandia: henkilötunnus 120485-123N
+Islandia: kennitala 120485-2239
+Ukraina: РНОКПП 3112233445, паспорт КВ 445566
+Hiszpania: Número de la Seguridad Social 28 12345678 40, NUSS: 081122334455
+Portugalia: contribuinte n.º 244 556 677, cartão de cidadão 13579246 0 ZX4
+Francja: numéro fiscal : 30 23 217 611 053, carte nationale d'identité n° 880692310285
+Włochy: tessera sanitaria n. 80380001500098765432
+Niemcy: Krankenversicherungskarte 80276881011234567890
+USA: Medicare no. 1EG4-TE5-MK73
+
+Zezwolenie na pracę typu A nr WP.8671.1.417.2026 ważne do końca roku.
+Zezwolenie na pobyt czasowy nr 4417/2026/ZC, wiza krajowa nr PL 1234987
+Numer wizy: D44170099
+Aufenthaltstitel Nr. YZ1234567; titre de séjour n° 9912345678
+Residence permit no. RX7788990
+Książeczka wojskowa seria AB nr 771904, książeczka sanitarno-epidemiologiczna nr 5512/26
+Świadectwo kwalifikacyjne E1/4417/512/26
+Pozwolenie na broń nr WPA-4417/26
+
+=== FLOTA ===
+Dowód rejestracyjny DR/BKX 4417001, karta pojazdu KP/AAX 0099417
+Karta pojazdu nr ABD4417222; w aktach także DR/BLZ 7719002
+Zulassungsbescheinigung Teil II Nr. NX441722
+
+=== PODPIS ELEKTRONICZNY ===
+CN=Bogumił Krzemiński, SERIALNUMBER=PNOPL-85041212345, O=Biuro, organizationIdentifier=VATPL-5250007738
+SERIALNUMBER=PNOLT-49004121239, C=LT
+SERIALNUMBER=IDCSK-HK998877, C=SK
+
+=== ADRESY DOSTAW ===
+14 bis, av. des Tilleuls, 75999 Montfleur Cedex 9
+BP 417, 69998 Saint-Aubin
+7 pl. du Marché, F-33997 Clairval
+23 r. des Glycines, bât. C, 31996 Boisclair
+Avda. de la Paz s/n, 28999 Villaflor
+Calle de los Tilos nº 12, piso 3, 41998 Olivares
+Pza. del Olmo 5, 2º B, 08997 Fontclara
+Apartado de Correos 417, 46996 Naranjal
+V.le dei Tigli 14/A - 20199 Montefiore (MX)
+P.zza Aurora 3, int. 4, 50198 Pontelungo
+C.so Primavera 71, I-10197 Valchiara
+Casella Postale 45, 00196 Acquafredda
+Tulpstraat 12-III, 1099AB Bloemdorp
+Oude Molenweg 8 bis, 3598 XZ Waterveen
+nám. Svobody 3, 110 99 Květnov
+č.p. 123, 339 98 Horní Lipka
+Lindevej 12, 2. tv., 2196 Lindby
+Koivukatu 12 A 4, 00198 Koivula
+Rua das Tílias 12, 3º Dto, 1199-123 Vilaflor
+R. do Moinho, nº 8, 4198-321 Ribeiral
+Hársfa u. 12. II/3, 2217 Virágfalva
+Str. Teiului nr. 12, bl. A3, sc. 2, ap. 14, 012399 Floreni
+Liepų g. 12-3, LT-01199 Liepkalnis
+Ozolu iela 9-14, LV-1098 Ozolpils
+вул. Липова, 12, кв. 3, м. Липівка, 79999
+Lipnička 12, 10998 Lipnik, Chorwacja
+Lindengasse 12/3/14, 1097 Lindenau
+Adres za granicą: Krautweg 7b/12, Tannenbach (Niemcy)
+nr 12, 28995 Olmeda
+
+=== PIECZĄTKI I NAGŁÓWKI ===
+DREWOLUX
+ul. Wiązowa 14, 05-999 Zalesie Dolne
+NIP 5261040828, REGON 142456781, BDO 000441722
+
+Firma Handlowo-Usługowa "KWIATUSZEK" Anna Zręba
+Biuro Rachunkowe Liczydełko
+Salon Fryzjerski Loczek, ul. Sosnowa 3, 05-998 Wólka, NIP 7680002466
+
+Gabinet Stomatologiczny Perełka | tel. 22 555 01 77 | recepcja@perelka.example
+Szkutnia | ul. Rybacka 9 | 11-999 Jeziorany | NIP 9542741921
+Sprzedawca: Tartak Sosenka, ul. Leśna 41, 11-998 Borki, NIP 5862180942
+
+=== TABELE Z FAKTUR ===
+| Sprzedawca | Nabywca |
+|---|---|
+| Meblarnia Dąbek | Piekarnia Rogalik |
+| ul. Dębowa 17 | ul. Zbożowa 2 |
+| 05-997 Dębina | 05-996 Żytnia |
+| NIP 8431597030 | NIP 6342199226 |
+
+Lp;Kontrahent;NIP;Kwota
+1;Hurtownia Kasztan;7251868136;120,00
+2;Lodziarnia Mroźna;9721094007;99,00
+
+Sprzedawca                     Nabywca
+Kuźnia Podkowa                 Browar Chmielik
+ul. Kowalska 5                 ul. Słodowa 8
+06-995 Kowale                  06-994 Słodowo
+NIP: 631-227-36-56             NIP: 113-000-77-51
+
+=== STOPKI ZAGRANICZNE ===
+SARL au capital de 10 000 € - RCS Valombre B 417 556 789 - Gérant : Lucien Tillard
+Registered in Scotland no. SC417556. Directors: P. Oakley, R. Lindman
+Geschäftsführer: Dieter Krautwurst, Hanno Tannhuber; Firmenbuch FN 441756 x
+REA MX-1234567, Amministratore unico: Fulvio Montanelli
+Reg. Com. J40/4417/2019, CUI RO 14417556
+Cégjegyzékszám: 01-09-441755; oddíl C, vložka 33862

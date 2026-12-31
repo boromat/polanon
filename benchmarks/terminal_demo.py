@@ -198,10 +198,10 @@ def _scenes(language: str) -> list[list[Line]]:
     # polanon with spaCy's model, then with the arbiter, then with the arbiter and the judge;
     # Presidio last. The best of each row is green.
     rows = [
-        ("values masked whole" if en else "zamaskowane w całości", "72%", "77%", "95%", "66%"),
-        ("false alarms" if en else "fałszywe alarmy", "299", "256", "256", alarms),
+        ("values masked whole" if en else "zamaskowane w całości", "75%", "79%", "95%", "66%"),
+        ("false alarms" if en else "fałszywe alarmy", "342", "301", "302", alarms),
         ("postcodes" if en else "kody pocztowe", "98%", "98%", "99%", "0%"),
-        ("street addresses" if en else "adresy", "64%", "68%", "83%", "33%"),
+        ("street addresses" if en else "adresy", "69%", "71%", "85%", "33%"),
         ("phone numbers" if en else "telefony", "60%", "60%", "83%", "34%"),
     ]
     widths = (9, 10, 9, 11)
@@ -260,10 +260,10 @@ def _scenes(language: str) -> list[list[Line]]:
             False,
             [
                 (
-                    "# with the arbiter and the judge: 9.5x fewer false alarms, "
+                    "# with the arbiter and the judge: 8.7x fewer false alarms, "
                     "98% of people in real text"
                     if en
-                    else "# z arbitrem i sędzią: 9,5 raza mniej fałszywych alarmów, "
+                    else "# z arbitrem i sędzią: 8,7 raza mniej fałszywych alarmów, "
                     "98% osób w prawdziwych tekstach",
                     "m",
                 )

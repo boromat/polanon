@@ -6,8 +6,13 @@ Tokens are Polish-labelled on purpose: people read them in previews of what a mo
 
 from __future__ import annotations
 
+import difflib
+import logging
 import re
+from collections.abc import Iterable
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 #: Canonical entity type -> token label used in ``<LABEL_n>``.
 ENTITY_TYPES: dict[str, str] = {
@@ -35,15 +40,19 @@ ENTITY_TYPES: dict[str, str] = {
     "VIN": "VIN",
     "DATE": "DATA",
     "BIRTH_DATE": "DATA_URODZENIA",  # a date after a birth label; on even where dates are off
-    "TAX_ID": "NR_PODATKOWY",  # a foreign VAT or tax number; Polish ones are NIP
-    "COMPANY_ID": "NR_REJESTROWY",  # a foreign company register number; Polish ones are KRS/REGON
+    "TAX_ID": "NR_PODATKOWY",  # a foreign VAT, tax or social security number; Polish ones are NIP
+    "COMPANY_ID": "NR_REJESTROWY",  # a foreign company register number, or a Polish BDO number
     "BANK_ACCOUNT": "KONTO",  # an account number that is not an IBAN: Bankgiro, sort code, ...
     "LAND_REGISTER": "KW",  # a land register (księga wieczysta) number
     "PARCEL": "DZIALKA",  # a land parcel's number after its label, or its full TERYT identifier
     "CASE_NUMBER": "SYGNATURA",  # a court, bailiff's, prosecutor's or notarial case number
     "COORDINATES": "GPS",  # a point's latitude and longitude, to a hundred metres or closer
     "KSEF": "KSEF",  # an invoice's number in the National e-Invoice System (KSeF)
-    "CASE_REFERENCE": "ZNAK_SPRAWY",  # an office's case reference (znak sprawy), JRWA-shaped
+    "CASE_REFERENCE": "ZNAK_SPRAWY",  # an office's case reference, or a letter's
+    "CONTRACT_NUMBER": "NR_UMOWY",  # a contract's or an insurance policy's number after its label
+    "CUSTOMER_NUMBER": "NR_KLIENTA",  # what a firm calls a person by: customer, patient, claim, ...
+    "DOCUMENT_NUMBER": "NR_DOKUMENTU",  # a residence card, a vehicle's papers, a foreign ID, ...
+    "BUSINESS_DOCUMENT": "DOKUMENT_HANDLOWY",  # an invoice's or an order's number; off by default
     "OTHER": "INNE",  # only produced by the stage-2 judge, for context that identifies someone
 }
 
@@ -83,8 +92,34 @@ LABEL_TO_ENTITY: dict[str, str] = {label: entity for entity, label in ENTITY_TYP
 
 
 def token_for(entity_type: str, n: int) -> str:
-    """Return the nth token for an entity type, e.g. ``token_for("PERSON", 1) == "<OSOBA_1>"``."""
-    return f"<{ENTITY_TYPES.get(entity_type, entity_type)}_{n}>"
+    """Return the nth token for an entity type, e.g. ``token_for("PERSON", 1) == "<OSOBA_1>"``.
+
+    Raises:
+        TypeError: for a type that is not a str, or a number that is not an int.
+        ValueError: for a number below zero, or a type that cannot label a token, such as "person":
+            nothing would read ``<OSOBA_-1>`` or ``<person_1>`` back as a token.
+    """
+    if not isinstance(entity_type, str) or not isinstance(n, int) or isinstance(n, bool):
+        raise TypeError(
+            "token_for takes an entity type and a number, such as token_for('PERSON', 1), not "
+            f"{type(entity_type).__name__} and {type(n).__name__}"
+        )
+    if n < 0:
+        raise ValueError(f"a token's number is zero or more, not {n}")
+    label = ENTITY_TYPES.get(entity_type)
+    if label is None:
+        check_label(entity_type)
+        label = entity_type
+    return f"<{label}_{n}>"
+
+
+def check_label(entity_type: str) -> None:
+    """Raise ValueError for a type that cannot label a token, so that no one would read it back."""
+    if entity_type not in ENTITY_TYPES and re.fullmatch("[A-Z_]+", entity_type) is None:
+        raise ValueError(
+            "the entity type is written in capital letters and underscores, such as 'PERSON' or "
+            "'KOD_PROJEKTU'; what was given is not, and may be the value itself"
+        )
 
 
 def entity_type_for_token(token: str) -> str:
@@ -95,6 +130,8 @@ def entity_type_for_token(token: str) -> str:
     restoring reads them. A word after the colon that names no case makes the string no token:
     ``<OSOBA_1:Kowalski>`` is text.
     """
+    if not isinstance(token, str):
+        raise TypeError(f"a token is a str, such as '<OSOBA_1>', not {type(token).__name__}")
     match = re.fullmatch(CASED_TOKEN_PATTERN, token)
     if match is None:
         return "UNKNOWN"
@@ -108,12 +145,66 @@ def entity_type_for_token(token: str) -> str:
 
 
 def enabled_entities(policy_csv: str) -> set[str]:
-    """Parse a comma-separated list of entity types, as a settings field stores it.
+    """Parse a list of entity types split by commas or semicolons, as a settings field stores it.
 
-    Names that are not entity types are dropped, so the result can go straight to
-    ``Anonymizer(enabled=...)``.
+    A type is read as :func:`entity_type_named` reads it: in any letter case, or by the label of
+    its tokens. Names that are not entity types are dropped, so the result can go straight to
+    ``Anonymizer(enabled=...)``. Each dropped name is a warning in the log of ``polanon.policy``, by
+    its place in the list and with the type that was probably meant: after "emial" e-mails go out in
+    clear. The name itself is not logged, as nobody knows what was typed into the field.
+
+    Raises:
+        TypeError: for anything but a text, such as a list or a setting that is not there.
+        ValueError: when the list names something but no entity type: the empty set it would give
+            switches masking off without a word. An empty list gives the empty set.
     """
-    return {e.strip() for e in policy_csv.split(",") if e.strip() in ENTITY_TYPES}
+    if not isinstance(policy_csv, str):
+        raise TypeError(
+            f"enabled_entities reads a text such as 'PESEL, NIP', not {type(policy_csv).__name__}: "
+            "a list of types goes to Anonymizer(enabled=...) as it is"
+        )
+    names = [name.strip() for name in re.split("[,;]", policy_csv) if name.strip()]
+    found: set[str] = set()
+    dropped: list[tuple[int, str]] = []
+    for place, name in enumerate(names, start=1):
+        try:
+            found.add(entity_type_named(name))
+        except ValueError:
+            dropped.append((place, name))
+    if names and not found:
+        raise ValueError(
+            f"no entity type in {policy_csv!r}, so nothing would be masked"
+            f"{_the_types(*names)}, with their tokens' labels, are {_TYPE_NAMES}"
+        )
+    for place, name in dropped:
+        logger.warning(
+            "enabled_entities: name %d of %d is no entity type and was dropped, so nothing is "
+            "masked for it.%s",
+            place,
+            len(names),
+            _meant(name),
+        )
+    return found
+
+
+def _meant(*names: str) -> str:
+    """Ask whether the types close to misspelt names were meant; empty when none is close."""
+    known = [*ENTITY_TYPES, *LABEL_TO_ENTITY]
+    close = [_closest(name.upper(), known) for name in names]
+    meant = ", ".join(dict.fromkeys(name for name in close if name is not None))
+    return f" Did you mean {meant}?" if meant else ""
+
+
+def _the_types(*names: str) -> str:
+    """Start the list of the types, after the question which of them was meant, if any is close."""
+    meant = _meant(*names)
+    return f".{meant} The types" if meant else "; the types"
+
+
+def _closest(name: str, known: Iterable[str]) -> str | None:
+    """Return the known name a misspelt one was probably meant to be, or None."""
+    close = difflib.get_close_matches(name, list(known), n=1, cutoff=0.75)
+    return close[0] if close else None
 
 
 #: Every entity type with the label of its tokens where the two differ, as a message lists them.
@@ -129,12 +220,16 @@ def entity_type_named(name: str) -> str:
     ``"COORDINATES"``, as the command line's ``--skip`` takes them.
 
     Raises:
+        TypeError: for a name that is not a str.
         ValueError: for a name that is neither, with every name that is.
     """
+    if not isinstance(name, str):
+        raise TypeError(f"an entity type is named by a str, not {type(name).__name__}")
     wanted = name.strip().upper()
     entity = wanted if wanted in ENTITY_TYPES else LABEL_TO_ENTITY.get(wanted)
     if entity is None:
         raise ValueError(
-            f"{name!r} is no entity type; the types, with their tokens' labels, are {_TYPE_NAMES}"
+            f"{name!r} is no entity type{_the_types(name)}, with their tokens' labels, "
+            f"are {_TYPE_NAMES}"
         )
     return entity

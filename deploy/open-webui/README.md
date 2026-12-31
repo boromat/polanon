@@ -27,6 +27,11 @@ Open WebUI is then at <http://127.0.0.1:3000>. The first account created there i
   only Open WebUI, on the same Compose network, reaches it.
 - **Open WebUI** gets the gateway's address, `http://gateway:8787/v1`, and the gateway's key,
   `POLANON_GATEWAY_KEY`, in place of the provider's. It never sees the provider's key.
+- The gateway's container is read-only, with no capabilities and 1 GB of memory at most. With
+  `--workers` it needs about 350 MB more for each: raise `mem_limit` in `docker-compose.yml`.
+- All the users of Open WebUI are one client to the gateway, and a text one of them sent before is
+  masked sooner. Where they must not learn from that what the others send, add `--forget-texts` to
+  the gateway's `command`; long chats are then masked more slowly.
 - Open WebUI's own Ollama connection is turned off, since calls through it would not be masked.
 - Port 3000 is published on this machine alone. To let a team reach it, put a reverse proxy with
   TLS in front of it; the gateway speaks plain HTTP, and TLS is the operator's job.

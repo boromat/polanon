@@ -122,6 +122,14 @@ def test_the_rules_alone_mask_nothing_for_nothing(model_free):
     assert leaked <= 28
 
 
+def test_the_papers_of_a_contractor_leak_only_what_the_agent_knew_before(model_free):
+    """The numbers after a few words, the register's extract and the addresses in Prague and The
+    Hague; the value left is of the system prompt, which every call holds. The town
+    of "mieszka w Gdyni" is masked since R75."""
+    papers = model_free["papiery"]
+    assert {value for _, value in papers.leaked_values} == {"Przychodnia Morska"}
+
+
 @needs_model
 @pytest.mark.slow
 def test_with_the_polish_model_little_leaks_and_little_is_masked_for_nothing():
@@ -130,15 +138,15 @@ def test_with_the_polish_model_little_leaks_and_little_is_masked_for_nothing():
     One value leaks by design, a place typed in lowercase in a chat, "sopotu". A foreign name
     opening an English sentence, read as a capitalised English word, is found as a first name
     of the PESEL register. No guard finds a name written in Cyrillic. Masked for nothing are a
-    few German nouns, "Poland" in an English review, a speaker's name in a smart home and
-    "thanks" in Ukrainian.
+    few German nouns, "Poland" in an English review, a speaker's name in a smart home,
+    "thanks" in Ukrainian and "Zwrot" on a form.
     """
     scores = run(anonymizer_for(with_ner=True))
     leaked = {value for score in scores.values() for _, value in score.leaked_values}
     assert leaked <= KNOWN_LEAKS
     wasted = sum(score.wasted_uses for score in scores.values())
     used = sum(score.uses for score in scores.values())
-    assert wasted <= 6
+    assert wasted <= 7
     assert wasted / used <= 0.02
 
 
@@ -153,7 +161,7 @@ def test_in_paranoid_mode_nothing_leaks_and_more_than_half_the_tokens_hide_nothi
     assert leaked <= KNOWN_LEAKS - {"sopotu"}
     wasted = sum(score.wasted_uses for score in scores.values())
     used = sum(score.uses for score in scores.values())
-    assert wasted <= 423
+    assert wasted <= 462
     assert wasted / used > 0.5
 
 

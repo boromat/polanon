@@ -1,0 +1,97 @@
+{
+  "source": "people/osoby.txt",
+  "entities": [
+    {
+      "value": "Sędzimir Ogórkowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Jagna Turkuciewicz-Mżyk",
+      "type": "PERSON"
+    },
+    {
+      "value": "Lubosz Wierzchoła",
+      "type": "PERSON"
+    },
+    {
+      "value": "Żywia Napiórska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Ziemowit Krzepczak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Dobrogniew Sitarczuk",
+      "type": "PERSON"
+    },
+    {
+      "value": "Mirosława Chrząstkowiak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Czcibor Mgłowiec",
+      "type": "PERSON"
+    },
+    {
+      "value": "Tymon Gżegżółkiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Lena Brzdękała",
+      "type": "PERSON"
+    },
+    {
+      "value": "Radomiła Pstrągowska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Gniewosz Trzmielak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Witosława Drzazgoń",
+      "type": "PERSON"
+    },
+    {
+      "value": "Lubomira Sękotka",
+      "type": "PERSON"
+    },
+    {
+      "value": "Tamsin Orrowby",
+      "type": "PERSON"
+    },
+    {
+      "value": "Philippa Garrowick",
+      "type": "PERSON"
+    },
+    {
+      "value": "Wiesława Morąg-Pietruch",
+      "type": "PERSON"
+    },
+    {
+      "value": "Dorrien Vaskell",
+      "type": "PERSON"
+    },
+    {
+      "value": "Mabyn Thackle",
+      "type": "PERSON"
+    },
+    {
+      "value": "Adelmut Zwirnbach",
+      "type": "PERSON"
+    },
+    {
+      "value": "Hermenegilda Porzeczko",
+      "type": "PERSON"
+    },
+    {
+      "value": "Świętomir Brzozdęba",
+      "type": "PERSON"
+    },
+    {
+      "value": "Jaśmina Kłosobrzeg",
+      "type": "PERSON"
+    }
+  ]
+}

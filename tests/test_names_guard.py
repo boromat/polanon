@@ -376,7 +376,7 @@ def test_a_surname_in_the_next_cell_is_masked_as_a_value_of_its_own(text, expect
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Imię: Jan\nNazwisko: Kowalski", ["Jan"]),
+        ("Imię: Jan\nNazwisko: Kowalski", ["Jan", "Kowalski"]),
         ("Jan;Anna;Piotr", ["Jan", "Anna", "Piotr"]),
         ("Jan;Kraków;Polska", ["Jan"]),
         ("Uczestnicy: Jan\nDział: sprzedaż", ["Jan"]),
@@ -663,10 +663,16 @@ def test_a_capital_opens_a_sentence_where_no_name_of_another_kind_follows(text, 
     assert capital_opens_a_sentence(text, start, start + len(word)) is opens
 
 
-@pytest.mark.parametrize("name", ["Anna Nowakowa", "Natalia Bielska", "Ewa Lisowa"])
-def test_a_surname_that_declines_as_an_adjective_gets_no_noun_cases(name):
-    surname = name.split()[1]
-    assert person_name_forms(name) == [], surname
+@pytest.mark.parametrize(
+    ("name", "forms"),
+    [
+        ("Anna Nowakowa", {"Nowakowej", "Nowakową"}),
+        ("Natalia Bielska", set()),  # its cases are certain, and come with the parts
+        ("Ewa Lisowa", {"Lisowej", "Lisową"}),
+    ],
+)
+def test_a_surname_that_declines_as_an_adjective_gets_no_noun_cases(name, forms):
+    assert set(person_name_forms(name)) == forms
 
 
 @pytest.mark.parametrize(

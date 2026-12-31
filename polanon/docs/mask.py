@@ -11,16 +11,19 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import errno
 import io
 import os
 import re
 import secrets
-from collections.abc import Callable, Iterable
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from polanon.docs import _docx, _xlsx
-from polanon.docs._segments import Segment, mask_segments, mask_text, single
+from polanon.docs import _docx, _json, _xlsx
+from polanon.docs._cells import NEARBY, Labels, boxes_in
+from polanon.docs._segments import Run, Segment, mask_segments, mask_text, single
 from polanon.docs.extract import (
     IMAGE_SUFFIXES,
     TEXT_SUFFIXES,
@@ -33,9 +36,18 @@ from polanon.docs.extract import (
     naming,
     parsing,
     refuse_if_it_unpacks_too_far,
+    refuse_strict_workbook,
     require_extra,
 )
 from polanon.turn import settled
+from polanon.types import (
+    MaskingUnavailableError,
+    as_path,
+    check_anonymizer,
+    check_mapping,
+    check_no_judge,
+    noted,
+)
 
 if TYPE_CHECKING:
     from polanon import Anonymizer
@@ -57,21 +69,25 @@ MASKABLE_SUFFIXES = _SAME_FORMAT | _AS_TEXT
 #: Characters XML cannot hold, which a PDF's text can: a form feed between pages, a stray control.
 _NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 
+#: Half of a character outside the Basic Multilingual Plane, such as an emoji: a damaged font of a
+#: PDF gives one alone, and no encoding of a file has it.
+_HALF_A_PAIR = re.compile("[\ud800-\udfff]")
+
 
 def mask_file(
     src: str | Path,
     dst: str | Path,
     anonymizer: Anonymizer,
-    mapping: dict[str, str] | None = None,
+    mapping: Mapping[str, str] | None = None,
 ) -> AnonymizationResult:
     """Write a masked copy of a file, in its own format, and return what masking it found.
 
-    A DOCX file keeps its formatting run by run: its body, tables, headers, footers, footnotes,
-    comments and properties are masked, and so is what Word keeps without showing it, such as
-    text deleted with changes tracked and the targets of links. A workbook is masked cell by cell
-    with one mapping. Text and CSV files are masked as text, a CSV cell by cell, and written as
-    UTF-8. A PDF, and a picture by OCR, is read as text and written as ``.txt`` or ``.docx``, as
-    `dst` names it. Pictures inside a document, and the names of its sheets, stay as they are.
+    A DOCX file keeps its formatting run by run, and every text in it is masked, also what Word
+    keeps without showing it. A workbook is masked cell by cell with one mapping, its formulas,
+    names and sheet titles among them; an .xlsm loses its macros. What cannot be read, such as an
+    embedded file, is left out, or has the file refused. Text and CSV files are masked as text, a
+    CSV cell by cell, and written as UTF-8. A PDF, and a picture by OCR, is read as text and written
+    as ``.txt`` or ``.docx``, as `dst` names it. Pictures inside a document stay as they are.
 
     The whole file is masked as one text, so a value recognised anywhere in it is masked in every
     place it appears, also before the place it was recognised.
@@ -96,14 +112,21 @@ def mask_file(
         ValueError: for a `dst` in another format, or the same file as `src`, and for an
             anonymizer with a stage-2 judge.
         ModuleNotFoundError: for a PDF, DOCX or XLSX file without ``pip install "polanon[docs]"``.
-        MaskingUnavailableError: when masking fails. Nothing is written then.
+        MaskingUnavailableError: when masking fails, and for an Office file with a part that is
+            neither read nor safe to leave out, or with a DTD. Nothing is written then.
         OSError: when `src` cannot be read or `dst` written.
     """
-    source, target = Path(src), Path(dst)
+    check_mapping(mapping)
+    source, target = as_path("src", src), as_path("dst", dst)
     with naming(source):
         masker = _plan(source, target, anonymizer)
         with source.open("rb"):  # a missing or locked file is an OSError, not a damaged one
             pass
+        if not target.parent.is_dir():
+            # The copy is written beside its place first: the error named that file, not this one.
+            raise FileNotFoundError(
+                errno.ENOENT, "the directory for the masked copy does not exist", str(target.parent)
+            )
         return masker(source, target, anonymizer, dict(mapping or {}))
 
 
@@ -111,7 +134,7 @@ def mask_files(
     paths: Iterable[str | Path],
     out_dir: str | Path,
     anonymizer: Anonymizer,
-    mapping: dict[str, str] | None = None,
+    mapping: Mapping[str, str] | None = None,
     *,
     text_format: TextFormat = "txt",
 ) -> dict[str, str]:
@@ -148,7 +171,7 @@ def _mask_case(
     paths: Iterable[str | Path],
     out_dir: str | Path,
     anonymizer: Anonymizer,
-    mapping: dict[str, str] | None = None,
+    mapping: Mapping[str, str] | None = None,
     *,
     text_format: TextFormat = "txt",
 ) -> tuple[dict[str, str], list[AnonymizationResult]]:
@@ -156,26 +179,38 @@ def _mask_case(
 
     The command line counts the tokens of every copy in its report, as the copies hold them.
     """
-    if text_format not in ("txt", "docx"):
-        raise ValueError(f"text_format is 'txt' or 'docx', not {text_format!r}")
-    sources = [Path(path) for path in paths]
-    directory = Path(out_dir)
+    check_mapping(mapping)
+    _check_text_format(text_format)
+    if isinstance(paths, str | os.PathLike):
+        raise TypeError("mask_files takes a list of files, not one: pass [path], or use mask_file")
+    given: object = paths
+    if isinstance(given, bytes) or not isinstance(given, Iterable):
+        raise TypeError(f"mask_files takes a list of files, not {type(given).__name__}")
+    sources = [as_path("each of the files", path) for path in paths]
+    directory = as_path("out_dir", out_dir)
+    if out_dir == "":  # a setting that was not there put the copies where the program ran
+        raise ValueError("out_dir is empty: name a directory, '.' for the current one")
     targets = [directory / masked_name(source, text_format) for source in sources]
-    seen: dict[str, Path] = {}
-    for source, target in zip(sources, targets, strict=True):
+    # Files are named after people, so these messages count them instead.
+    seen: dict[str, int] = {}
+    for number, target in enumerate(targets, 1):
         key = os.path.normcase(str(target.resolve()))
         if key in seen:
             raise ValueError(
-                f"{seen[key].name} and {source.name} would both be written to {target.name}"
+                f"files {seen[key]} and {number} of the list would both be written under one "
+                "name: rename one, or mask them into two directories"
             )
-        seen[key] = source
+        seen[key] = number
     originals = {os.path.normcase(str(source.resolve())) for source in sources}
-    for target in targets:
+    for number, target in enumerate(targets, 1):
         if os.path.normcase(str(target.resolve())) in originals:
-            raise ValueError(f"{target} is one of the files to mask: choose another directory")
+            raise ValueError(
+                f"the copy of file {number} of the list would be written over one of the files to "
+                "mask: choose another directory"
+            )
     maskers = []
-    for source, target in zip(sources, targets, strict=True):
-        with naming(source):
+    for index, (source, target) in enumerate(zip(sources, targets, strict=True)):
+        with _counting(index, sources):
             maskers.append(_plan(source, target, anonymizer))
             with source.open("rb"):
                 pass
@@ -184,7 +219,7 @@ def _mask_case(
     results: dict[int, AnonymizationResult] = {}
 
     def mask(index: int) -> None:
-        with naming(sources[index]):
+        with _counting(index, sources):
             result = maskers[index](sources[index], targets[index], anonymizer, dict(whole))
         whole.update(result.mapping)
         results[index] = result  # the last masking of a file is the copy written
@@ -193,8 +228,27 @@ def _mask_case(
     return whole, [results[index] for index in range(len(sources))]
 
 
-def masked_name(path: Path, text_format: TextFormat = "txt") -> str:
+@contextlib.contextmanager
+def _counting(index: int, sources: list[Path]) -> Iterator[None]:
+    """Say which file of the list an error is about: its place in a note, its name in `filename`."""
+    try:
+        with naming(sources[index]):
+            yield
+    except Exception as exc:
+        if len(sources) > 1:
+            noted(exc, f"in file {index + 1} of the {len(sources)} to mask")
+        raise
+
+
+def _check_text_format(text_format: object) -> None:
+    if text_format not in ("txt", "docx"):
+        raise ValueError(f"text_format is 'txt' or 'docx', not {text_format!r}")
+
+
+def masked_name(path: str | Path, text_format: TextFormat = "txt") -> str:
     """The name :func:`mask_files` gives the masked copy of `path`."""
+    path = as_path("path", path)
+    _check_text_format(text_format)
     if path.suffix.lower() in _AS_TEXT:
         return path.with_suffix(f".{text_format}").name
     return path.name
@@ -209,20 +263,29 @@ def _plan(source: Path, target: Path, anonymizer: Anonymizer) -> _Masker:
     Raises:
         UnsupportedFileError, ValueError, ModuleNotFoundError: as :func:`mask_file` describes.
     """
+    check_anonymizer(anonymizer, "masking a file")
     kind = source.suffix.lower()
     if kind not in MASKABLE_SUFFIXES:
         raise UnsupportedFileError(UNSUPPORTED)
-    if anonymizer.judge is not None:
-        raise ValueError(
-            "mask_file masks without an event loop, so it cannot run the stage-2 judge "
-            f"{anonymizer.judge.name!r}: use an Anonymizer without a judge"
-        )
+    check_no_judge(anonymizer.judge, "mask_file")
     written = target.suffix.lower()
+    if target.is_dir():
+        raise ValueError(
+            "the masked copy is a file, and this is a directory: name the file in it, or use "
+            "mask_files, which takes a directory"
+        )
     if kind in _AS_TEXT:
         if written not in (".txt", ".docx"):
             raise ValueError(f"a {kind} file is masked into text: name the copy .txt or .docx")
     elif written != kind and not (kind in TEXT_SUFFIXES and written in TEXT_SUFFIXES):
-        raise ValueError(f"a {kind} file is masked into a {kind} file, not {written or 'none'}")
+        raise ValueError(
+            f"a {kind} file is masked into a {kind} file: "
+            + (
+                f"name the copy {kind}, not {written}"
+                if written
+                else f"end the copy's name in {kind}"
+            )
+        )
     with contextlib.suppress(OSError):
         if target.exists() and target.samefile(source):
             raise ValueError("the masked copy cannot be written over the file it is made from")
@@ -237,6 +300,8 @@ def _plan(source: Path, target: Path, anonymizer: Anonymizer) -> _Masker:
         return _mask_table
     if kind in _AS_TEXT:
         return _mask_as_text
+    if kind == ".json":
+        return _mask_json
     return _mask_text
 
 
@@ -258,10 +323,11 @@ def _mask_workbook(
     with parsing(source):
         # Unlike reading for text, masking holds every worksheet in memory at once.
         refuse_if_it_unpacks_too_far(source, streamed=lambda name: name.startswith("xl/media/"))
-        workbook = _xlsx.load(source)
-        segments = _xlsx.segments(workbook)
+        refuse_strict_workbook(source)
+        book = _xlsx.load(source)
+        segments = _xlsx.segments(book)
     result = mask_segments(anonymizer, segments, mapping)
-    _write_atomically(target, lambda path: _xlsx.save(workbook, path))
+    _write_atomically(target, lambda path: _xlsx.save(book, path))
     return result
 
 
@@ -274,26 +340,85 @@ def _mask_text(
     return result
 
 
+def _mask_json(
+    source: Path, target: Path, anonymizer: Anonymizer, mapping: dict[str, str]
+) -> AnonymizationResult:
+    """A JSON file, masked as its own text and still JSON after it.
+
+    Every string and number is masked where it stands and the marks between them stay, so the copy
+    is laid out as the file was. A number that is masked becomes a string: a token is no number.
+    A file with a record in every line is JSON too; one that is none is masked as text.
+    """
+    raw = decode(source.read_bytes(), strict=True)
+    if not _json.is_json(raw):
+        return _mask_text(source, target, anonymizer, mapping)
+    pieces: list[str] = []
+    segments: list[Segment] = []
+    position = 0
+    for value in _json.values_in(raw):
+        before = raw[position : value.start]
+        if segments:
+            segments[-1].end = before
+        else:
+            segments.append(Segment(end=before))
+        pieces += [before, raw[value.start : value.end]]
+        segments.append(single(value.text, _put(pieces, len(pieces) - 1, value.number), ""))
+        position = value.end
+    pieces.append(raw[position:])
+    segments.append(Segment([Run(raw[position:])], ""))  # so the result holds the whole text
+    result = mask_segments(anonymizer, segments, mapping)
+    _write_atomically(target, lambda path: path.write_bytes("".join(pieces).encode("utf-8")))
+    return result
+
+
+def _put(pieces: list[str], index: int, number: bool) -> Callable[[str], None]:
+    """Write a masked JSON value into its place, a number as a string."""
+
+    def write(text: str) -> None:
+        pieces[index] = f'"{text}"' if number else text
+
+    return write
+
+
 def _mask_table(
     source: Path, target: Path, anonymizer: Anonymizer, mapping: dict[str, str]
 ) -> AnonymizationResult:
     """A CSV file masked as the text of its rows, and written back cell for cell.
 
     Written back by the csv module, with the delimiter and the quote the file uses, so a token
-    never splits a cell or joins two, whatever the value it replaced held.
+    never splits a cell or joins two, whatever the value it replaced held. A number is read as in a
+    workbook: a spreadsheet that saved the file took the first zero of a PESEL.
     """
     raw = decode(source.read_bytes(), strict=True)
     dialect = dialect_for(raw)
     with parsing(source):
         rows = list(csv_rows(raw, dialect))
     segments: list[Segment] = []
-    for row in rows:
-        for index, value in enumerate(row):
+    labels = Labels()
+    above: deque[str] = deque(maxlen=NEARBY)
+    for number, row in enumerate(rows, 1):
 
-            def write(text: str, row: list[str] = row, index: int = index) -> None:
+        def put(index: int, row: list[str] = row) -> Callable[[str], None]:
+            def write(text: str) -> None:
                 row[index] = text
 
-            segments.append(single(value, write, "\t" if index < len(row) - 1 else "\n"))
+            return write
+
+        cells = [
+            single(labels.text(number, index + 1, value, None), put(index), "\t")
+            for index, value in enumerate(row)
+        ]
+        for box in boxes_in(row, above):
+            runs = [run for place in box.cells for run in cells[place].runs]
+            for place in box.cells:
+                cells[place].runs = []
+            for index in sorted(box.breaks, reverse=True):
+                runs.insert(index, Run("."))
+            cells[box.cells[0]].runs = runs
+        above.extend([value for value in row if value.strip()][:NEARBY])
+        if cells:
+            cells[-1].end = "\n"
+        segments.extend(cells)
     result = mask_segments(anonymizer, segments, mapping)
     line_end = "\r\n" if "\r\n" in raw else "\n"
     buffer = io.StringIO(newline="")
@@ -316,7 +441,13 @@ def _mask_as_text(
     source: Path, target: Path, anonymizer: Anonymizer, mapping: dict[str, str]
 ) -> AnonymizationResult:
     """A PDF or a picture: its text, by OCR where it has no text layer, masked into text."""
-    result = mask_text(anonymizer, extract_text(source, max_chars=None), mapping)
+    text = extract_text(source, max_chars=None)
+    if _HALF_A_PAIR.search(text):
+        raise MaskingUnavailableError(
+            "the text of the file holds half of a character, a surrogate without its pair, which "
+            "no file can be written with, so nothing of it is written"
+        )
+    result = mask_text(anonymizer, text, mapping)
     if target.suffix.lower() == ".docx":
         _write_atomically(target, lambda path: _write_docx(result.anonymized, path))
     else:

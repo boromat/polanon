@@ -1,0 +1,537 @@
+{
+  "source": "documents/slepy_adresy.txt",
+  "entities": [
+    {
+      "value": "Claire Fontanel",
+      "type": "PERSON"
+    },
+    {
+      "value": "18 rue des Tanneurs",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "37000",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Tours",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Atelier Brumeval SARL",
+      "type": "ORG"
+    },
+    {
+      "value": "7 bis, avenue de la Gare",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "67200",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Strasbourg",
+      "type": "LOCATION"
+    },
+    {
+      "value": "142, boulevard Voltaire",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "75011",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Paris",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Lucía Barrenechea",
+      "type": "PERSON"
+    },
+    {
+      "value": "C/ Almirante 23, 3º B",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "28015",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Madrid",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Talleres Orobal S.L.",
+      "type": "ORG"
+    },
+    {
+      "value": "Avenida de la Constitución 61",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "41001",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Sevilla",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Plaza Mayor, 4",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "37002",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Salamanca",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Officine Tralbani S.r.l.",
+      "type": "ORG"
+    },
+    {
+      "value": "Via Garibaldi 45",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "40124",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Bologna",
+      "type": "LOCATION"
+    },
+    {
+      "value": "via dei Mille 12/A",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "10123",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Torino",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Sanne Hoekstra",
+      "type": "PERSON"
+    },
+    {
+      "value": "Oudegracht 218-II",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "3511 NR",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Utrecht",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Joost Vermeij",
+      "type": "PERSON"
+    },
+    {
+      "value": "Vermaat Logistiek B.V.",
+      "type": "ORG"
+    },
+    {
+      "value": "Westzeedijk 387",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "3024EK",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Rotterdam",
+      "type": "LOCATION"
+    },
+    {
+      "value": "+31 10 555 01 42",
+      "type": "PHONE"
+    },
+    {
+      "value": "Drukkerij Lindeboom BV",
+      "type": "ORG"
+    },
+    {
+      "value": "Mechelsesteenweg 96 bus 3",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "2018",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Antwerpen",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Benoît Delcambre",
+      "type": "PERSON"
+    },
+    {
+      "value": "rue du Midi 54",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "1000",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Bruxelles",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Neubaugasse 31/2/14",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "1070",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Wien",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Holzbau Grindlacher GmbH",
+      "type": "ORG"
+    },
+    {
+      "value": "Salzburger Straße 112",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "4020",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Linz",
+      "type": "LOCATION"
+    },
+    {
+      "value": "ATU58203714",
+      "type": "TAX_ID"
+    },
+    {
+      "value": "Langstrasse 83",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "8004",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Zürich",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Reto Aebischer",
+      "type": "PERSON"
+    },
+    {
+      "value": "Chemin des Vignes 9",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "1009",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Pully",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Feinwerk Osterloh GmbH & Co. KG",
+      "type": "ORG"
+    },
+    {
+      "value": "Kastanienallee 74",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "10435",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Berlin",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Monika Lenartowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Goethestr. 19a",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "04109",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Leipzig",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Hendrik Mölders",
+      "type": "PERSON"
+    },
+    {
+      "value": "Am Alten Hafen 6",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "28195",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Bremen",
+      "type": "LOCATION"
+    },
+    {
+      "value": "h.moelders@example.de",
+      "type": "EMAIL"
+    },
+    {
+      "value": "Tomáš Hrubeš",
+      "type": "PERSON"
+    },
+    {
+      "value": "Křižíkova 148/34",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "186 00",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Praha 8",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Strojírny Kvasnov s.r.o.",
+      "type": "ORG"
+    },
+    {
+      "value": "Masarykova 27",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "60200",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Brno",
+      "type": "LOCATION"
+    },
+    {
+      "value": "27481936",
+      "type": "COMPANY_ID"
+    },
+    {
+      "value": "Štefánikova 15",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "811 05",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Bratislava",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Hlavná 58",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "040 01",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Košice",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Zuzana Kováčiková",
+      "type": "PERSON"
+    },
+    {
+      "value": "Harriet Colebrook",
+      "type": "PERSON"
+    },
+    {
+      "value": "Flat 3, 27 Bellenden Road",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "London",
+      "type": "LOCATION"
+    },
+    {
+      "value": "SE15 4QN",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Unit 12, 40 Deansgate",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Manchester",
+      "type": "LOCATION"
+    },
+    {
+      "value": "M3 2BW",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "09381746",
+      "type": "COMPANY_ID"
+    },
+    {
+      "value": "8 Cotham Hill",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Bristol",
+      "type": "LOCATION"
+    },
+    {
+      "value": "BS6 6LF",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Niamh O'Rafferty",
+      "type": "PERSON"
+    },
+    {
+      "value": "16 Camden Street Lower",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Dublin",
+      "type": "LOCATION"
+    },
+    {
+      "value": "D02 XE80",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Derek Halvorsen",
+      "type": "PERSON"
+    },
+    {
+      "value": "1847 Maple Hollow Drive, Apt 4B",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Springfield",
+      "type": "LOCATION"
+    },
+    {
+      "value": "IL 62704",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Tarnwick Tools LLC",
+      "type": "ORG"
+    },
+    {
+      "value": "520 W Burnside St, Suite 300",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Portland",
+      "type": "LOCATION"
+    },
+    {
+      "value": "OR 97209",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "3312 North Milwaukee Avenue",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "Chicago",
+      "type": "LOCATION"
+    },
+    {
+      "value": "IL 60618",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Elin Sjöstrand",
+      "type": "PERSON"
+    },
+    {
+      "value": "Hornsgatan 92",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "118 21",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Stockholm",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Linnégatan 41 B",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "413 04",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Göteborg",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Mikkel Thorsager",
+      "type": "PERSON"
+    },
+    {
+      "value": "Nørrebrogade 156, 2. tv",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "2200",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "København N",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Kragelund Møbler ApS",
+      "type": "ORG"
+    },
+    {
+      "value": "Vestergade 33",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "8000",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Aarhus C",
+      "type": "LOCATION"
+    },
+    {
+      "value": "38174920",
+      "type": "COMPANY_ID"
+    }
+  ]
+}

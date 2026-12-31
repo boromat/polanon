@@ -30,6 +30,34 @@ _TOKEN_RE = re.compile(CASED_TOKEN_PATTERN)
 _FENCE = "```"
 
 
+#: What to do about a judge that did not answer, by the status or the kind of the error.
+_JUDGE_HELP = {
+    401: "check its api_key",
+    403: "check its api_key",
+    404: "check its base_url and the name of its model",
+    429: "it limits how often it is called: wait and call again",
+}
+
+
+def failed(judge: str, exc: Exception) -> str:
+    """Say how a judge that talks to a server failed and what to check, quoting nothing.
+
+    An HTTP library's own message can quote a header with the key, or an address with a password.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        advice = _JUDGE_HELP.get(status, "see the log of the judge's server")
+        return f"{judge} judge failed: HTTP {status}; {advice}"
+    name = type(exc).__name__
+    if "Timeout" in name:
+        advice = "raise its timeout, or use a smaller model"
+    elif "Connect" in name:
+        advice = "check that its server runs and that base_url is its address"
+    else:
+        advice = "check that base_url is the API's root and that the server speaks its API"
+    return f"{judge} judge failed: {name}; {advice}"
+
+
 def parse_findings(raw: object, masked_text: str) -> list[JudgeFinding]:
     """Parse a judge's JSON reply into validated findings.
 

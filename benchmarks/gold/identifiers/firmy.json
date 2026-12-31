@@ -1,0 +1,19 @@
+{
+  "source": "identifiers/firmy.txt",
+  "entities": [
+    {"value": "Zielona Spiżarnia", "type": "ORG"},
+    {"value": "0000234560", "type": "NIP"},
+    {"value": "Usługi Blacharskie Wrona", "type": "ORG"},
+    {"value": "0000345673", "type": "NIP"},
+    {"value": "999990011", "type": "REGON"},
+    {"value": "000417220", "type": "COMPANY_ID"},
+    {"value": "Kielce", "type": "LOCATION"},
+    {"value": "Kwiaty Jaśmin", "type": "ORG"},
+    {"value": "0000456786", "type": "NIP"},
+    {"value": "Hurtownia Pod Lasem", "type": "ORG"},
+    {"value": "0000567899", "type": "NIP"},
+    {"value": "Zakopanem", "type": "LOCATION"},
+    {"value": "0000 712 345", "type": "KRS"},
+    {"value": "0000712352", "type": "KRS"}
+  ]
+}

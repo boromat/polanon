@@ -1,0 +1,15 @@
+Umowa ma 12000 znaków i numer strony 12045, a klient ma 12045 punktów.
+Umowa dotyczy pokoju nr 12045, umowa o świadczenie usług w lokalu przy partii nr 12045.
+Zgodnie z umową faktura ma numer 12045678. Umowa ma numer 3.
+Klient (nr zamówienia 12045678) kupił produkt nr 12045679. Klient (nr 1) prosi. Klient (nr 2024/2025).
+Kod produktu: 88120034, kod błędu klienta: 50012, kod klienta: wymagany.
+Kod klienta: 12045 linii w 3 plikach. Customer code: 12045 lines. Client (id 12045) disconnected.
+Umowy zawarte w 2024 i 2025. Pacjent ma numer pokoju 12045.
+Social Security: 12000 people. Umowa na 12045 sztuk.
+
+towar;cena;ilosc
+Filtr;12045;3;
+Uszczelka, mała;500;12;
+
+tytul;uwagi
+Raport, jun.;brak;

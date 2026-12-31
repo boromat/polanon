@@ -1,0 +1,206 @@
+Osoba kontaktowa: brak
+Osoba kontaktowa: Brak Danych
+Osoba kontaktowa: Do Ustalenia
+Osoba kontaktowa: Dział Obsługi
+Osoba kontaktowa: Biuro Obsługi Klienta
+Osoba kontaktowa: Kierownik Zmiany
+Osoba kontaktowa: Dyżurny Inżynier
+Osoba kontaktowa: Opiekun Klienta
+Osoba kontaktowa: Sekretariat Szkoły
+Osoba kontaktowa: Recepcja Główna
+Osoba kontaktowa: Jak Wyżej
+Osoba kontaktowa: Nie Dotyczy
+Osoba kontaktowa: Imię Nazwisko
+Osoba kontaktowa: Wpisz Imię
+Osoba: Fizyczna
+Osoba: Osoba Prawna
+Osoba: Osoba Trzecia
+Osoba: Pierwsza Zmiana
+Osoba: Dorosły
+Osoba: Pełnoletnia Zdrowa
+Osoba: Pan Młody
+Osoba: Członek Rodziny
+Osoba odpowiedzialna: Główny Księgowy
+Osoba odpowiedzialna: Zarząd Spółki
+Osoba odpowiedzialna: Kierownik Projektu
+Osoba upoważniona: Pełnomocnik Zarządu
+Osoba zgłaszająca: Anonimowa
+Osoba zgłaszająca: Pracownik Ochrony
+osoba: trzecia, liczba: pojedyncza
+person: First Name
+person: Not Applicable
+person: Third Person
+person: Legal Entity
+person: Person | None
+customer: Default Customer
+customer: New Customer
+customer: Not Assigned
+customer: Google Chrome
+customer: Premium Plan
+customer: Walk In
+customer: Retail
+customer: VIP
+employee: Full Time
+employee: Part Time
+employee: Night Shift
+employee: Remote Worker
+employee: Team Lead
+employee: Human Resources
+patient: Not Admitted
+subscriber: Free Trial
+student: First Year
+Mitarbeiter: Nicht Bekannt
+Kunde: Neuer Kunde
+Klient 88140-88160 osób
+Klient 1200000
+osób na liście
+W kolejce osoba: Następny Proszę
+Osoba kontaktowa: Proszę Uzupełnić
+Osoba kontaktowa: Patrz Załącznik
+Osoba kontaktowa: Dane Jak Poprzednio
+Osoba kontaktowa: Zgodnie Z Umową
+Osoba kontaktowa: Infolinia Całodobowa
+Osoba kontaktowa: Dyspozytor Nocny
+Osoba kontaktowa: Ochrona Obiektu
+Osoba kontaktowa: Administrator Budynku
+Osoba kontaktowa: Wydział Komunikacji
+Osoba kontaktowa: Gospodarz Domu
+Osoba kontaktowa: Szef Kuchni
+Osoba kontaktowa: Lekarz Dyżurny
+Osoba kontaktowa: Wychowawca Klasy
+Osoba kontaktowa: Sołtys Wsi
+Osoba kontaktowa: Mama Dziecka
+Osoba kontaktowa: Mąż Pacjentki
+Osoba kontaktowa: Nauczyciel Wspomagający
+Osoba kontaktowa: Przedstawiciel Handlowy
+Osoba: Niepełnosprawna Ruchowo
+Osoba: Bezrobotna Długotrwale
+Osoba: Samotnie Wychowująca
+Osoba: Zameldowana Czasowo
+Osoba: Starsza Samotna
+Osoba: Karana Dyscyplinarnie
+Osoba: Uprawniona Ustawowo
+Osoba: Zatrudniona Tymczasowo
+Osoba: Poniżej Osiemnastu Lat
+Osoba: Druga Strona
+Osoba: Jedna Dorosła
+Osoba odpowiedzialna: Wykonawca Robót
+Osoba odpowiedzialna: Inspektor Nadzoru
+Osoba odpowiedzialna: Brygadzista Zmiany
+Osoba odpowiedzialna: Audytor Wewnętrzny
+Osoba odpowiedzialna: Wybierz Z Listy
+Osoba upoważniona: Przewoźnik Drogowy
+Osoba zgłaszająca: Sąsiad Lokatora
+Osoba zgłaszająca: Zgłoszenie Telefoniczne
+customer: Loyal Shopper
+customer: Wholesale Buyer
+customer: Returning Visitor
+customer: Pending Approval
+customer: See Attachment
+customer: On Hold
+customer: Gold Member
+customer: Big Spender
+customer: High Priority
+customer: United Kingdom
+customer: Demo Data
+customer: Internal Use
+person: Single Parent
+person: Data Subject
+person: Key Decision Maker
+person: Subject Matter Expert
+person: Point Of Contact
+person: Family Member
+person: Missing Value
+employee: Maternity Leave
+employee: Permanent Contract
+employee: On Leave
+employee: Senior Engineer
+employee: Shop Assistant
+employee: Probation Period
+employee: Sick Leave
+employee: Warehouse Staff
+employee: To Be Hired
+patient: Discharged Home
+patient: Stable Condition
+patient: Emergency Room
+student: Summer Exchange
+student: Second Semester
+abonent: Czasowo Niedostępny
+abonent: Taryfa Nocna
+student: Studia Zaoczne
+Kunde: Großer Auftrag
+Mitarbeiter: Teilzeit Kraft
+Osoba kontaktowa: DO UZUPEŁNIENIA
+Osoba kontaktowa: NIE DOTYCZY
+person: PLEASE SPECIFY
+Osoba kontaktowa: Stały Bywalec
+Osoba kontaktowa: Ratownik Wodny
+Osoba kontaktowa: Portier Nocny
+Osoba kontaktowa: Dowódca Warty
+Osoba kontaktowa: Rzecznik Prasowy
+Osoba kontaktowa: Proboszcz Parafii
+Osoba kontaktowa: Szatnia Dolna
+Osoba kontaktowa: Punkt Informacyjny
+Osoba kontaktowa: Telefon Zaufania
+Osoba kontaktowa: Rozwój Produktu
+Osoba kontaktowa: Przemysł Spożywczy
+Osoba kontaktowa: Mistrz Ceremonii
+Osoba kontaktowa: Kapitan Drużyny
+Osoba kontaktowa: Wybór Klienta
+Osoba kontaktowa: Sklep Meblowy
+Osoba kontaktowa: Pogotowie Hydrauliczne
+Osoba kontaktowa: Stolarz Meblowy
+Osoba: Ciężarna Pacjentka
+Osoba: Wysoka Szczupła
+Osoba: Młoda Matka
+Osoba: Ubezpieczona Dobrowolnie
+Osoba: Nieletni Uczestnik
+Osoba: Starszy Pan
+Osoba: Bliska Rodzina
+Osoba: Emeryt Wojskowy
+Osoba: Obca Osoba
+Osoba: Kobieta Czterdziestoletnia
+Osoba: Miejski Strażnik
+Osoba: Niski Priorytet
+Osoba: Dorosły Polski Obywatel
+Osoba: Rolnik Ryczałtowy
+Osoba odpowiedzialna: Majster Budowy
+Osoba odpowiedzialna: Komisja Skrutacyjna
+Osoba odpowiedzialna: Główny Technolog
+Osoba odpowiedzialna: Służba Porządkowa
+Osoba upoważniona: Kurier Miejski
+Osoba zgłaszająca: Świadek Zdarzenia
+Osoba zgłaszająca: Nadleśnictwo Leśny Dwór
+customer: Strong Lead
+customer: Lost Opportunity
+customer: Black Friday
+customer: Happy Client
+customer: Eastern Region
+customer: Cash Payment
+customer: Local Bakery
+customer: Second Hand
+customer: Anonymous Donor
+customer: Corporate Travel
+person: Young Adult
+person: Next Of Kin
+person: Primary Contact
+person: Married Couple
+person: Unknown Caller
+employee: Annual Bonus
+employee: Overtime Allowed
+employee: Regional Trainer
+employee: Night Watchman
+employee: Forklift Driver
+employee: Parental Leave
+patient: Blood Sample
+patient: Intensive Care
+patient: Second Opinion
+subscriber: Monthly Newsletter
+student: Exchange Programme
+student: Rok Drugi
+abonent: Umowa Terminowa
+abonent: Zawieszony Czasowo
+Kunde: Langjähriger Partner
+Mitarbeiter: Schwerer Unfall
+Osoba kontaktowa: SEKRETARIAT CZYNNY
+person: SELECT ONE

@@ -61,11 +61,14 @@ def test_every_polish_case_has_a_name():
 
 
 def test_a_declension_without_the_case_gives_none_rather_than_fail(monkeypatch):
+    from polanon import _inflection
     from polanon.guards import names_pl
 
+    _inflection.forget()  # "Jan" stays declined from the test before
     monkeypatch.setattr(names_pl, "decline_masculine", lambda name: {name: {"nom"}})
     assert inflected("Jan Kowalski", "PERSON", "dopełniacz") is None
     assert inflected("Jan Nowak", "PERSON", "dopełniacz") is None
+    _inflection.forget()
 
 
 @pytest.mark.parametrize(

@@ -23,8 +23,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
-from functools import cache
+from collections.abc import Iterable, Mapping, Sequence
+from functools import cache, lru_cache
 
 from polanon._matching import fold as lowercase
 from polanon._matching import folds, reading, value_keys
@@ -51,13 +51,33 @@ _LOWERCASE_WORD = "\x00lowercase"
 _PLAIN = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", "acelnoszzACELNOSZZ")
 
 
+#: How many values the canonical form stays worked out for, as many as their keys.
+_CANONICAL_VALUES = 65_536
+
+
 def canonical(value: str, entity_type: str) -> str:
     """Return what makes two spellings of `value` the same value of `entity_type`.
 
     Args:
         value: a masked value, as written.
         entity_type: its type.
+
+    Kept until :func:`forget`: every text is masked against the whole mapping, and working out the
+    form of each of its people again took most of the time of a short message in a long
+    conversation.
     """
+    return _worked_out(value, entity_type)
+
+
+def forget() -> None:
+    """Drop the canonical forms worked out for the latest values, and the values with them."""
+    _worked_out.cache_clear()
+    _first_name.cache_clear()
+    _surname.cache_clear()
+
+
+@lru_cache(maxsize=_CANONICAL_VALUES)
+def _worked_out(value: str, entity_type: str) -> str:
     read = reading(value)
     if not folds(entity_type):
         return read  # a password, or a custom identifier: only as written
@@ -65,7 +85,9 @@ def canonical(value: str, entity_type: str) -> str:
         return _person(read)
     folded = lowercase(read)
     if entity_type in _DIGITS_ONLY:
-        return _NON_DIGIT.sub("", folded)
+        digits = _NON_DIGIT.sub("", folded)
+        # Eleven digits, also where a program that read them as a number dropped the zeros in front.
+        return digits.zfill(11) if entity_type == "PESEL" else digits
     if entity_type == "IBAN":
         compact = _SEPARATOR.sub("", folded)
         return "pl" + compact if compact.isdigit() and len(compact) == 26 else compact
@@ -93,9 +115,12 @@ def base_form(value: str, entity_type: str) -> str:
     For a person whose name the rules can read, that is the name in the nominative without a title,
     written with capitals where it was written all in capitals or all in lowercase: "Jan Kowalski"
     for "JANA KOWALSKIEGO". A model's answer puts the token in a sentence of its own, where the
-    nominative reads best, and it is the same whichever document named the person first. Any
+    nominative reads best, and it is the same whichever document named the person first. A PESEL
+    that lost the zeros in front is given them back. Any
     other value is returned as written.
     """
+    if entity_type == "PESEL" and value.strip().isdigit():
+        return value.strip().zfill(11)  # as it was before a program read it as a number
     if entity_type != "PERSON":
         return value.strip()
     written = reading(value).split(" ")
@@ -145,6 +170,8 @@ def _nominative(words: list[str]) -> str | None:
 def _agreeing(first: str, last: str) -> set[tuple[str, str]]:
     """Return the nominatives of `first` as a first name and `last` as a surname that agree."""
     first_names = _first_name(first)
+    if not first_names:
+        return set()  # of the two orders of a name, one is nearly always such
     surnames = _surname(last)
     return {
         (first_name, surname)
@@ -154,13 +181,20 @@ def _agreeing(first: str, last: str) -> set[tuple[str, str]]:
     }
 
 
-def _first_name(word: str) -> dict[Tag, set[str]]:
+#: How many words stay read as a first name and as a surname: a name is read for its canonical
+#: form, for the form to show and for its cases, and a list of people repeats their first names.
+_READ_WORDS = 16
+
+
+@lru_cache(maxsize=_READ_WORDS)
+def _first_name(word: str) -> Mapping[Tag, set[str]]:
     """Return the readings of a word as a first name, each with the nominative it comes from."""
     readings = [_FIRST_NAMES().get(names.fold(part), ()) for part in word.split("-")]
     return _joined(word, readings)
 
 
-def _surname(word: str) -> dict[Tag, set[str]]:
+@lru_cache(maxsize=_READ_WORDS)
+def _surname(word: str) -> Mapping[Tag, set[str]]:
     """Return the readings of a word as a surname, each with its nominative, as the guard reads it.
 
     A double surname reads in the cases its parts agree on: "Nowaka-Kowalskiego" is

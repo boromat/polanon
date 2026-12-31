@@ -1,0 +1,107 @@
+Wersja 5.18.15, build 26021 z gałęzi release/2026.04
+Request id: 7f3a-44175-bb21, trace 00-4417-01
+Kod błędu 0x80070005, HTTP 503, błąd ORA-12154
+Zgłoszenie JIRA ABC-4417 i PROJ-12045 zamknięte
+Pojazd testowy ISO 26262, poziom ASIL-D
+Auto-scaling: 12 instancji m5.xlarge, limit 45000 zapytań
+Samochód BMW 320d z 2019 r., przebieg 145000 km
+Skoda Octavia 2.0 TDI 150 KM, rok 2021
+Szkoda Octavia III 2018, cena 45000 zł
+Ciągnik Zetor 7745 i przyczepa D-47
+Ciągnik DAF 95XF ma 430 KM
+Naczepa o DMC 24000 kg
+Szkoda: 12000 zł, likwidacja 14 dni
+Szkoda 120000 PLN w magazynie
+Szkody 2025/2026 rozliczono w kwartale
+Szkody komunikacyjne: 12450 zgłoszeń w 2025 roku
+Szkoda całkowita przekracza 70% wartości
+Średnia szkoda 15000 euro
+Szkoda, że wersja 12.4.17 nie działa
+Legitymacje studenckie: 12000 sztuk rocznie
+Legitymacja ważna do 30.09.2026
+Legitymacja kosztuje 17 zł, a duplikat 34 zł
+Legitymacja szkolna 2026/2027
+Prawo jazdy kosztuje 200 zł, egzamin 50 zł
+Prawo jazdy kategorii B od 18 lat, art. 180a KK
+prawo jazdy: Dz.U. 2011 nr 30 poz. 151
+W 2025 r. wydano 412 345 praw jazdy
+Prawo wykonywania zawodu: ustawa z 5.12.1996
+PWZ: 12000 wydanych w 2025
+Księgi wieczyste: 25 mln w systemie EKW
+Księga wieczysta ma 4 działy
+Księgi główne 2024/2025 zamknięto
+KW nr 1234 - kasa wypłaci
+KW 12/2026 wypłata z kasy
+moc silnika 110 kW 12345
+KW 45678 kasa wypłaci
+Rejestracja: od 1 września, limit 1200 osób
+Rejestracja użytkownika w API v2, endpoint /auth/2045
+registration number of requests 12000
+Registration: 1200 users in 2026
+data rejestracji FV 12345
+Tablica 12: wyniki pomiarów
+tablice ASCII UTF 8 1234
+blacha S235JR 2000x1000
+blachy DC01 1,5 mm, blacha T35 2000 szt.
+SPZ: 2024
+registration ISO 9001
+nr rejestru VAT 2026
+Kennzeichen: siehe Seite 12
+matricule 12345
+claim 1 of 12, claims 1-20
+JWT claim exp 1735689600
+The claim is 12000 higher
+Schaden 1200 Euro
+Umowa 24/36 miesięcy
+Umowa na 12/24 raty
+umowa ISO/IEC-27001
+umowa z dnia 3 maja 2026 r. nr 2
+Contract RFC-2119
+Agreement v2.1-2026
+smlouva č. 3
+Umowa z 2026 r.
+Aneks nr 3 z dnia 12.05.2026
+Porozumienie nr 2 z 2026
+na ulicy Lipowej dwa samochody
+przy ul. Lipowej trzy firmy mają siedziby
+plac Wolności jeden z większych w mieście
+plan osiem punktów
+al. Jerozolimskie sto lat temu
+Im Jahr, 10117 Besucher
+Place de travail, 1200 euros
+Route API, 12045 Requests
+Port 8080, 5432 Postgres
+Kod, 12345 Users
+Via email, 12000 Users
+Via Slack, 44000 Osób
+Corso Pizza, 12345 Kalorii
+Projekt Ring, 12000 Kunden
+Ring, 5000 Teilnehmer
+Camino Real, 300 stron
+Rue, 2026 Edition
+Le cours Python, 2026 Edition
+Tabela, 100 00 Kč
+Lista, 110 00 Sztuk
+Haus 12, 2026 Januar
+Villa Park, 2026 Season
+Mas 12, Mas Que Nada, 2026 Remix
+The Mill, Road Map
+Faktura korygująca nr FV/2026/04/0117 do FV/2026/03/0099
+Order PO-2026-04417, SKU AB12 CDE
+part no. B-AB 1234
+sterownik HP 12345, moduł TKI 44175
+commit 44175abc na gałęzi feature/TKI-44175
+numer seryjny pojazdu testowego PO12345
+numerach stron 12, 13 i 14
+pojazdy kategorii L7e, norma EURO 6d
+Pojazd nr 12 z 45
+Auto 4x4, van 3.5 t, bus 9-osobowy
+car-2026-045 build
+van der Waals 1873
+bus CAN 2.0B 11898
+bus USB 3.2 SS10G
+bus I2C AT 24C02
+magistrala CAN-FD, vehicle bus SAE J1939
+bus GP 12345
+vehicle type EC 12345
+number plates 12000 pieces

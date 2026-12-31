@@ -1,0 +1,24 @@
+{
+  "source": "labels/tabele.txt",
+  "entities": [
+    {"value": "Szczepan", "type": "PERSON"},
+    {"value": "Żółw", "type": "PERSON"},
+    {"value": "Zyta", "type": "PERSON"},
+    {"value": "Pstrąg", "type": "PERSON"},
+    {"value": "Ewald", "type": "PERSON"},
+    {"value": "Gżegżółka", "type": "PERSON"},
+    {"value": "Bogumił", "type": "PERSON"},
+    {"value": "Szczygieł", "type": "PERSON"},
+    {"value": "Czyżyk", "type": "PERSON"},
+    {"value": "Dudek", "type": "PERSON"},
+    {"value": "Karlino", "type": "LOCATION"},
+    {"value": "Lipiany", "type": "LOCATION"},
+    {"value": "Pasym", "type": "LOCATION"},
+    {"value": "Ryn", "type": "LOCATION"},
+    {"value": "Gniew", "type": "LOCATION"},
+    {"value": "Jeziorany", "type": "LOCATION"},
+    {"value": "50810112354", "type": "PESEL"},
+    {"value": "70441901", "type": "CUSTOMER_NUMBER"},
+    {"value": "70441902", "type": "CONTRACT_NUMBER"}
+  ]
+}

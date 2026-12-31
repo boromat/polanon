@@ -1,0 +1,85 @@
+{
+  "source": "forms/formularz.txt",
+  "entities": [
+    {
+      "value": "77310-452",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "771034",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "KD-118834",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "7710 3421",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "PC-20933",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "4471-0093",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88140227",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "MA-60318",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88140-519",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "90033-004",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "U/2291/0774",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "30418-227",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "5512-0381",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "551208",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "66120-318",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "CU-440918",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "7719-3304",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "E-2204417",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "50118-660",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "MA/77120",
+      "type": "CUSTOMER_NUMBER"
+    }
+  ]
+}

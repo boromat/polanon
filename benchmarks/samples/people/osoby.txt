@@ -1,0 +1,35 @@
+osoba;kwota
+Sędzimir Ogórkowicz;15
+Jagna Turkuciewicz-Mżyk;20
+
+Pracownik;Brutto
+Lubosz Wierzchoła;7200
+Żywia Napiórska;8450
+
+| Klient | Saldo |
+|---|---|
+| Ziemowit Krzepczak | 340,00 |
+| Dobrogniew Sitarczuk | 15,00 |
+
+lp,pacjent,badanie
+1,Mirosława Chrząstkowiak,TSH
+2,Czcibor Mgłowiec,glukoza
+
+uczeń	kwota
+Tymon Gżegżółkiewicz	180
+Lena Brzdękała	185
+
+{"osoba": "Radomiła Pstrągowska", "kwota": 15}
+{"pracownik": "Gniewosz Trzmielak", "etat": 0.5}
+{"klient": "Witosława Drzazgoń", "saldo": 120}
+{"osoba_kontaktowa": "Lubomira Sękotka"}
+{"employee": "Tamsin Orrowby", "grade": 4}
+{"person": "Philippa Garrowick"}
+{"customer": {"name": "Wiesława Morąg-Pietruch", "tier": "gold"}}
+{"patient": {"name": "Dorrien Vaskell"}}
+{"klienci": [{"name": "Mabyn Thackle"}]}
+{"kunde": {"name": "Adelmut Zwirnbach"}}
+
+SELECT * FROM grafik WHERE pracownik = 'Hermenegilda Porzeczko';
+osoba=Świętomir Brzozdęba; zmiana=nocna
+<osoba>Jaśmina Kłosobrzeg</osoba>

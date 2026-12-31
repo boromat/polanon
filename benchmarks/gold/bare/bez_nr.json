@@ -1,0 +1,117 @@
+{
+  "source": "bare/bez_nr.txt",
+  "entities": [
+    {
+      "value": "88140-227",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "90033-004",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "4471-0093",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "PC-20933",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "AB/118204",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "7 041 883 26",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "3 118 204 77",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "0071-AC-662190",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "PC-20817",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "440718",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "440725",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "551208",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "KD-118834",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "20933718",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "MA-60318",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88120034",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "88140-519",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "PAC-60477",
+      "type": "CUSTOMER_NUMBER"
+    },
+    {
+      "value": "TZ/0044918/B",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "NAJ/2022/0319",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "UZ-118204",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "1003-77-4182",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "77/118391/K",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "TZ/0055123/C",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "NAJ/2023/0417",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "7712-4418",
+      "type": "CONTRACT_NUMBER"
+    },
+    {
+      "value": "Anna Nowak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Jan Kowalski",
+      "type": "PERSON"
+    }
+  ]
+}

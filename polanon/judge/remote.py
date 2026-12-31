@@ -10,8 +10,8 @@ import logging
 
 import httpx
 
-from polanon.judge.base import Judge, JudgeError, JudgeFinding
-from polanon.judge.parsing import parse_findings, reply_content
+from polanon.judge.base import Judge, JudgeError, JudgeFinding, check_settings
+from polanon.judge.parsing import failed, parse_findings, reply_content
 from polanon.judge.prompt import JUDGE_SYSTEM_PROMPT, build_user_prompt
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,9 @@ class RemoteJudge(Judge):
         The key is stripped: one read from a file or a Docker secret ends in a newline, which made
         every request fail with an error message that quoted the whole key.
         """
+        check_settings(
+            base_url=base_url, api_key=api_key, model=model, timeout=timeout, client=client
+        )
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key.strip()
         self.model = model
@@ -68,9 +71,9 @@ class RemoteJudge(Judge):
         # The status or the type, never the httpx error, not even as the cause: an invalid header
         # error quotes the header, key included, and logger.exception prints the cause as well.
         except httpx.HTTPStatusError as exc:
-            raise JudgeError(f"remote judge failed: HTTP {exc.response.status_code}") from None
+            raise JudgeError(failed("remote", exc)) from None
         except (httpx.HTTPError, ValueError, RecursionError) as exc:
-            raise JudgeError(f"remote judge failed: {type(exc).__name__}") from None
+            raise JudgeError(failed("remote", exc)) from None
         finally:
             if self._client is None:
                 await client.aclose()

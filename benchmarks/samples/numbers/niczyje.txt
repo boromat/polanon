@@ -1,0 +1,17 @@
+Licznik nr 1 wskazuje 48213 kWh, a licznik nr 2 pokazał 47160 kWh. Stan licznika: 48213 kWh.
+Numer licznika: 8 cyfr z tabliczki. Wodomierz pokazał 12045 m3.
+Karta miejska: 12000 osób. Karta klienta: 10 000 zł limitu, 12045 punktów. Karta gwarancyjna nr 441755.
+Świadectwo zgodności nr 441755/2026, świadectwo jakości nr 4417. Dyplom nr 7 z 2025 roku.
+Uprawnienia administratora nr 12, uprawnienia 755 i 0644 do pliku. Licencja oprogramowania nr 441755-A.
+Lista adwokatów: 2025. Rejestr biegłych: 441 osób. Emerytury: 12045 świadczeń.
+Numer recepty ma 22 cyfry. Recepta: 2 tabletki 500 mg 3 razy dziennie. EKUZ: 1200450 wniosków w 2025 roku.
+Umowa: 2024-2026. Umowa: 12.03.2026. Umowa: 36 miesięcy. Umowa: 120000 PLN rocznie.
+Umowy z lat 2024/2025. Umowa o dostawę 03/2026. Umowa ramowa 2025/2026. Aneks: 12045 znaków.
+Umowa dostawy EN/60204/2018 obejmuje normę. Polisa: 1200 zł rocznie. REGON: 9 lub 14 cyfr.
+Numer rejestrowy: brak. RHB 12 stron. IMEI ma 15 cyfr. EORI jest wymagany.
+Prawo jazdy kosztuje 3200 zł. Nie 12345678 sztuk, tylko 12045.
+NHS budget 2025. EIN: nine digits. Tax id required. SIN: nine digits. Sin 30 = 0.5.
+IVA 22%. SIREN: neuf chiffres. BSN heeft 9 cijfers. Personnummer krävs. CPR 30:2.
+Boxring 12, Tonnen. City, State, ZIP: required. PLZ/Ort: Pflichtfeld. PLZ: 5 Ziffern.
+Straße des Jahres 2025, 10117 Besucher. Badge number 5. Kundenkarte: 10000 Punkte.
+{"zip": "archive", "postcode": null, "zip_file": "12345", "post": "12345", "zip_code": "NA"}

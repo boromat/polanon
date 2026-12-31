@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from polanon.policy import CASED_TOKEN_PATTERN
-from polanon.types import AnonymizationResult, MaskingUnavailableError
+from polanon.types import AnonymizationResult, MaskingUnavailableError, failure_of
 
 if TYPE_CHECKING:
     from polanon import Anonymizer
@@ -115,11 +115,10 @@ def mask_text(anonymizer: Anonymizer, text: str, mapping: dict[str, str]) -> Ano
     except MaskingUnavailableError:
         raise
     except Exception as exc:
-        # The error's own message may quote the text, so only its type is named.
+        # The error's own message may quote the text, so it is named and not chained.
         raise MaskingUnavailableError(
-            f"masking the file failed with {type(exc).__name__}, so nothing of it is written; "
-            "the error is chained as the cause"
-        ) from exc
+            f"masking the file failed with {failure_of(exc)}, so nothing of it is written"
+        ) from None
 
 
 def _replaced(result: AnonymizationResult) -> list[tuple[int, int, str]]:

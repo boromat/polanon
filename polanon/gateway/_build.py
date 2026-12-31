@@ -18,11 +18,14 @@ from polanon import (
     Anonymizer,
     Pseudonyms,
     _masked_by_default,
+    _remember_rules,
     default_guards,
     ner_available,
 )
+from polanon._remembered import TextsKept
 from polanon.allowlist import NAME_TYPES, PROTECTED_SOURCES
 from polanon.guards.base import Guard
+from polanon.guards.ner import CACHE_TEXTS
 from polanon.policy import Mode
 
 
@@ -31,12 +34,18 @@ def anonymizer(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Anonym
 
     Raises:
         ValueError: for a POLANON_KEY that is not 64 hexadecimal characters; the key itself is never
-            part of the message.
+            part of the message. Also when spaCy or its model is not installed and --rules-only
+            does not say to do without: a gateway that masks fewer names and no places is not left
+            to one line of its banner. And for --fastpdn-dir without --arbiter, which reads it.
     """
-    with_ner = not args.rules_only and ner_available(args.spacy_model)
+    with_ner = not args.rules_only
+    if with_ner and not ner_available(args.spacy_model):
+        raise ValueError(
+            f"spaCy or its model {args.spacy_model} is not installed, and without it places and "
+            'many names go out unmasked: pip install "polanon[gateway,ner]", then python -m spacy '
+            f"download {args.spacy_model}; or start with --rules-only to mask with the rules alone"
+        )
     detection = f"rules and {args.spacy_model}" if with_ner else "rules alone"
-    if not args.rules_only and not with_ner:
-        detection += " (spaCy or the model is not installed: places are not masked)"
     mode: Mode = "paranoid" if args.paranoid else "normal"
     if args.paranoid:
         detection += (
@@ -64,7 +73,18 @@ def anonymizer(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Anonym
             f"rules, {args.spacy_model} and FastPDN, the arbiter deciding",
         )
     else:
-        guards = default_guards(with_ner=with_ner, spacy_model=args.spacy_model, mode=mode)
+        if args.fastpdn_dir is not None:
+            raise ValueError("--fastpdn-dir says where --arbiter reads FastPDN: add --arbiter")
+        guards = default_guards(
+            with_ner=with_ner,
+            spacy_model=args.spacy_model,
+            mode=mode,
+            cache_texts=_remembered(args),
+        )
+        if not with_ner:
+            _remember_rules(guards, TextsKept(_remembered(args)))
+    if args.forget_texts:
+        detection += ", every text read anew"
     anonymizer = Anonymizer(
         guards,
         # The default less what --skip names, never every type: DATE, off by default, stays off.
@@ -74,6 +94,11 @@ def anonymizer(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Anonym
         institutions=args.institutions,
     )
     return anonymizer, detection
+
+
+def _remembered(args: argparse.Namespace) -> int:
+    """How many texts the guard of the language model remembers what it found in."""
+    return 0 if args.forget_texts else CACHE_TEXTS
 
 
 def _arbiter_guards(args: argparse.Namespace) -> list[Guard]:
@@ -92,10 +117,16 @@ def _arbiter_guards(args: argparse.Namespace) -> list[Guard]:
         raise ValueError("--arbiter decides in the normal mode: leave out --paranoid")
     try:
         return default_guards(
-            with_ner=True, spacy_model=args.spacy_model, arbiter=True, fastpdn_dir=args.fastpdn_dir
+            with_ner=True,
+            spacy_model=args.spacy_model,
+            arbiter=True,
+            fastpdn_dir=args.fastpdn_dir,
+            cache_texts=_remembered(args),
         )
     except ModuleNotFoundError as exc:
-        raise ValueError(str(exc)) from None
+        # The library's advice ends with a call of its own; here an option does the same.
+        advice = str(exc).split("; or call default_guards")[0]
+        raise ValueError(f"{advice}; or leave out --arbiter") from None
 
 
 def worker_anonymizer(args: argparse.Namespace) -> Anonymizer:

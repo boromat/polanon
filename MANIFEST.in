@@ -4,5 +4,5 @@ graft tests
 graft benchmarks
 graft examples
 graft docs
-include CHANGELOG.md CONTRIBUTING.md SECURITY.md
+include CHANGELOG.md README.pl.md llms.txt CONTRIBUTING.md SECURITY.md
 global-exclude __pycache__ *.py[cod]

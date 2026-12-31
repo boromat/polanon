@@ -32,6 +32,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
+from polanon._options import parsed
 from polanon.gateway._build import anonymizer as _anonymizer
 from polanon.gateway._build import worker_anonymizer
 from polanon.institutions import INSTITUTION_MODES
@@ -62,7 +63,7 @@ def main(
     Returns:
         The exit status: 0 after a clean stop, 2 for a setting the gateway refuses.
     """
-    args = _parser().parse_args(argv)
+    args = parsed(_parser(), argv)
     env = os.environ if environ is None else environ
     try:
         from polanon.gateway.app import Gateway, GatewayConfig
@@ -110,10 +111,13 @@ def main(
             unsupported=_unsupported(args),
             max_body=args.max_body_mb * 1024 * 1024,
             timeout=args.timeout,
+            max_calls=args.max_calls,
+            request_timeout=args.request_timeout,
             pii_map=args.pii_map,
             workers=args.workers,
             cors_origins=tuple(args.cors_origin),
             extension_token=extension_token,
+            pass_headers=tuple(args.pass_header),
         )
         app = Gateway(anonymizer, config, build=functools.partial(worker_anonymizer, args))
     except ValueError as exc:
@@ -135,6 +139,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--upstream",
         default=None,
+        metavar="URL",
         help="the provider's API root, such as https://api.openai.com/v1; without it the gateway "
         "serves only the extension API, /polanon/mask and /polanon/restore, and sends nothing "
         "anywhere",
@@ -142,13 +147,20 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)"
     )
-    parser.add_argument("--port", type=int, default=8787, help="port to listen on (default: 8787)")
+    parser.add_argument(
+        "--port", type=_port, default=8787, help="port to listen on (default: 8787)"
+    )
     parser.add_argument(
         "--rules-only",
         action="store_true",
         help="mask with the rules alone, without the spaCy model, even when it is installed",
     )
-    parser.add_argument("--spacy-model", default="pl_core_news_md", help="the spaCy model to load")
+    parser.add_argument(
+        "--spacy-model",
+        default="pl_core_news_md",
+        metavar="NAME",
+        help="the spaCy model to load (default: %(default)s)",
+    )
     parser.add_argument(
         "--paranoid",
         action="store_true",
@@ -165,7 +177,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--fastpdn-dir",
         default=None,
+        metavar="DIR",
         help="where FastPDN was exported, for --arbiter (default: ~/.cache/polanon/fastpdn)",
+    )
+    parser.add_argument(
+        "--forget-texts",
+        action="store_true",
+        help="read every text anew instead of remembering what was found in it, so how "
+        "long an answer takes tells nobody whether the text was sent before: for clients who share "
+        "one key and one address, such as the users of one chat server. A long chat is masked "
+        "more slowly",
     )
     parser.add_argument(
         "--no-well-known-names",
@@ -207,7 +228,7 @@ def _parser() -> argparse.ArgumentParser:
         "--instructions",
         choices=("pl", "en", "none"),
         default="pl",
-        help="language of the note telling the model what the tokens are, or none",
+        help="language of the note telling the model what the tokens are, or none (default: pl)",
     )
     parser.add_argument(
         "--cors-origin",
@@ -218,6 +239,15 @@ def _parser() -> argparse.ArgumentParser:
         "Obsidian's plugins or chrome-extension://<id> for an extension: its preflight is "
         "answered and the answers name it; may be given many times, never as *. A call from any "
         "other web page is refused",
+    )
+    parser.add_argument(
+        "--pass-header",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="a header of the tool's calls to pass on to the provider, unmasked, besides those the "
+        "providers' APIs read, such as Helicone-Auth; may be given many times. Every other header "
+        "stays at the gateway",
     )
     parser.add_argument(
         "--token",
@@ -243,13 +273,37 @@ def _parser() -> argparse.ArgumentParser:
         "--pass-unsupported",
         action="store_true",
         help="send content that cannot be masked, such as images and files, to the provider as it "
-        "is, unmasked, rather than refuse the call",
+        "is, unmasked, rather than refuse the call; text beside them is masked",
     )
     parser.add_argument(
-        "--max-body-mb", type=int, default=10, help="largest request, in MB (default: 10)"
+        "--max-body-mb",
+        type=_count,
+        default=10,
+        metavar="MB",
+        help="largest request, in MB (default: 10); all the requests at once may take ten times "
+        "as much",
     )
     parser.add_argument(
-        "--timeout", type=float, default=600.0, help="seconds to wait for the provider"
+        "--max-calls",
+        type=_count,
+        default=100,
+        metavar="N",
+        help="how many calls are served at once, those waiting to be masked and those streaming "
+        "included; one more is refused with a 503, which clients send again (default: 100)",
+    )
+    parser.add_argument(
+        "--request-timeout",
+        type=_seconds,
+        default=60.0,
+        metavar="SECONDS",
+        help="seconds a client has to send its request (default: 60)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=_seconds,
+        default=600.0,
+        metavar="SECONDS",
+        help="seconds to wait for the provider (default: 600)",
     )
     parser.add_argument(
         "--workers",
@@ -279,6 +333,31 @@ def _unsupported(args: argparse.Namespace) -> Literal["refuse", "drop", "pass"]:
     if args.drop_unsupported:
         return "drop"
     return "pass" if args.pass_unsupported else "refuse"
+
+
+def _port(value: str) -> int:
+    """The port --port names, or what one is, as argparse reports it; 0 takes any free one."""
+    if value.isdecimal() and int(value) <= 65535:
+        return int(value)
+    raise argparse.ArgumentTypeError(f"{value!r} is no port: give a number from 1 to 65535")
+
+
+def _count(value: str) -> int:
+    """The whole number a limit is given as, or what one is, as argparse reports it."""
+    if value.isdecimal() and int(value) >= 1:
+        return int(value)
+    raise argparse.ArgumentTypeError(f"{value!r} is no limit: give a whole number, 1 or more")
+
+
+def _seconds(value: str) -> float:
+    """The seconds a time limit is given as, or what one is, as argparse reports it."""
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = 0.0
+    if seconds > 0:  # false for NaN too
+        return seconds
+    raise argparse.ArgumentTypeError(f"{value!r} is no time: give seconds, more than zero")
 
 
 def _entity_type(name: str) -> str:
@@ -330,11 +409,14 @@ def _banner(args: argparse.Namespace, config: Any, detection: str) -> str:
         keys = "the provider gets the operator's key"
     else:
         keys = "the client's key is passed on"
+    from polanon.gateway.app import provider_address
+
+    provider = provider_address(args.upstream)[0]
     unmasked = "; images and files go to the provider unmasked" if args.pass_unsupported else ""
     mapping = "; clients may ask for each call's mapping" if config.pii_map else ""
     extension = "; extensions send their token" if config.extension_token else ""
     return (
-        f"polanon gateway on http://{args.host}:{args.port}/v1 -> {args.upstream}; "
+        f"polanon gateway on http://{args.host}:{args.port}/v1 -> {provider}; "
         f"{masking}; {keys}{unmasked}{mapping}{extension}{cors}"
     )
 
@@ -342,11 +424,13 @@ def _banner(args: argparse.Namespace, config: Any, detection: str) -> str:
 def _uvicorn(app: Any, host: str, port: int) -> None:  # pragma: no cover - starts a real server
     try:
         import uvicorn
+
+        from polanon.gateway._server import server_config
     except ImportError:
         print(_INSTALL_HINT, file=sys.stderr)
         raise SystemExit(BAD_SETTING) from None
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    uvicorn.run(app, host=host, port=port, server_header=False, proxy_headers=False)
+    uvicorn.Server(server_config(app, host, port)).run()
 
 
 if __name__ == "__main__":  # pragma: no cover

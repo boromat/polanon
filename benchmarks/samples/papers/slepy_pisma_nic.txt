@@ -1,0 +1,72 @@
+Aktualizacja do wersji 4.17.2 usuwa błąd z podwójnym zapisem.
+Wymagany Python 3.12 lub nowszy, zalecany 3.13.1.
+request_id=7f3a9c21-04be-4d17-9a60-1c2be0f4d8a7 status=504
+Błąd 0x80070057: parametr jest niepoprawny.
+Serwer zwraca HTTP 429 po 100 żądaniach na minutę.
+Zgłoszenie PROJ-4178 przeniesiono do kolumny „Gotowe”.
+Build 20250417.3 przeszedł 1284 testy, 2 pominięto.
+Poprawka jest w commicie 9e107d9d372bb6826bd81d3542a419d6b0f1c2aa.
+Norma ISO 27001:2022 zawiera 93 zabezpieczenia w załączniku A.
+Wyrób spełnia wymagania PN-EN 1090-2 oraz PN-EN ISO 9001:2015.
+Nr części: 06A-115-561-B, pasuje do filtra oleju w silnikach 1.8.
+Drukarka model LX-4170DN, toner TN-2421 na 3000 stron.
+Patrz rozdział 4.17, tabela 12 i rysunek 7b.
+Kwota do zapłaty: 4 170,00 zł brutto, w tym 23% VAT.
+Termin upływa 17.04.2025 o godz. 23:59.
+Dz.U. z 2024 r. poz. 1251, art. 39 ust. 1 pkt 2.
+Opłata za wydanie prawa jazdy wynosi 100,50 zł.
+Prawo jazdy kategorii B można uzyskać po ukończeniu 18 lat.
+Od 2013 r. prawo jazdy wydaje się na 15 lat, a nie bezterminowo.
+W 2023 roku zatrzymano 41 780 praw jazdy za przekroczenie prędkości o ponad 50 km/h.
+Opłata od wniosku o wpis do księgi wieczystej to 200 zł, a za założenie księgi 100 zł.
+Księga wieczysta ma 4 działy, a hipoteki wpisuje się w dziale IV.
+Zgodnie z art. 5 ustawy o księgach wieczystych i hipotece działa rękojmia.
+Sądy prowadzą w systemie ponad 25 milionów ksiąg wieczystych.
+odpis zwykly ksiegi kosztuje 20 zl przez internet, w okienku 30
+Legitymacja studencka uprawnia do zniżki 51% do ukończenia 26 lat.
+Duplikat legitymacji szkolnej kosztuje 9 zł, a wyrobienie trwa 14 dni.
+Wydaliśmy 340 legitymacji, z czego 12 zwrócono z błędem.
+legitymacja wazna do 30 wrzesnia, potem trzeba podbic
+Szkodę należy zgłosić w ciągu 7 dni, a wypłata następuje w ciągu 30 dni.
+W 2024 r. zgłoszono 1520 szkód, o 8% więcej niż rok wcześniej.
+Szkoda całkowita to koszt naprawy powyżej 100% wartości pojazdu.
+Franszyza redukcyjna wynosi 500 zł na każdą szkodę.
+Fakturę wystawia się do 15. dnia następnego miesiąca (art. 106i ust. 1).
+Do końca miesiąca zostało 37 faktur do zaksięgowania i 4 korekty.
+Faktury przechowujemy 5 lat, licząc od końca roku podatkowego.
+Numer faktury musi być kolejny i niepowtarzalny.
+Umowę sporządzono w 2 jednobrzmiących egzemplarzach.
+Aneks wchodzi w życie po 14 dniach, zmienia § 7 ust. 3.
+Zamówienia powyżej 200 zł wysyłamy gratis, zwrot do 30 dni.
+Tablice rejestracyjne kosztują 80 zł, a indywidualne 1000 zł.
+Tablica ma wymiary 520 x 114 mm i 2 otwory.
+Od 2022 r. nie trzeba wymieniać tablic przy zakupie auta.
+PWZ wydaje izba w terminie 7 dni, opłata 100 zł.
+Prawo wykonywania zawodu reguluje art. 5 ustawy z 5 grudnia 1996 r.
+Numer PWZ lekarza składa się z 7 cyfr.
+Numer NIP ma 10 cyfr, a REGON 9 albo 14.
+Wpis do KRS kosztuje 500 zł plus 100 zł za ogłoszenie.
+Kabel YDYp 3x2,5 mm2, bęben 100 m, 750 V.
+Śruba M8x40 DIN 933, klasa 8.8, opakowanie 50 szt.
+Requires Node 20.11 or later; tested with 22.4.1.
+Error code E1042: the connection was reset by the peer.
+See chapter 12, section 3.4 and figure 18 for the wiring diagram.
+The driving licence fee is 34 pounds online or 43 by post.
+You must be 17 or over to hold a full driving licence for a car.
+Invoices are paid within 30 days; late payment adds 8% interest.
+We handled 2,417 claims last year and settled 91% of them.
+Your claim must be filed within 14 days of the incident.
+Ticket OPS-917 is blocked by OPS-902, see sprint 41.
+Response time dropped from 840 ms to 215 ms after release v2.8.0-rc.1.
+Image digest sha256:4be1c0a7d2f95e83 does not match the manifest.
+Students get 20% off with a valid student card, max 2 tickets each.
+The number plate must use characters 79 mm high and 50 mm wide.
+Fehlercode F-0417: Wasserzulauf prüfen, danach Neustart.
+Der Führerschein der Klasse B kostet im Schnitt 3200 Euro.
+Rechnungen sind nach § 14 UStG innerhalb von 6 Monaten auszustellen.
+Schäden über 1000 Euro müssen binnen 7 Tagen gemeldet werden.
+Die Datei ist 417 MB groß, der Import dauert etwa 12 Minuten.
+Siehe Kapitel 9, Tabelle 4 und Abbildung 22 auf Seite 131.
+Ein neues Kennzeichen kostet rund 30 Euro, die Zulassung 27 Euro.
+Gemäß DIN 5008 beträgt der linke Rand 25 mm.
+Firmware 1.0.417 für Modell RT-88X steht zum Download bereit.

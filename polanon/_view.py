@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from array import array
+from collections.abc import Iterable
 from dataclasses import dataclass
+from html import unescape
 
 from polanon.policy import SURNAME
 from polanon.types import Span
@@ -23,6 +26,8 @@ _SPACES = (
 )
 #: Dashes that AutoCorrect and typesetting put inside numbers; the guards read a hyphen.
 DASHES = "\u2010\u2011\u2012\u2013\u2212"
+#: An em dash is punctuation between words, and is read as a hyphen only between two digits.
+_EM_DASH = "\u2014"
 #: Invisible characters that PDF extraction, web copy and right-to-left text leave inside words
 #: and numbers: soft hyphens, zero-width spaces and joiners, direction marks and controls.
 INVISIBLE = frozenset(
@@ -40,6 +45,58 @@ _FULLWIDTH_OFFSET = 0xFEE0
 #: it stands for. A run of backslashes counts as one: JSON encoded twice writes a break "\\n".
 _ESCAPE = re.compile(r'\\+(?:([nrt"/])|u([0-9a-fA-F]{4}))')
 _ESCAPED = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "/": "/"}
+#: A character as HTML and XML may write it: "&#379;" or "&#x17B;" for "Ż", "&oacute;" for "ó",
+#: "&#64;" for "@" to hide an address from robots, "&nbsp;" between the groups of a number. What
+#: else is written so, "&amp;" or "&#38;", is read as it stands: decoded, "&lt;" would open a tag.
+_ENTITY = re.compile(
+    r"&(?:nbsp|ensp|emsp|emsp1[34]|thinsp|numsp|puncsp|hairsp|NonBreakingSpace|ZeroWidthSpace|NoBreak"
+    r"|zwn?j|shy|ndash|hyphen|dash|commat|period|plus|lowbar|quot|apos|colon|sol|lpar|rpar"
+    r"|#\d{2,6}|#[xX][0-9a-fA-F]{2,5}|(?:AE|ae|OE|oe|sz)lig"
+    r"|[A-Za-z](?:acute|breve|caron|cedil|circ|dblac|dot|grave|macr|ogon|ring|slash|strok|tilde|uml))"
+    r";"
+)
+#: What such an entity may stand for besides a letter or a digit: signs of an address or a number.
+_SIGNS = frozenset("@.-+_ " + _SPACES + DASHES) | INVISIBLE
+#: An entity may also stand for the signs around a value. JSON in an attribute of a page is written
+#: ``{&quot;nazwisko&quot;:&quot;Żółw&quot;}``, SQL in one ``(&#39;Żółw&#39;)``, and some programs
+#: write every slash as "&#x2F;": no rule read a label, a quote or a date there.
+_SIGNS_OF_AN_ENTITY = _SIGNS | frozenset("\"':/()")
+#: A byte as an address in a link writes it, "jan.kowalski%40firma.example", "Pawe%C5%82", and as
+#: a program prints a string of bytes, "Pawe\\xb3".
+_BYTE = re.compile(r"%([0-9a-fA-F]{2})|(?<!\\)\\+x([0-9a-fA-F]{2})")
+#: What a byte of a link may stand for besides a letter: signs of an address, what parts the fields
+#: of a link, and the marks of JSON sent in one. A letter or a digit of ASCII is never written so.
+_SIGNS_OF_A_LINK = frozenset("@.-+_ :/=&?,;\"'{}[]")
+#: The encodings a lone byte of a Polish text is in: ISO 8859-2 first, then Windows-1250, which
+#: writes "ą", "ś" and "ź" with other bytes.
+_POLISH_LETTERS = frozenset("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
+_ONE_BYTE_ENCODINGS = ("iso8859_2", "cp1250")
+#: Cyrillic and Greek letters drawn as Latin ones, in the case they are drawn in: "\u0420L57 ..."
+#: opens an account with a Cyrillic letter for its "P". They are read as Latin next to a Latin
+#: letter, where no word of another alphabet has them, and as two or three capitals glued to a
+#: number.
+_LOOKALIKES = {
+    chr(code): latin
+    for latin, codes in {
+        "A": (0x0410, 0x0391), "B": (0x0412, 0x0392), "C": (0x0421,), "E": (0x0415, 0x0395),
+        "H": (0x041D, 0x0397), "I": (0x0406, 0x0399), "J": (0x0408,), "K": (0x041A, 0x039A),
+        "M": (0x041C, 0x039C), "N": (0x039D,), "O": (0x041E, 0x039F), "P": (0x0420, 0x03A1),
+        "S": (0x0405,), "T": (0x0422, 0x03A4), "X": (0x0425, 0x03A7), "Y": (0x0423, 0x03A5),
+        "Z": (0x0396,), "a": (0x0430,), "c": (0x0441,), "e": (0x0435,), "i": (0x0456,),
+        "j": (0x0458,), "o": (0x043E, 0x03BF), "p": (0x0440,), "s": (0x0455,), "x": (0x0445,),
+        "y": (0x0443,),
+    }.items()
+    for code in codes
+}  # fmt: skip
+_LOOKALIKE = "[" + "".join(sorted(_LOOKALIKES)) + "]"
+_CAPITAL_LOOKALIKE = "[" + "".join(sorted(filter(str.isupper, _LOOKALIKES))) + "]"
+_LATIN = "[A-Za-z\u00c0-\u024f]"
+_LOOKS_LATIN = (
+    rf"(?<!{_LOOKALIKE})(?:{_LOOKALIKE}{{1,40}}(?={_LATIN})|(?<={_LATIN}){_LOOKALIKE}{{1,40}}"
+    rf"|(?<![^\W_]){_CAPITAL_LOOKALIKE}{{2,3}}(?=\d{{2}}))"
+)
+#: Any of the three. An escape is tried only where a run of backslashes starts.
+_CODE = re.compile(rf"(?<!\\)(?:{_ESCAPE.pattern})|{_ENTITY.pattern}|{_BYTE.pattern}")
 #: Halves of a character above U+FFFF, which JSON writes as two escapes, "\ud83d\ude00".
 _HIGH_SURROGATES = range(0xD800, 0xDC00)
 _LOW_SURROGATES = range(0xDC00, 0xE000)
@@ -61,9 +118,45 @@ _NEEDS_VIEW = re.compile(
     + DASHES
     + "".join(sorted(INVISIBLE))
     + "]|"
+    + rf"(?<=\d){_EM_DASH}(?=\d)|"
+    # Only where a run of backslashes starts: tried at each of them, a long run took quadratic time.
+    + r"(?<!\\)"
     + _ESCAPE.pattern
     + "|"
+    + _ENTITY.pattern
+    + "|"
+    + _BYTE.pattern
+    + "|"
     + _WORD_AFTER_THE_COLON
+)
+#: The same for a text that holds a letter drawn as a Latin one. Looked for in every text, those
+#: letters made this search take more than twice as long.
+_NEEDS_VIEW_OF_LETTERS = re.compile(rf"(?P<lookalikes>{_LOOKS_LATIN})|{_NEEDS_VIEW.pattern}")
+_ANY_LOOKALIKE = re.compile(_LOOKALIKE)
+
+#: Markdown around a label and around the value after it: "**Hasło:** Zima2026!", "**PIN**: 4321",
+#: "Data urodzenia: `12.03.1985`", "hasło to **Zima2026!**". Every rule that reads a label looks for
+#: the value right after its colon, so the marks between the two hid the one from the other. Only
+#: marks at a colon, or at a word that gives a value, are read over: "2 ** 3" and "*args" are code.
+_MARKED_LABEL = re.compile(
+    r"(?<![\w*\\])(?P<mark>\*{1,3}|_{1,3})(?=[^\W_])[^*\n:]{1,60}?"
+    r"(?::(?P<after>(?P=mark))|(?P<before>(?P=mark))(?=[ \t]?:))(?![*_])"
+)
+#: What reads as a value: one word, a few with a digit among them or a few with capitals. Of a
+#: sentence, "odrzuca: **host key mismatch**", the marks stay: the language model reads it by them.
+_MARKED = (
+    r"(?=[^\s*_`])(?:[^\s*`]{1,100}|(?=[^\d*`\n]{0,60}\d)[^*`\n]{1,60}?"
+    r"|(?:[A-ZĄĆĘŁŃÓŚŹŻ][\w-]{0,30}[ ]){1,3}[A-ZĄĆĘŁŃÓŚŹŻ][\w-]{0,30})"
+)
+#: After a key in quotes or in backticks, {`password`: `...`}, the marks are the quotes of code.
+_MARKED_VALUE = re.compile(
+    r"(?:(?<![\"'`])[:=]|(?<!\w)(?i:to|jest|brzmi|is))[ \t]{0,9}"
+    rf"(?P<open>(?P<mark>\*{{1,3}}|_{{1,3}}|`)){_MARKED}(?<!\s)(?P<close>(?P=mark))(?![\w*`])"
+)
+#: The same marks around the two together, "**Hasło: Zima2026!**": the last ones are no part of it.
+_MARKED_WHOLE = re.compile(
+    r"(?<![\w*\\])(?P<mark>\*{2,3}|__)(?=[^\W_])[^*\n:]{1,60}:[ \t]{1,9}"
+    rf"{_MARKED}(?<!\s)(?P<close>(?P=mark))(?![\w*])"
 )
 
 
@@ -72,8 +165,9 @@ class View:
     """The text as the guards read it, and the original range behind each of its characters."""
 
     text: str
-    starts: list[int]
-    ends: list[int]
+    #: Arrays of machine numbers: as lists of Python's own, the two took 70 bytes a character.
+    starts: array[int]
+    ends: array[int]
 
     def to_original(self, span: Span) -> Span:
         """Translate a span over the view into the same characters of the original text."""
@@ -84,6 +178,10 @@ class View:
             span.score,
             span.source,
         )
+
+
+def _positions(numbers: Iterable[int] = ()) -> array[int]:
+    return array("I", numbers)
 
 
 def detection_view(text: str) -> View | None:
@@ -107,13 +205,27 @@ def detection_view(text: str) -> View | None:
     written, and so are a surname's tokens, "<OSOBA_1:nazwisko>" and
     "<OSOBA_1:nazwisko:celownik>". Token-shaped text that a turn with ``plain_input`` wrote in
     square brackets, "[OSOBA_1:Kowalski]", is read the same way.
+
+    A letter, a digit, a space or a sign of an address written as an entity, "&#379;", "&oacute;",
+    "&nbsp;" or "&#64;", is read as the character.
+
+    So is a byte of a link or of a printed string, "%40" or "\xb3", and a Cyrillic or a Greek
+    letter inside a Latin word is read as the Latin one it is drawn as.
+
+    The marks of Markdown between a label and its value, "**Hasło:** Zima2026!", are read as spaces.
     """
-    special = _NEEDS_VIEW.search(text)
+    written = text
+    text = _without_marks(text)
+    letters = _ANY_LOOKALIKE.search(text) is not None
+    needs_view = _NEEDS_VIEW_OF_LETTERS if letters else _NEEDS_VIEW
+    special = needs_view.search(text)
     if special is None:
-        return None
+        if text == written:
+            return None
+        return View(text, _positions(range(len(text))), _positions(range(1, len(text) + 1)))
     chars: list[str] = []
-    starts: list[int] = []
-    ends: list[int] = []
+    starts = _positions()
+    ends = _positions()
     index = 0
     length = len(text)
     while index < length:
@@ -126,7 +238,7 @@ def detection_view(text: str) -> View | None:
             starts.append(colon)
             ends.append(colon + 1)
             index = colon + 1
-            special = _NEEDS_VIEW.search(text, index)
+            special = needs_view.search(text, index)
             continue
         # The characters before the next one to read differently are read as written, in one go;
         # the last of them stays out when a combining mark follows it, which it is read with.
@@ -140,6 +252,15 @@ def detection_view(text: str) -> View | None:
             index = stop
         if index >= length:
             break
+        if letters and special is not None and special["lookalikes"] and index == special.start():
+            for char in special["lookalikes"]:
+                chars.append(_LOOKALIKES[char])
+                starts.append(index)
+                index += 1
+                ends.append(index)
+            # A combining mark after the last of them belongs to it: a Latin letter takes it.
+            special = needs_view.search(text, index)
+            continue
         read, end = _read_at(text, index)
         for char in read:
             chars.append(char)
@@ -147,8 +268,33 @@ def detection_view(text: str) -> View | None:
             ends.append(end)
         index = end
         if special is not None and special.end() <= index:
-            special = _NEEDS_VIEW.search(text, index)
+            special = needs_view.search(text, index)
     return View("".join(chars), starts, ends)
+
+
+def _without_marks(text: str) -> str:
+    """Return `text` with a space for each mark of Markdown that parts a label from its value.
+
+    Of the same length, so every character keeps its place.
+    """
+    if "*" not in text and "_" not in text and "`" not in text:
+        return text
+    # The label first: only then does "**PIN:** `4321`" have its value right after the colon.
+    for pattern in (_MARKED_LABEL, _MARKED_VALUE, _MARKED_WHOLE):
+        text = pattern.sub(_without_its_marks, text)
+    return text
+
+
+def _without_its_marks(match: re.Match[str]) -> str:
+    start = match.start()
+    chars = list(match[0])
+    for name in match.re.groupindex:
+        if name != "mark" and match[name]:
+            chars[match.start(name) - start : match.end(name) - start] = " " * len(match[name])
+    if match.re is _MARKED_LABEL and match["mark"][0] == "_":
+        # "_" counts as a letter of the word beside it, so the label would start inside a word.
+        chars[: len(match["mark"])] = "*" * len(match["mark"])
+    return "".join(chars)
 
 
 def _read_at(text: str, index: int) -> tuple[str, int]:
@@ -158,12 +304,29 @@ def _read_at(text: str, index: int) -> tuple[str, int]:
         decoded = _unescaped(text, escape)
         if decoded is not None:
             return decoded
+    byte = _from_bytes(text, index)
+    if byte is not None:
+        return byte
+    entity = _ENTITY.match(text, index)
+    if entity is not None:
+        written = unescape(entity[0])
+        if written == _ZERO_WIDTH_SPACE and _between_words(text, index, entity.end()):
+            return " ", entity.end()
+        if written.isalnum() or written in _SIGNS_OF_AN_ENTITY:
+            return read_cluster(written), entity.end()
     end = index + 1
     while end < len(text) and unicodedata.combining(text[end]):
         end += 1
     cluster = text[index:end]
     if cluster == _ZERO_WIDTH_SPACE and _between_words(text, index, end):
         cluster = " "
+    if (
+        cluster == _EM_DASH
+        and index > 0
+        and text[index - 1].isdigit()
+        and text[end : end + 1].isdigit()
+    ):
+        cluster = "-"
     return read_cluster(cluster), end
 
 
@@ -188,6 +351,41 @@ def _unescaped(text: str, escape: re.Match[str]) -> tuple[str, int] | None:
     return read_cluster(chr(code)), end
 
 
+def _from_bytes(text: str, index: int) -> tuple[str, int] | None:
+    """Return the character the bytes written out at `index` stand for, and where they end.
+
+    A letter of UTF-8 takes two bytes or more. A lone byte above ASCII is a Polish letter of the
+    older encodings, and only a program's string has one: in a link it is read as written.
+    """
+    first = _BYTE.match(text, index)
+    if first is None:
+        return None
+    in_a_link = first[1] is not None
+    codes: list[int] = []
+    match: re.Match[str] | None = first
+    end = index
+    while match is not None and len(codes) < 4 and (match[1] is not None) == in_a_link:
+        codes.append(int(match[1] or match[2], 16))
+        end = match.end()
+        try:
+            read = bytes(codes).decode("utf-8")
+        except UnicodeDecodeError:
+            match = _BYTE.match(text, end)
+            continue
+        signs = _SIGNS_OF_A_LINK if in_a_link else _SIGNS
+        if read in signs or (read.isalnum() and not (in_a_link and read.isascii())):
+            return read_cluster(read), end
+        return None
+    if in_a_link:
+        return None
+    for encoding in _ONE_BYTE_ENCODINGS:
+        letter = bytes(codes[:1]).decode(encoding, "replace")
+        if letter in _POLISH_LETTERS:
+            return letter, first.end()
+    letter = chr(codes[0])
+    return (letter, first.end()) if letter.isalpha() else None
+
+
 def _is_the_tokens_own(word: str) -> bool:
     """Return whether the word after a token's colon is the token's own: a case, or "nazwisko"."""
     from polanon._inflection import case_of  # it reads names through this module
@@ -209,6 +407,11 @@ def read_cluster(cluster: str) -> str:
     if "\uff01" <= cluster <= "\uff5e":
         return chr(ord(cluster) - _FULLWIDTH_OFFSET)
     return _PLAIN.get(cluster, cluster)
+
+
+def spells_out(text: str) -> bool:
+    """Return whether `text` writes a character as a code: an escape, an entity or a byte."""
+    return _CODE.search(text) is not None
 
 
 def as_read(text: str) -> str:

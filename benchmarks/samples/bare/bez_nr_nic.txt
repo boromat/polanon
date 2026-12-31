@@ -1,0 +1,62 @@
+Klient 2026 roku to ktoś inny niż klient 2019.
+Klient 12 z 40 zrezygnował, a klient 3 jeszcze czeka.
+Klient łączy się przez port 50993, a klient 20261203 pisał.
+Klient 1000-1500 zł miesięcznie, pacjent 1800-2000 kcal dziennie, klient 88140-88160 osób.
+Klient SQL-2019 i klient HTTP/2 działają, klient TLS-1.3 też.
+Klient OpenVPN-2.6.12 wymaga łatki CVE-2026-44187.
+Klient WX-7704 to nazwa modelu, a klient 14.2.1-rc3 to wersja.
+Klient 2026-12-03 dzwonił, klient 03.12.2026 pisał.
+Klient 120000 zł zapłacił w ratach, klient 10482 zł od razu.
+Klient 08:00-09:30 ma okno dostawy.
+Klient PLAT-22171 to zgłoszenie w JIRA.
+Pacjent 128/79 mmHg, waga 64 kg, pacjent 45-letni.
+Polisa OC/AC 2026 i polisa na życie 50/50.
+Polisa ISO-27001 nie istnieje, polisa PN-EN 60364 też nie.
+Polisa 2026/2027 kosztuje 12000 zł, polisa 1200/1500.
+Umowa najmu (2026/2027) i umowa najmu (art. 659 k.c.).
+Umowa zlecenia (Dz.U. 2024) oraz umowa (PN-EN 60364-4).
+Umowa najmu (3 strony, 12000 zł) i umowa (B2B).
+Zgłoszenie szkody (nasz termin: 14 dni) trwa.
+Pacjentka o numerze buta 39 kupiła wkładki.
+Liczba klientów: 7 041 883, a klientów 88140 to rekord.
+Dla abonentów 118204 usług działa.
+Pracownik 8-godzinny i pracownik 40-letni.
+Faktura FV/2026/12/00418 i zamówienie 7718204 dla klienta 2 tygodnie temu.
+
+{"id": 1}
+{"id": 88120034}
+{"order_id": 88120034}
+{"zamowienie_id": "ZAM-118204"}
+{"artikel": {"id": "A-204417"}}
+{"bestellung": {"id": 30077418}}
+{"kundengruppe": {"id": 204417}}
+{"kunde": {"id": 7}}
+{"kunde": {"adresse": {"id": 204417}}}
+{"kunde": {"id": "8c1f0e2a-4b6d-4f0e-9a3c-5b7d9e1f2a3b"}}
+{"klient": 1}
+{"klient": 2026}
+{"klient": "8c1f0e2a-4b6d-4f0e-9a3c-5b7d9e1f2a3b"}
+{"klient": "2026-12-03"}
+{"klient": "v14.2.1"}
+{"klient": "Outlook 16.0.17328"}
+{"klienci": 88140}
+{"klient": 88140, "wiersz": 3}
+{"polisa": 12000}
+{"umowa": "2026/2027"}
+{"umowa": 45000}
+{"polisa": 2026}
+{"polisa": "OC/AC"}
+{"polisa": 1200.50}
+{"umowa": "B2B"}
+{"umowa": "2026-12-03"}
+{"umowa": "umowa_2026_12.pdf"}
+{"plik": "klient_88140.pdf", "funkcja": "get_klient_88140"}
+{"nr_karty_katalogowej": "440718"}
+{"nr_karty_sieciowej": "440719"}
+{"nr_karty_sim": "440721"}
+{"nr_karty": "4417"}
+{"karta": "RTX 40900"}
+{"card": "NVIDIA 118204"}
+
+nr karty technologicznej;detal
+440722;wałek

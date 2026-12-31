@@ -1,7 +1,7 @@
 """The processes that mask calls side by side, for a gateway started with ``--workers N``.
 
-One process masks one call at a time: the spaCy model is not shared safely between threads, and
-Python runs one thread of a process at a time anyway. So a gateway with more than one worker
+One process masks one call at a time: Python runs one thread of a process at a time, so a second
+thread, which may share the spaCy model, would gain nothing. So a gateway with more than one worker
 keeps serving HTTP, streams and restoring in its own process and hands the masking of each call
 to one of N processes of its own, each with an anonymizer and a model of its own. A process that
 is free takes the next call, so N calls at once are masked on N cores.
@@ -40,6 +40,7 @@ from typing import Any, Literal
 
 from polanon import Anonymizer, MaskedTurn, MaskingUnavailableError
 from polanon._matching import forget as forget_prepared_searches
+from polanon._remembered import remembered_for
 from polanon.gateway.payloads import (
     mask_chat_request,
     mask_embeddings_request,
@@ -60,8 +61,9 @@ Kind = Literal["chat", "responses", "embeddings", "messages", "text"]
 Unsupported = Literal["refuse", "drop", "pass"]
 Masked = tuple[dict[str, Any], dict[str, str]]
 #: One call as a process gets it: its number, the endpoint, the request, the note about tokens,
-#: what to do with content that cannot be masked, and the mapping the call starts from.
-_Call = tuple[int, Kind, Mapping[str, Any], str | None, Unsupported, Mapping[str, str] | None]
+#: what to do with content that cannot be masked, the mapping the call starts from, and whose
+#: call it is.
+_Call = tuple[int, Kind, Mapping[str, Any], str | None, Unsupported, Mapping[str, str] | None, str]
 
 #: An invented text each process masks before its first call, so the call does not wait for the
 #: language model to load.
@@ -93,13 +95,28 @@ def masked_request(
     *,
     instructions: str | None,
     unsupported: Unsupported,
+    client: str = "",
 ) -> dict[str, Any]:
     """Mask one request as its endpoint needs, in the gateway's process or in one of its workers.
+
+    What the language model found in the request's texts is remembered for `client` alone, so how
+    long a call takes tells a client nothing about what another one sent.
 
     Raises:
         GatewayRequestError: for a request the gateway refuses to forward.
         MaskingUnavailableError: when masking fails, or for content that cannot be masked.
     """
+    with remembered_for(client):
+        return _masked(turn, kind, body, instructions, unsupported)
+
+
+def _masked(
+    turn: MaskedTurn,
+    kind: Kind,
+    body: Mapping[str, Any],
+    instructions: str | None,
+    unsupported: Unsupported,
+) -> dict[str, Any]:
     if kind == "text":
         return {"text": turn.mask(body["text"])}
     if kind == "chat":
@@ -171,6 +188,7 @@ class MaskingPool:
         instructions: str | None,
         unsupported: Unsupported,
         mapping: Mapping[str, str] | None = None,
+        client: str = "",
     ) -> Masked:
         """Mask one request in the next free process: the masked request and the call's mapping.
 
@@ -181,6 +199,7 @@ class MaskingPool:
             unsupported: what to do with content that cannot be masked.
             mapping: token -> original value of the thread a request of the extension API
                 continues, which the call's mapping starts from; None starts it empty.
+            client: whose call it is, by a digest: see :func:`masked_request`.
 
         Raises:
             GatewayRequestError: for a request the gateway refuses to forward.
@@ -189,7 +208,7 @@ class MaskingPool:
                 the pool is closed.
         """
         number = next(self._numbers)
-        call = (number, kind, body, instructions, unsupported, mapping)
+        call = (number, kind, body, instructions, unsupported, mapping, client)
         slot = await self._take()
         try:
             return await self._mask_in(slot, call)
@@ -325,6 +344,7 @@ def _mask(
     instructions: str | None,
     unsupported: Unsupported,
     mapping: Mapping[str, str] | None = None,
+    client: str = "",
 ) -> Masked:
     """Mask one request in a worker, and forget the call's values once it is masked."""
     if _state is None:
@@ -334,7 +354,12 @@ def _mask(
     turn = new_turn(anonymizer, unsupported, mapping)
     try:
         masked = masked_request(
-            turn, kind, body, instructions=instructions, unsupported=unsupported
+            turn,
+            kind,
+            body,
+            instructions=instructions,
+            unsupported=unsupported,
+            client=client,
         )
         return masked, turn.mapping
     finally:

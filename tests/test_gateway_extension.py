@@ -349,7 +349,7 @@ async def test_without_an_upstream_the_gateway_serves_the_extension_api_and_its_
             ]
         ]
     await gateway.aclose()
-    assert health.json() == {"status": "ok"}
+    assert health.json() == {"status": "ok", "language_model": False}
     assert masked.json()["text"] == "<OSOBA_1>"
     for response in providers:
         assert response.status_code == 404

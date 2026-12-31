@@ -252,3 +252,138 @@ def test_a_long_run_of_jwt_starts_is_scanned_in_linear_time():
     started = time.perf_counter()
     _secrets(text)
     assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ('{"password": "Zima2026!"}', "Zima2026!"),
+        ("{'haslo': 'Zima2026!'}", "Zima2026!"),
+        ('{"hasło_administratora":"zimowy wieczór w górach"}', "zimowy wieczór w górach"),
+        ('{"dbPassword" : "Zima2026!", "port": 5432}', "Zima2026!"),
+        ("'password' => 'Zima2026!'", "Zima2026!"),
+        ('{"password": 20262027}', "20262027"),
+        ('{"pin": 4321}', "4321"),
+        ('{"api_key": "abcd1234efgh"}', "abcd1234efgh"),
+        ('{"apiKey": "abcd1234efgh"}', "abcd1234efgh"),
+        ('{"client_secret":"abcd1234efgh"}', "abcd1234efgh"),
+        ('{"SecretAccessKey": "wJalrXUtnFEMI/K7MDENG"}', "wJalrXUtnFEMI/K7MDENG"),
+        ('{"access_token": "abcd1234efgh"}', "abcd1234efgh"),
+        ('{"login": "x", "password": "Zima2026!', "Zima2026!"),  # a log cut short
+    ],
+)
+def test_a_credential_under_a_quoted_key_is_masked(text, secret):
+    assert masked(text) == [secret]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"password": null, "token": true, "pin": false}',
+        '{"password": "string", "api_key": "********", "secret": ""}',
+        '{"password": "${DB_PASSWORD}", "token": "{{ token }}", "pwd": "<your-password>"}',
+        '{"password_changed_at": "2026-01-05T10:00", "password_min_length": 12, "has_pin": "tak"}',
+        '{"password_expires": "2026-05-31", "tokenType": "bearer-v2", "token_count": 4096}',
+        '{"next_page_token": "abcd1234efgh", "pad_token": "<|endoftext|>", "max_tokens": 4096}',
+        '{"primary_key": "user_id", "key": "abcd1234efgh", "keyboard": "layout-1234"}',
+        "{'password': os.environ['DB_PASSWORD'], 'token': token}",
+    ],
+)
+def test_what_only_looks_like_a_credential_under_a_quoted_key_stays(text):
+    """A word taken for a password is masked in the rest of the conversation as well."""
+    assert masked(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "secrets"),
+    [
+        ('password: None, api_key: "None"', ["None"]),
+        ("interface A { token: string; name: string }  password: string2026", ["string2026"]),
+        ("password: string | null; secret: None2026", ["None2026"]),
+        ("password = os.environ['DB_PASSWORD']  # było: hasło: Zima2026!", ["Zima2026!"]),
+        ('DB_PASSWORD=os.getenv("DB")  DB_PASS=os.getenvX!', ["os.getenvX!"]),
+        ("password: process.env.DB_PASSWORD, pwd: process.environment1", ["process.environment1"]),
+        ("Hasło: minimum 8 znaków. Hasło: minimum8znaków", ["minimum8znaków"]),
+        ("Klucz: wartość, klucz: wartość-7f3a", ["wartość-7f3a"]),
+        ("Hasło administratora: os.environ['ADMIN'], hasło: kotek", ["kotek"]),
+    ],
+)
+def test_code_and_rules_about_passwords_are_no_password_and_one_beside_them_still_is(text, secrets):
+    assert masked(text) == secrets
+
+
+def test_a_type_after_a_password_label_does_not_mask_the_word_in_the_rest_of_the_conversation():
+    anonymizer = Anonymizer([SecretsGuard()])
+    first = anonymizer.anonymize_sync("def login(password: None)")
+    later = "return None if x is None else x"
+    assert anonymizer.anonymize_sync(later, first.mapping).anonymized == later
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"HASŁO": "Zima2026!"}',  # "Ł" was read as a lowercase letter: "hasł", "o"
+        '{"kod dostępu": "Zima2026!"}',
+        '{"hasłem": "Zima2026!"}',
+        '{"userpassword": "Zima2026!"}',
+        '{"pass": "Zima2026!"}',
+        '{"db_pass": "Zima2026!"}',
+        '{"password_value": "Zima2026!"}',
+        '{"apiKeyV2": "Zima2026!"}',
+        '{"db:password": "Zima2026!"}',
+        '{"@password": "Zima2026!"}',
+        '{"password":' + " " * 60 + '"Zima2026!"}',
+        '{"password": {"value": "Zima2026!"}}',
+        '{"passwords": ["Zima2026!"]}',
+        "{„password”: „Zima2026!”}",
+        "{`password`: `Zima2026!`}",
+    ],
+)
+def test_a_credential_under_a_quoted_key_is_masked_however_the_key_is_written(text):
+    assert masked(text) == ["Zima2026!"]
+
+
+def test_a_date_or_a_quote_in_a_password_does_not_leave_it_in_clear():
+    assert masked('{"password": "12.03.1985"}') == ["12.03.1985"]
+    assert masked('{"password": "Zi"ma2026", "a": "b"}') == ['Zi"ma2026']
+    assert masked('{"passwords": ["Zima2026!", "Lato2026!"]}') == ["Zima2026!", "Lato2026!"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"data_zmiany_hasla": "2026-01-05", "password_change": "2026-01-05"}',
+        '{"liczba_haseł": 1200, "first_pass": "done", "compass": "North-West"}',
+        '{"password": {"min_length": 8, "policy": "strong-2026"}}',
+    ],
+)
+def test_what_only_mentions_a_password_stays(text):
+    assert masked(text) == []
+
+
+@pytest.mark.parametrize(
+    "start", ['"password": {', '"password": [', '"password"', "'password' => "]
+)
+def test_a_quoted_key_before_a_long_run_is_read_in_linear_time(start):
+    for unit in (" ", '"', '"a', "'a' ", start):
+        started = time.perf_counter()
+        masked(start + unit * (40_000 // len(unit)))
+        assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'password = os.environ.get("DB_PASSWORD", "Zima2026!")',
+        "password = os.getenv('DB_PASSWORD', 'Zima2026!')",
+        "password = os.environ.get('DB_PASSWORD') or 'Zima2026!'",
+        'const password = process.env.DB_PASS || "Zima2026!"',
+    ],
+)
+def test_the_password_a_read_of_the_environment_falls_back_on_is_masked(text):
+    assert masked(text) == ["Zima2026!"]
+
+
+@pytest.mark.parametrize("text", ["password: Optional[str] = None", "Hasło: min. 8 znaków"])
+def test_an_optional_type_and_a_shortened_length_rule_are_no_password(text):
+    assert masked(text) == []

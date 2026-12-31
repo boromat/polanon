@@ -1,0 +1,1101 @@
+{
+ "source": "letters/slepy_listy.txt",
+ "entities": [
+  {
+   "value": "Marzena",
+   "type": "PERSON"
+  },
+  {
+   "value": "Wit Chrabąszczewski",
+   "type": "PERSON"
+  },
+  {
+   "value": "00381/21/0674",
+   "type": "DRIVING_LICENCE"
+  },
+  {
+   "value": "Kalinówku Dolnym",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Szyszkowej 14 m. 3",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "KWB 7H214",
+   "type": "PLATE"
+  },
+  {
+   "value": "DLX 40913",
+   "type": "PLATE"
+  },
+  {
+   "value": "512 904 377",
+   "type": "PHONE"
+  },
+  {
+   "value": "Hubert",
+   "type": "PERSON"
+  },
+  {
+   "value": "Zakład Stolarski Dębowa Klepka sp. z o.o.",
+   "type": "ORG"
+  },
+  {
+   "value": "ul. Tartaczna 27B",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "38-417",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Olszanowo Górne",
+   "type": "LOCATION"
+  },
+  {
+   "value": "684-271-93-50",
+   "type": "NIP"
+  },
+  {
+   "value": "371940628",
+   "type": "REGON"
+  },
+  {
+   "value": "0000718342",
+   "type": "KRS"
+  },
+  {
+   "value": "DK/HR/118/2025",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Żywilskiej-Mroczek",
+   "type": "PERSON"
+  },
+  {
+   "value": "Gracjan Podwiązka",
+   "type": "PERSON"
+  },
+  {
+   "value": "+48 693 118 204",
+   "type": "PHONE"
+  },
+  {
+   "value": "Bożydar Świerzbiński",
+   "type": "PERSON"
+  },
+  {
+   "value": "Alojzego",
+   "type": "PERSON"
+  },
+  {
+   "value": "Kunegundy",
+   "type": "PERSON"
+  },
+  {
+   "value": "19-346",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Wierzbogóra",
+   "type": "LOCATION"
+  },
+  {
+   "value": "aleja Klonów 8/12",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "DKR 518204",
+   "type": "PL_ID"
+  },
+  {
+   "value": "71082915436",
+   "type": "PESEL"
+  },
+  {
+   "value": "Halszka Turkuć",
+   "type": "PERSON"
+  },
+  {
+   "value": "EN 4820157",
+   "type": "PL_PASSPORT"
+  },
+  {
+   "value": "85041207328",
+   "type": "PESEL"
+  },
+  {
+   "value": "WB4G/00051827/3",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "36907",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "kaśka",
+   "type": "PERSON"
+  },
+  {
+   "value": "brzezia starego",
+   "type": "LOCATION"
+  },
+  {
+   "value": "tomcio",
+   "type": "PERSON"
+  },
+  {
+   "value": "lipowa 5a",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "601227845",
+   "type": "PHONE"
+  },
+  {
+   "value": "9152047733",
+   "type": "NIP"
+  },
+  {
+   "value": "biuro@lipkowyraj.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "Rosalind",
+   "type": "PERSON"
+  },
+  {
+   "value": "QQ 48 21 73 C",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "THWAI 805217 R99KX",
+   "type": "DRIVING_LICENCE"
+  },
+  {
+   "value": "17 Marrow Lane",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Thornby Sallow",
+   "type": "LOCATION"
+  },
+  {
+   "value": "TS4 9QX",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Desmond Thwaitley",
+   "type": "PERSON"
+  },
+  {
+   "value": "Copperwick Freight Ltd",
+   "type": "ORG"
+  },
+  {
+   "value": "09418273",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "GB 318 4027 66",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "+44 1632 960 418",
+   "type": "PHONE"
+  },
+  {
+   "value": "Lubomira Paździor",
+   "type": "PERSON"
+  },
+  {
+   "value": "7.02.1983",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "Jarzębin Wielki",
+   "type": "LOCATION"
+  },
+  {
+   "value": "CHT749316",
+   "type": "PL_ID"
+  },
+  {
+   "value": "RJW 58KE",
+   "type": "PLATE"
+  },
+  {
+   "value": "51 1090 2473 0000 0001 3847 2095",
+   "type": "IBAN"
+  },
+  {
+   "value": "Brackenfelder Kühltechnik GmbH",
+   "type": "ORG"
+  },
+  {
+   "value": "Am Alten Sägewerk 41",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "73489",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Unterlindach",
+   "type": "LOCATION"
+  },
+  {
+   "value": "HRB 284171",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "DE294018375",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "61/482/09317",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Dr. Ottokar Finkenzeller",
+   "type": "PERSON"
+  },
+  {
+   "value": "Fz-2025/0774",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "BKF-RL 482",
+   "type": "PLATE"
+  },
+  {
+   "value": "o.finkenzeller@kuehltechnik.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "Hrdlička Bohuslav",
+   "type": "PERSON"
+  },
+  {
+   "value": "204817395",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "5L7 3194",
+   "type": "PLATE"
+  },
+  {
+   "value": "7U2 0816",
+   "type": "PLATE"
+  },
+  {
+   "value": "Vaitkūnas Darius",
+   "type": "PERSON"
+  },
+  {
+   "value": "14729306",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "KZM 482",
+   "type": "PLATE"
+  },
+  {
+   "value": "HB 731",
+   "type": "PLATE"
+  },
+  {
+   "value": "Zăvoianu Corneliu",
+   "type": "PERSON"
+  },
+  {
+   "value": "XZ 618402",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "VS 48 TKR",
+   "type": "PLATE"
+  },
+  {
+   "value": "VS 90 RUM",
+   "type": "PLATE"
+  },
+  {
+   "value": "Pieczonka Seweryn",
+   "type": "PERSON"
+  },
+  {
+   "value": "AWN 206813",
+   "type": "PL_ID"
+  },
+  {
+   "value": "ELW 9K37",
+   "type": "PLATE"
+  },
+  {
+   "value": "ELW 20PT",
+   "type": "PLATE"
+  },
+  {
+   "value": "NAJ/46/2024",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Spółdzielnią Rzemieślniczą Kuźnica Miedziana",
+   "type": "ORG"
+  },
+  {
+   "value": "Euzebiusza Gwoździa",
+   "type": "PERSON"
+  },
+  {
+   "value": "Fundacją „Jasny Pomost”",
+   "type": "ORG"
+  },
+  {
+   "value": "Nowym Młynku",
+   "type": "LOCATION"
+  },
+  {
+   "value": "07-583",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "plac Garncarski 2",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "0000293817",
+   "type": "KRS"
+  },
+  {
+   "value": "PL 7412086395",
+   "type": "NIP"
+  },
+  {
+   "value": "Clothilde",
+   "type": "PERSON"
+  },
+  {
+   "value": "Menuiserie Vauquelière SARL",
+   "type": "ORG"
+  },
+  {
+   "value": "12 bis, rue des Tanneurs-Neufs",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "47318",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Saint-Orvin-le-Vieux",
+   "type": "LOCATION"
+  },
+  {
+   "value": "418 273 905 00027",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "FR 62 739518204",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "GT-418-RZ",
+   "type": "PLATE"
+  },
+  {
+   "value": "X4RTBPFW7",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "1 84 07 47 318 052 61",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Aurélien Montferrier",
+   "type": "PERSON"
+  },
+  {
+   "value": "+33 5 55 01 82 47",
+   "type": "PHONE"
+  },
+  {
+   "value": "VII GC 418/24",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Klemensa Rzepeckiego-Wilka",
+   "type": "PERSON"
+  },
+  {
+   "value": "Rafmebel-Trans S.A. w likwidacji",
+   "type": "ORG"
+  },
+  {
+   "value": "Kopernikowska 118 lok. 4",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Zagórzany Leśne",
+   "type": "LOCATION"
+  },
+  {
+   "value": "VII GCo 32/24",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Nc-e 1840275/23",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Officine Meccaniche Tarquinelli S.r.l.",
+   "type": "ORG"
+  },
+  {
+   "value": "Via dei Fornaciai, 63/A",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "31847",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Borgo Serenella",
+   "type": "LOCATION"
+  },
+  {
+   "value": "IT04182730956",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Ginevra Tarquinelli-Boschi",
+   "type": "PERSON"
+  },
+  {
+   "value": "BSCGNV79P52L418Z",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "U1K482061M",
+   "type": "DRIVING_LICENCE"
+  },
+  {
+   "value": "FK 207 ZN",
+   "type": "PLATE"
+  },
+  {
+   "value": "Teodozji",
+   "type": "PERSON"
+  },
+  {
+   "value": "ul. Trzech Bocianów dwanaście",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Mokradełko",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Radzimir",
+   "type": "PERSON"
+  },
+  {
+   "value": "788-410-926",
+   "type": "PHONE"
+  },
+  {
+   "value": "Eulalia",
+   "type": "PERSON"
+  },
+  {
+   "value": "Fermín Olivarejo Cantueso",
+   "type": "PERSON"
+  },
+  {
+   "value": "23/09/1994",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "48213907K",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "28 40718293 51",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Calle del Almendro Viejo, 9, 3.º B",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "46871",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Pradoverde del Río",
+   "type": "LOCATION"
+  },
+  {
+   "value": "4821 LHT",
+   "type": "PLATE"
+  },
+  {
+   "value": "Transportes Cantalobos S.L.",
+   "type": "ORG"
+  },
+  {
+   "value": "B48207316",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Nicanor",
+   "type": "PERSON"
+  },
+  {
+   "value": "AutoKaruzela Rent s.c.",
+   "type": "ORG"
+  },
+  {
+   "value": "TMBZZZ5E4K7418203",
+   "type": "VIN"
+  },
+  {
+   "value": "PZW 6M048",
+   "type": "PLATE"
+  },
+  {
+   "value": "R-2025-08817",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "K-40318",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "5184027396",
+   "type": "DRIVING_LICENCE"
+  },
+  {
+   "value": "NW8K41FR2",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Joost van der Kwakkel",
+   "type": "PERSON"
+  },
+  {
+   "value": "LIP-0418/25",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Květoslava Pampelišková",
+   "type": "PERSON"
+  },
+  {
+   "value": "Lipovské Sklárny s.r.o.",
+   "type": "ORG"
+  },
+  {
+   "value": "Pod Kaštany 382/7",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "592 81",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Horní Lipůvka",
+   "type": "LOCATION"
+  },
+  {
+   "value": "48201736",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "CZ60739184",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "CZ65 0800 0000 1920 0014 5399",
+   "type": "IBAN"
+  },
+  {
+   "value": "785312/4406",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Zdislav Mráčenek",
+   "type": "PERSON"
+  },
+  {
+   "value": "Swietłana Horobczenko",
+   "type": "PERSON"
+  },
+  {
+   "value": "FX518302",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "RP 6194027",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "93112804769",
+   "type": "PESEL"
+  },
+  {
+   "value": "Sosnówek Mały",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Kwiatowa 31",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Bieluńskich",
+   "type": "PERSON"
+  },
+  {
+   "value": "Marijke",
+   "type": "PERSON"
+  },
+  {
+   "value": "TB-482-K",
+   "type": "PLATE"
+  },
+  {
+   "value": "Garage Boterbloem B.V.",
+   "type": "ORG"
+  },
+  {
+   "value": "Molenkade 214-II",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "3947 KX",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Oudermeerdijk",
+   "type": "LOCATION"
+  },
+  {
+   "value": "IRF7KD482",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "71840293",
+   "type": "COMPANY_ID"
+  },
+  {
+   "value": "NL482017395B01",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "482917306",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Wouter Hazelnoot",
+   "type": "PERSON"
+  },
+  {
+   "value": "0031 20 794 0182",
+   "type": "PHONE"
+  },
+  {
+   "value": "PHU Zefirek Bogumiła Kluska",
+   "type": "ORG"
+  },
+  {
+   "value": "os. Pod Dębami 6/41",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "64-092",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Przytulin",
+   "type": "LOCATION"
+  },
+  {
+   "value": "528 31 74 068",
+   "type": "NIP"
+  },
+  {
+   "value": "zefirek.kluska@poczta.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "Alpenrose Holzbau KG",
+   "type": "ORG"
+  },
+  {
+   "value": "ATU48207319",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Obertannwies",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Vlasblom & Zoon BVBA",
+   "type": "ORG"
+  },
+  {
+   "value": "BE0418273954",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Klaverzele",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Nordlys Emballage ApS",
+   "type": "ORG"
+  },
+  {
+   "value": "DK41827306",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Hvidmosby",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Kőrisfa Papír Kft.",
+   "type": "ORG"
+  },
+  {
+   "value": "HU18402739",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Alsókőrispuszta",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Björkhaga Verktyg AB",
+   "type": "ORG"
+  },
+  {
+   "value": "SE418273950601",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Norra Björkhult",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Anzelm Korytkowski-Bąk",
+   "type": "PERSON"
+  },
+  {
+   "value": "Hurtownia Elektryczna Iskierka i Wspólnicy sp.k.",
+   "type": "ORG"
+  },
+  {
+   "value": "23-618",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Podgajek",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Przemysłowa 3C",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "(81) 740 29 18",
+   "type": "PHONE"
+  },
+  {
+   "value": "+48 535 271 940",
+   "type": "PHONE"
+  },
+  {
+   "value": "a.korytkowski@iskierka.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "0000482061",
+   "type": "KRS"
+  },
+  {
+   "value": "8172039461",
+   "type": "NIP"
+  },
+  {
+   "value": "06148273500041",
+   "type": "REGON"
+  },
+  {
+   "value": "Wackerbarth-Lüning",
+   "type": "PERSON"
+  },
+  {
+   "value": "L8K4T20NP",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "65 170839 W 418",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Leberecht Wackerbarth",
+   "type": "PERSON"
+  },
+  {
+   "value": "Hinterm Deich 6",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Süderkoog",
+   "type": "LOCATION"
+  },
+  {
+   "value": "48 271 936 052",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "Swantje Petersilge",
+   "type": "PERSON"
+  },
+  {
+   "value": "GKN.6620.418.2025",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Bobrowe Łąki",
+   "type": "LOCATION"
+  },
+  {
+   "value": "TB1K/00073915/8",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "17 604",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "Stowarzyszenie Miłośników Wąskotorówki „Semafor”",
+   "type": "ORG"
+  },
+  {
+   "value": "Dobrochna Szeliga-Kuś",
+   "type": "PERSON"
+  },
+  {
+   "value": "ul. Wodna 1",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Garbatówek",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Fionnuala O'Gradaigh",
+   "type": "PERSON"
+  },
+  {
+   "value": "Saltmarsh Botanicals DAC",
+   "type": "ORG"
+  },
+  {
+   "value": "Unit 6, Heron Quay",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Ballynacurra Beg",
+   "type": "LOCATION"
+  },
+  {
+   "value": "V31 KX84",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "4182739TW",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "+353 85 012 4418",
+   "type": "PHONE"
+  },
+  {
+   "value": "4180 Juniper Hollow Rd, Apt 12",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "Millbrook Crossing",
+   "type": "LOCATION"
+  },
+  {
+   "value": "43097",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Thaddeus Quillfeather",
+   "type": "PERSON"
+  },
+  {
+   "value": "418-07-2936",
+   "type": "TAX_ID"
+  },
+  {
+   "value": "wx 4418t",
+   "type": "PLATE"
+  },
+  {
+   "value": "bzl 730184",
+   "type": "PL_ID"
+  },
+  {
+   "value": "22 418 07 39",
+   "type": "PHONE"
+  },
+  {
+   "value": "Mietka",
+   "type": "PERSON"
+  },
+  {
+   "value": "Fermier du Colombier SAS",
+   "type": "ORG"
+  },
+  {
+   "value": "Chemin de la Vieille Écluse",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "62849",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Aubricourt-les-Prés",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Magazyny Pod Żurawiem sp. z o.o.",
+   "type": "ORG"
+  },
+  {
+   "value": "Składowa 77",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "88-263",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Rzeczniów Portowy",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Trans-Bażant Ryszard Ogórkiewicz",
+   "type": "ORG"
+  },
+  {
+   "value": "PL6382074198",
+   "type": "NIP"
+  },
+  {
+   "value": "CBZ 18FL",
+   "type": "PLATE"
+  },
+  {
+   "value": "CBZ 402P",
+   "type": "PLATE"
+  },
+  {
+   "value": "Kancelarii Windykacyjnej Fortel Sp. J.",
+   "type": "ORG"
+  },
+  {
+   "value": "WIN/2025/7731",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Ziemowita Kapuśniaka",
+   "type": "PERSON"
+  },
+  {
+   "value": "Usługi Brukarskie Kostka",
+   "type": "ORG"
+  },
+  {
+   "value": "493-018-27-64",
+   "type": "NIP"
+  },
+  {
+   "value": "PL73 1140 2004 0000 3102 7748 1936",
+   "type": "IBAN"
+  },
+  {
+   "value": "UG-219/25",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "7004182",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Aurelio Pampinelli",
+   "type": "PERSON"
+  },
+  {
+   "value": "CA48210XF",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "3 April 1968",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "Solveig Tangstad",
+   "type": "PERSON"
+  },
+  {
+   "value": "FHB418207",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Vicolo del Gelso 4",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "58129",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Castel Rondinaro",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Fjordgløttveien 22",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "6794",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Storhaugvik",
+   "type": "LOCATION"
+  },
+  {
+   "value": "EK 48217",
+   "type": "PLATE"
+  },
+  {
+   "value": "Tangstad Shipping AS",
+   "type": "ORG"
+  },
+  {
+   "value": "918 402 736",
+   "type": "COMPANY_ID"
+  }
+ ]
+}

@@ -7,24 +7,32 @@ so it silently returns nothing. Talking to spaCy ourselves keeps the mapping exp
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import logging
+import os
 import re
 import threading
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from collections.abc import Iterator
-from itertools import accumulate, pairwise
+from itertools import accumulate, islice, pairwise
 from pathlib import Path
 from typing import Any
 
 from polanon._quotes import unquoted
+from polanon._remembered import text_digest
 from polanon.guards._software_english import SOFTWARE_WORDS
 from polanon.guards.base import Guard
-from polanon.guards.names_pl import NAME_FORMS, fold, is_common_adjective
+from polanon.guards.names_pl import (
+    NAME_FORMS,
+    fold,
+    is_common_adjective,
+    names_a_wedding_couple,
+)
 from polanon.policy import Mode, check_mode
-from polanon.types import Span
+from polanon.types import Span, check_cache_texts
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +58,7 @@ NER_SCORE = 0.85
 
 #: Longest piece of text handed to spaCy at once. spaCy refuses anything over one million
 #: characters, and a long export is cut below this where no name continues: see :func:`_chunks`.
-CHUNK_CHARS = 100_000
+CHUNK_CHARS = 25_000
 
 #: The end of a sentence, and any whitespace: where a piece of a text with no line break is cut.
 _SENTENCE_END = re.compile(r"[.!?…][\"'”»)\]]*\s+")
@@ -109,6 +117,39 @@ _REGISTER_LABELS = """
 _REGISTER_NAME = re.compile(
     r"\bksi(?:[ęe]g(?:i|[aęeą]|om|ami|ach)|[ąa]g|[ęe]dze)\s+(wieczyst(?:ej|[aąe]|ych|ymi?)\b)",
     re.IGNORECASE,
+)
+
+#: Poland, its neighbours and the countries a Polish text names most, in their cases. "W Niemczech
+#: obowiązuje inna stawka" is about the law: a country of millions tells nobody apart, and with a
+#: token in its place the model cannot tell whose law it is. A country named seldom stays masked,
+#: and so do the forms that are surnames, "Niemiec", "Czech", "Włoch" and "Węgier".
+_COUNTRIES = """
+    polska polski polsce polskę polską rzeczpospolita rzeczypospolitej rp
+    niemcy niemcom niemczech niemcami czechy czechom czechach czechami
+    słowacja słowacji słowację słowacją ukraina ukrainy ukrainie ukrainę ukrainą
+    białoruś białorusi białorusią litwa litwy litwie litwę litwą rosja rosji rosję rosją
+    francja francji francję francją hiszpania hiszpanii hiszpanię hiszpanią
+    włochy włochom włoszech włochami austria austrii austrię austrią
+    holandia holandii holandię holandią niderlandy niderlandów niderlandach
+    belgia belgii belgię belgią szwecja szwecji szwecję szwecją
+    norwegia norwegii norwegię norwegią dania danii danię danią
+    szwajcaria szwajcarii szwajcarię szwajcarią irlandia irlandii irlandię irlandią
+    anglia anglii anglię anglią portugalia portugalii portugalię portugalią
+    grecja grecji grecję grecją turcja turcji turcję turcją węgry węgrom węgrzech węgrami
+    chiny chin chinom chinach chinami japonia japonii japonię japonią indie indii indiach
+    usa ue
+"""
+COUNTRIES = frozenset(_COUNTRIES.split())
+#: The scholars whose names a rule, a test or a unit bears, in the genitive, and the words before
+#: them. Both have to stand there: "test Turinga" is one, "Turinga" alone or "test Nowaka" is not.
+_EPONYMS = re.compile(
+    r"(?i:twierdzeni\w+|tw\.|test\w{0,3}|praw\w{1,3}|wz[óo]r\w{0,3}|algorytm\w{0,3}|metod\w{1,3}"
+    r"|regu[łl]\w{1,2}|r[óo]wnani\w{1,3}|rozk[łl]ad\w{0,3}|zasad\w{1,3}|maszyn\w{1,3}|liczb\w{0,3}"
+    r"|sta[łl]\w{1,3}|kryteri\w{1,3}|nier[óo]wno[śs]\w{1,3}|tr[óo]jk[ąa]t\w{0,3}|schemat\w{0,3}"
+    r"|wsp[óo][łl]czynnik\w{0,3}|ci[ąa]g\w{0,3})[ \t]+"
+    r"(?P<name>Bayesa|Turinga|Pitagorasa|Talesa|Newtona|Ohma|Keplera|Eulera|Gaussa|Poissona"
+    r"|Archimedesa|Fibonacciego|Fermata|Pareto|Nyquista|Kirchhoffa|Maxwella|Plancka|Boltzmanna"
+    r"|Avogadra|Studenta|Bernoulliego|Pearsona|Spearmana|Euklidesa|Dijkstry)(?!\w)"
 )
 
 #: How far before a span the first word of the register's name is looked for: its longest form,
@@ -858,6 +899,27 @@ def _is_only_labels(fragment: str) -> bool:
     return all(word in LABEL_STOPWORDS for word in labels)
 
 
+def _names_nobody(text: str, start: int, end: int, entity_type: str) -> bool:
+    """Return whether a span is a well-known country or the scholar a theorem is called after.
+
+    Or the couple at a wedding, "Pani Młoda", or any employer, "Zakład Pracy".
+    """
+    words = unquoted(text[start:end]).lower().split()
+    if words == ["zakład", "pracy"] or names_a_wedding_couple(text, start, end):
+        return True
+    if entity_type != "PERSON" and words and all(word in COUNTRIES for word in words):
+        return True
+    return any(
+        eponym.start() <= start
+        and eponym.start("name") >= start - _EPONYM_REACH
+        and end <= eponym.end("name")
+        for eponym in _EPONYMS.finditer(text, max(0, start - _EPONYM_REACH), end + 1)
+    )
+
+
+#: The longest word before a scholar's name, with the spaces after it.
+_EPONYM_REACH = 24
+
 #: What stands around the words of a piece of a span: spaces, a colon, a bracket, a dash.
 _PIECE_EDGES = re.compile(r"^[\W_]+|[\W_]+$")
 
@@ -1035,8 +1097,19 @@ def _cut(text: str, start: int, stop: int) -> int:
     return stop
 
 
-def _model_reference(spacy_model: str) -> str | Path:
+def _check_model_name(spacy_model: object) -> None:
+    """Raise TypeError for what names no spaCy model; whether it is installed is asked later."""
+    if not isinstance(spacy_model, str | os.PathLike):
+        raise TypeError(
+            "spacy_model is the name of a model's package or its directory, a str or a Path, not "
+            f"{type(spacy_model).__name__}"
+        )
+
+
+def _model_reference(spacy_model: str | Path) -> str | Path:
     """Normalize a package's pip spelling without rewriting a model directory's name."""
+    _check_model_name(spacy_model)
+    spacy_model = os.fspath(spacy_model)
     package = spacy_model.replace("-", "_")
     path = Path(spacy_model)
     if package.isidentifier() and (
@@ -1046,6 +1119,30 @@ def _model_reference(spacy_model: str) -> str | Path:
     return path
 
 
+#: Guards the memory zones of every guard, as :data:`_LOAD_LOCK` does the loading.
+_ZONES = threading.Condition()
+#: How many blocks may share a memory zone before the next one waits for it to end. Threads that
+#: always overlap would otherwise keep one open, with every word in it, for good.
+_BLOCKS_IN_A_ZONE = 64
+
+
+#: How many of the model's own words, the commonest first, its tokenizer reads when it is loaded.
+_COMMON_WORDS = 2_000
+
+
+def _read_common_words(nlp: Any) -> None:
+    """Have the tokenizer remember how the commonest words of the model are read.
+
+    In a memory zone it remembers nothing, and read "jest" and "oraz" from scratch in every text.
+    The words come from the model, the same for everyone, so they tell of no text.
+    """
+    if not hasattr(nlp, "memory_zone"):
+        return
+    strings = nlp.vocab.strings
+    keys = islice(nlp.vocab.vectors.keys(), _COMMON_WORDS)
+    nlp.tokenizer(" ".join(strings[key] for key in keys if key in strings))
+
+
 class NerGuard(Guard):
     """Detects people, places and organisations with a spaCy pipeline."""
 
@@ -1053,7 +1150,7 @@ class NerGuard(Guard):
 
     def __init__(
         self,
-        spacy_model: str = "pl_core_news_md",
+        spacy_model: str | Path = "pl_core_news_md",
         cache_texts: int = CACHE_TEXTS,
         mode: Mode = "normal",
         ml_filter: bool = True,
@@ -1065,7 +1162,10 @@ class NerGuard(Guard):
             cache_texts: how many texts to remember what the model found in and what the ML
                 filter kept of it, so a text sent again, as a chat's history is, is not read or
                 reviewed again; 0 reads and reviews every text every time. A text is remembered
-                by its SHA-256 digest, never as written.
+                by its HMAC-SHA256 under a key of this process, never as written. A text read
+                before is masked many times faster, so where people who must not learn what
+                others sent can time one guard, as in a service of your own, pass 0; the gateway
+                keeps its clients apart itself.
             mode: "normal" leaves out what the Polish model reads as a name in English prose,
                 in code, in identifiers and in a place written in lowercase, where nearly all of
                 it is ordinary words; a name opening an English sentence and "jadę do gdyni" go
@@ -1083,9 +1183,12 @@ class NerGuard(Guard):
 
         Raises:
             ValueError: for a mode that is neither "normal" nor "paranoid".
-            TypeError: for an `ml_filter` that is not True or False.
+            TypeError: for an `ml_filter` that is not True or False, a `cache_texts` that is no
+                number and a `spacy_model` that is neither a name nor a path.
         """
         check_mode(mode)
+        check_cache_texts(cache_texts)
+        _check_model_name(spacy_model)
         if not isinstance(ml_filter, bool):
             raise TypeError(f"ml_filter is True or False, not {ml_filter!r}")
         self.spacy_model = spacy_model
@@ -1093,12 +1196,17 @@ class NerGuard(Guard):
         self.mode = mode
         self.ml_filter = ml_filter
         self._nlp: Any | None = None
+        #: The pipeline last asked about, and whether the ML filter was fitted on its model.
+        self._fitted: tuple[Any, bool] | None = None
         self._found: OrderedDict[tuple[str, frozenset[str]], tuple[Span, ...]] = OrderedDict()
         #: What the model read in every word of the texts it read lately, for the ML filter.
         self._words: OrderedDict[str, tuple[tuple[int, int, Any], ...]] = OrderedDict()
         #: Which of a text's spans the ML filter kept, by their positions in the list it was
         #: given, under the text's digest and a digest of where the spans stand.
         self._reviewed: OrderedDict[tuple[str, bytes], tuple[int, ...]] = OrderedDict()
+        #: The memory zone the pipeline reads in, how many blocks are in it and how many were.
+        self._zone: Any | None = None
+        self._inside = self._entered = 0
 
     def _get_pipeline(self) -> Any:
         """Load and cache the spaCy pipeline, once even when several threads ask at the same time.
@@ -1127,15 +1235,51 @@ class NerGuard(Guard):
             raise RuntimeError(
                 f"spaCy model {model!r} is missing. Run: python -m spacy download {model}"
             ) from exc
+        _read_common_words(nlp)
         logger.info("spaCy NER ready (model=%s)", self.spacy_model)
         return nlp
+
+    @contextlib.contextmanager
+    def words_forgotten_after(self) -> Iterator[Any]:
+        """Give the pipeline for a block, at whose end it forgets the words it read inside.
+
+        spaCy keeps every word it reads in its vocabulary until the process ends, so each surname
+        stayed in memory as written, and a process that ran for long grew. A word looked up for
+        its vector is kept as well. Nothing spaCy made inside, a document or a token, may be used
+        after the block, and one block may not open another.
+
+        Threads share one memory zone, which ends when the last of them leaves it: letting in one
+        at a time made four threads take twice as long. spaCy before 3.8 has no memory zones and
+        keeps the words.
+        """
+        nlp = self._get_pipeline()
+        if not hasattr(nlp, "memory_zone"):
+            yield nlp
+            return
+        with _ZONES:
+            _ZONES.wait_for(lambda: self._entered < _BLOCKS_IN_A_ZONE)
+            if self._zone is None:
+                zone = nlp.memory_zone()
+                zone.__enter__()
+                self._zone = zone
+            self._inside += 1
+            self._entered += 1
+        try:
+            yield nlp
+        finally:
+            with _ZONES:
+                self._inside -= 1
+                if self._inside == 0:
+                    zone, self._zone, self._entered = self._zone, None, 0
+                    zone.__exit__(None, None, None)
+                    _ZONES.notify_all()
 
     def detect(self, text: str, enabled: set[str]) -> list[Span]:
         """Return spans for the enabled subset of PERSON, LOCATION and ORG."""
         wanted = SUPPORTED & enabled
         if not wanted or not text.strip():
             return []
-        digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        digest = text_digest(text)
         key = (digest, frozenset(wanted))
         with _CACHE_LOCK:
             found = self._found.get(key)
@@ -1157,14 +1301,18 @@ class NerGuard(Guard):
         Another model's vectors are another space, and the small model has none, so with any
         other model the hand-written filters decide alone, as with `ml_filter=False`.
         """
+        if not self.ml_filter or self.mode != "normal":
+            return False
         pipeline = self._get_pipeline()
-        meta = getattr(pipeline, "meta", None) or {}
-        return (
-            self.ml_filter
-            and self.mode == "normal"
-            and getattr(pipeline, "lang", "pl") == "pl"
-            and meta.get("name", _ML_FILTER_MODEL) == _ML_FILTER_MODEL
-        )
+        if self._fitted is None or self._fitted[0] is not pipeline:
+            # spaCy puts the description of a model together anew each time it is asked for.
+            meta = getattr(pipeline, "meta", None) or {}
+            fitted = (
+                getattr(pipeline, "lang", "pl") == "pl"
+                and meta.get("name", _ML_FILTER_MODEL) == _ML_FILTER_MODEL
+            )
+            self._fitted = (pipeline, fitted)
+        return self._fitted[1]
 
     def _read(self, text: str, wanted: frozenset[str] | set[str], digest: str = "") -> list[Span]:
         """Run the model over `text` and keep what reads as a name."""
@@ -1173,17 +1321,18 @@ class NerGuard(Guard):
         spans: list[Span] = []
         words: list[tuple[int, int, Any]] = []
         for offset, piece in _chunks(text, CHUNK_CHARS):
-            document = nlp(piece)
-            ranges = []
-            for entity in document.ents:
-                entity_type = LABEL_MAP.get(entity.label_)
-                if entity_type not in wanted:
-                    continue
-                ranges.append((entity.start_char, entity.end_char))
-                start, end = offset + entity.start_char, offset + entity.end_char
-                spans.extend(self._line_spans(text, start, end, str(entity_type)))
-            if keeps_words and ranges:
-                words.extend(_words_of(document, offset, ranges))
+            with self.words_forgotten_after():
+                document = nlp(piece)
+                ranges = []
+                for entity in document.ents:
+                    entity_type = LABEL_MAP.get(entity.label_)
+                    if entity_type not in wanted:
+                        continue
+                    ranges.append((entity.start_char, entity.end_char))
+                    start, end = offset + entity.start_char, offset + entity.end_char
+                    spans.extend(self._line_spans(text, start, end, str(entity_type)))
+                if keeps_words and ranges:
+                    words.extend(_words_of(document, offset, ranges))
         if keeps_words:
             with _CACHE_LOCK:
                 self._words[digest] = tuple(words)
@@ -1210,7 +1359,7 @@ class NerGuard(Guard):
         spans = _without_labels_of_values(text, spans, others)
         if not spans or not self._filters_by_ml():
             return spans
-        digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        digest = text_digest(text)
         with _CACHE_LOCK:
             words = self._words.get(digest)
         if words is None:
@@ -1222,7 +1371,8 @@ class NerGuard(Guard):
                 if kept_at is not None:
                     self._reviewed.move_to_end(key)
                     return [spans[at] for at in kept_at]
-        kept_at = self._kept_by_ml(text, spans, others, words)
+        with self.words_forgotten_after():
+            kept_at = self._kept_by_ml(text, spans, others, words)
         if key is not None:
             with _CACHE_LOCK:
                 self._reviewed[key] = kept_at
@@ -1311,6 +1461,10 @@ class NerGuard(Guard):
             if not named or _is_only_labels(named) or _is_lowercase_adjective(named):
                 continue
             offset = piece.index(stripped)
+            if self.mode == "normal" and _names_nobody(
+                text, piece_start + offset, piece_start + offset + len(stripped), entity_type
+            ):
+                continue
             spans.append(
                 Span(
                     piece_start + offset,

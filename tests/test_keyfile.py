@@ -48,6 +48,9 @@ PASSWORD = "długie hasło do pliku z kluczem"
 HEADER = len(MAGIC) + 1 + 16 + 12
 CHECK = HEADER + 16
 
+#: A password in bytes that are no text.
+BINARY = b"\x00\xffbinarne, nie tekst"
+
 TEXT = "Jan Kowalski, PESEL 50810112354, mail jan@example.com"
 
 
@@ -233,8 +236,8 @@ def test_a_password_typed_decomposed_opens_a_file_saved_composed(tmp_path):
 @needs_cryptography
 def test_a_password_in_bytes_works_as_it_is(tmp_path):
     path = tmp_path / "umowa.key"
-    save_mapping(MAPPING, path, b"\x00\xffbinarne")
-    assert load_mapping(path, b"\x00\xffbinarne") == MAPPING
+    save_mapping(MAPPING, path, BINARY)
+    assert load_mapping(path, BINARY) == MAPPING
 
 
 @pytest.mark.parametrize("password", ["", b""])
@@ -299,6 +302,97 @@ def test_a_save_that_fails_leaves_the_old_file_as_it_was(saved, monkeypatch):
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 def test_the_key_file_is_readable_by_its_owner_only(saved):
     assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+
+
+#: Half an emoji, as a text cut in the middle of one ends: it has no bytes in UTF-8.
+HALF = "\ud83d"
+
+
+@needs_cryptography
+def test_a96_a_value_with_half_a_character_is_saved_and_loads_back(tmp_path):
+    """It raised a UnicodeEncodeError whose ``object`` and ``repr`` were the whole mapping."""
+    path = tmp_path / "umowa.key"
+    save_mapping({**MAPPING, "<SEKRET_1>": "Zymuntowna123" + HALF}, path, PASSWORD)
+    assert load_mapping(path, PASSWORD) == {**MAPPING, "<SEKRET_1>": "Zymuntowna123" + HALF}
+
+
+@needs_cryptography
+def test_a96_a_password_with_a_byte_that_is_no_text_works_and_is_not_quoted(tmp_path):
+    """The environment gives such a byte as a surrogate."""
+    path = tmp_path / "umowa.key"
+    save_mapping(MAPPING, path, PASSWORD + "\udcff")
+    assert load_mapping(path, PASSWORD + "\udcff") == MAPPING
+    with pytest.raises(WrongPasswordError):
+        load_mapping(path, PASSWORD)
+
+
+@needs_cryptography
+@pytest.mark.parametrize("password", ["x", "1234", "hasło", "123456789012", "ab" * 10, b"1234"])
+def test_a98_a_password_quick_to_guess_gets_a_warning_and_is_not_quoted(tmp_path, password):
+    path = tmp_path / "umowa.key"
+    with pytest.warns(UserWarning, match="guess it offline") as caught:
+        save_mapping(MAPPING, path, password)
+    said = str(caught[0].message)
+    if len(password) > 1:
+        shown = password if isinstance(password, str) else password.decode()
+        assert shown not in said
+    assert caught[0].filename == __file__
+    assert load_mapping(path, password) == MAPPING
+
+
+@needs_cryptography
+def test_a98_a_passphrase_gets_none(tmp_path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        save_mapping(MAPPING, tmp_path / "umowa.key", PASSWORD)
+
+
+@needs_cryptography
+def test_a98_the_command_line_says_it_once_and_still_writes_the_file(tmp_path, capsys, monkeypatch):
+    path = tmp_path / "umowa.key"
+    monkeypatch.setenv(PASSWORD_VARIABLE, "1234")
+    assert main(["--save-key", str(path), TEXT]) == 0
+    said = capsys.readouterr().err
+    assert said.count("warning") == 1
+    assert "guess it offline" in said
+    assert "1234" not in said
+    assert load_mapping(path, "1234")["<PESEL_1>"] == "50810112354"
+    # To read a file is no time to say it: the password was chosen when it was saved.
+    assert main(["--restore", "--key", str(path), "<OSOBA_1>"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+@needs_cryptography
+@pytest.mark.skipif(os.name != "posix", reason="symbolic links need a privilege on Windows")
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_a104_a_save_through_a_link_replaces_the_file_it_points_to(tmp_path, target_exists):
+    """The link was replaced, and the file kept the old mapping under the old password."""
+    (tmp_path / "sejf").mkdir()
+    target, link = tmp_path / "sejf" / "sprawa.key", tmp_path / "sprawa.key"
+    if target_exists:
+        save_mapping({"<OSOBA_1>": "Anna Nowak"}, target, "stare hasło do pliku")
+        target.chmod(0o644)
+    link.symlink_to(target)
+    save_mapping(MAPPING, link, PASSWORD)
+    assert link.is_symlink()
+    assert load_mapping(target, PASSWORD) == MAPPING
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert [path.name for path in target.parent.iterdir()] == [target.name]
+
+
+@needs_cryptography
+def test_the_check_of_a_password_is_compared_in_constant_time(saved, monkeypatch):
+    compared = []
+    real = keyfile.hmac.compare_digest
+
+    def compare(one, other):
+        compared.append((len(one), len(other)))
+        return real(one, other)
+
+    monkeypatch.setattr(keyfile.hmac, "compare_digest", compare)
+    with pytest.raises(WrongPasswordError):
+        load_mapping(saved, PASSWORD + "!")
+    assert (16, 16) in compared
 
 
 #: Every module the key file imports from cryptography; None in sys.modules makes it missing.
@@ -779,3 +873,29 @@ def test_the_key_file_example_in_the_readme_runs_as_written(name, tmp_path, monk
     exec(compile(code, name, "exec"), namespace)  # noqa: S102 - the README's own code
     assert capsys.readouterr().out == "Dzień dobry Janie Kowalski.\n"
     assert load_mapping(tmp_path / "umowa.key", PASSWORD) == namespace["result"].mapping
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "qwertyuiop12", "password1234", b"password1234", "haslo1234567", "Hasło2026!!!",
+        "P@ssw0rd1234", "zaq12wsxcde3", "poiuytrewq!!", "qwertyqwerty", "Zima2026Zima",
+        # a year, one key three times and a row at the end add nothing
+        "password2026kx7v", "kx7vpassword1998", "passwordxxxkv7m", "kv7mpasswordqwe",
+    ],
+)  # fmt: skip
+def test_a191_a_common_word_or_a_row_of_keys_with_little_added_is_quick_to_guess(password):
+    said = keyfile.password_weakness(password)
+    assert said is not None
+    assert "common word or a row of keys" in said
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        PASSWORD, "haslo-do-bazy-7", "poprawny kon bateria spinacz", "Tr8#kLm2!qPz9",
+        "rower2026krzeslo", "passwordkv7mj", "password8375kv", b"\xff\xfepassword1234",
+    ],
+)  # fmt: skip
+def test_a191_a_password_with_more_to_it_gets_no_warning(password):
+    assert keyfile.password_weakness(password) is None

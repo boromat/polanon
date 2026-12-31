@@ -1,0 +1,16 @@
+{
+  "source": "identifiers/sprawy.txt",
+  "entities": [
+    {"value": "4417-2.Ds.318.2025", "type": "CASE_NUMBER"},
+    {"value": "2 Ds 145/24", "type": "CASE_NUMBER"},
+    {"value": "RSD 218/25", "type": "CASE_NUMBER"},
+    {"value": "2025/03/0417", "type": "CASE_NUMBER"},
+    {"value": "II K 512/25", "type": "CASE_NUMBER"},
+    {"value": "Szczepan Wroński", "type": "PERSON"},
+    {"value": "7120045", "type": "DOCUMENT_NUMBER"},
+    {"value": "7120052", "type": "DOCUMENT_NUMBER"},
+    {"value": "551820", "type": "CUSTOMER_NUMBER"},
+    {"value": "441720", "type": "CUSTOMER_NUMBER"},
+    {"value": "551734", "type": "DOCUMENT_NUMBER"}
+  ]
+}

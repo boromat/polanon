@@ -16,23 +16,32 @@ scope or number of digits changes every token, so the index has to be built agai
 Twelve digits leave a collision between two values of one type unlikely below about a hundred
 thousand values, and possible at a million. One that does happen is detected wherever both values
 meet, and the value that came second gets four digits more; `collisions` keeps the record of it.
+Fewer digits make collisions common: with six, a thousand values of one type hold one with a chance
+of 39%, and with eight ten thousand do. Two values masked apart, in documents that share neither a
+mapping nor a store, then get one token and nothing notices: two people read as one.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import warnings
 from collections.abc import Callable, Mapping, MutableMapping
+from itertools import pairwise
 from typing import NoReturn
 
 from polanon._canonical import canonical
-from polanon.policy import ENTITY_TYPES
+from polanon.policy import ENTITY_TYPES, LABEL_TO_ENTITY, check_label
 
 #: The rules a token is computed by. Tokens computed under another scheme do not match these.
 SCHEME = "polanon-pseudonyms/1"
 
 #: The shortest key accepted: 256 bits, as many as the HMAC can use.
 MIN_KEY_BYTES = 32
+
+#: A key with fewer different bytes than this is no random one. Of 32 random bytes about 30 differ,
+#: and of 32 random hexadecimal digits fewer than 10 do once in 400,000 keys.
+_DIFFERENT_BYTES = 10
 
 #: Digits in a token's number unless the caller asks for others.
 DEFAULT_DIGITS = 12
@@ -72,17 +81,22 @@ class Pseudonyms:
 
         Args:
             key: at least 32 random bytes, such as ``os.urandom(32)`` stored in a secret manager.
-                It is copied, and never written to a message, a log or a representation.
+                It is copied, and never written to a message, a log or a representation. A key
+                that is plainly not random, a short word repeated or 32 zero bytes, gets a
+                ``UserWarning``: its tokens can be undone by guessing the key.
             scope: a name that keeps the tokens of one index apart from another's under the same
                 key, such as ``"kb:contracts"``. The same value gets unrelated tokens in two scopes.
-            digits: digits in a token's number, from 6 to 24.
+            digits: digits in a token's number, from 6 to 24. Leave the default of 12 unless the
+                index is tiny: with 6, two of 1,000 values of one type share a token with a chance
+                of 39%, with 8 a chance of 0.5%, with 12 one of 1 in 2 million.
             collisions: the record of collisions found so far, token -> owner's fingerprint, kept
                 by the application next to its mapping store and shared by every process. It holds
                 tokens and fingerprints only, nothing that names a value. An empty dict when
                 omitted, which remembers collisions in this process only.
 
         Raises:
-            TypeError: for a key that is not bytes, such as a str.
+            TypeError: for a key that is not bytes, such as a str, and for `collisions` that is no
+                mutable mapping, such as a mapping store in place of its record.
             ValueError: for a key shorter than 32 bytes, or digits outside 6 to 24.
         """
         key = _key_bytes(key)
@@ -91,12 +105,26 @@ class Pseudonyms:
                 f"the key has {len(key)} bytes; a stable pseudonym needs at least "
                 f"{MIN_KEY_BYTES} random ones, such as os.urandom(32)"
             )
-        if not isinstance(scope, str):
-            raise TypeError(f"scope is a str, not {type(scope).__name__}")
-        if isinstance(digits, bool) or not isinstance(digits, int):
-            raise TypeError(f"digits is an int, not {type(digits).__name__}")
-        if not _MIN_DIGITS <= digits <= _MAX_DIGITS:
-            raise ValueError(f"digits is from {_MIN_DIGITS} to {_MAX_DIGITS}, not {digits}")
+        if _plainly_not_random(key):
+            # Refused, it would close an index that was built with it; the key stays out of it.
+            warnings.warn(
+                "the key of the pseudonyms is not random: it repeats itself or a few bytes, so "
+                "its tokens can be undone by guessing it; use os.urandom(32) and build the index "
+                "again",
+                UserWarning,
+                stacklevel=2,
+            )
+        check_scope_and_digits(scope, digits)
+        if collisions is not None and (
+            isinstance(collisions, type)
+            or not (hasattr(collisions, "get") and hasattr(collisions, "setdefault"))
+        ):
+            # Found out at the first token, it failed the masking of a text instead.
+            hint = ": pass store.collisions" if hasattr(collisions, "collisions") else ""
+            raise TypeError(
+                f"collisions is a dict or another mutable mapping, not {type(collisions).__name__}"
+                + hint
+            )
         self._key = key
         self._scope = scope
         self._digits = digits
@@ -138,9 +166,23 @@ class Pseudonyms:
         Use it to find every passage of an index that names someone, for instance to delete them
         when the person asks to be erased.
 
+        Args:
+            value: the value, in any spelling.
+            entity_type: its type, ``"PERSON"``, not the label of its tokens, ``"OSOBA"``: under a
+                label the token was another one, and a search for it found no passage to delete.
+
         Raises:
+            TypeError: for a value or a type that is not a str.
+            ValueError: for the label of a built-in type, its name in other letters, and a type
+                that cannot label a token.
             PseudonymCollisionError: when the value collides at every length.
         """
+        if isinstance(entity_type, str) and entity_type not in ENTITY_TYPES:
+            meant = entity_type.strip().upper()
+            meant = LABEL_TO_ENTITY.get(meant, meant)
+            if meant in ENTITY_TYPES:
+                raise ValueError(f"the entity type is {meant!r}, not {entity_type!r}")
+            check_label(entity_type)
         return self.allocate(value, entity_type, lambda token: None)
 
     def fingerprint(self, value: str, entity_type: str) -> str:
@@ -160,6 +202,8 @@ class Pseudonyms:
             taken: returns the fingerprint of the value that holds a token where the caller
                 knows of one, such as in the mapping of the current conversation, or None.
         """
+        if not callable(taken):
+            raise TypeError(f"taken is a function of a token, not {type(taken).__name__}")
         message = self._message(value, entity_type)
         owner_of_value = self._digest(message, 0).hex()
         label = ENTITY_TYPES.get(entity_type, entity_type)
@@ -183,11 +227,23 @@ class Pseudonyms:
         A token already recorded keeps its first owner, so two processes that meet the same
         collision agree on it.
         """
+        if not isinstance(token, str) or not isinstance(owner, str):
+            raise TypeError(
+                "a collision is recorded as a token and a fingerprint, both str, not "
+                f"{type(token).__name__} and {type(owner).__name__}"
+            )
         return self._collisions.setdefault(token, owner)
 
     def _message(self, value: str, entity_type: str) -> bytes:
+        given: tuple[tuple[str, object], ...] = (("value", value), ("type", entity_type))
+        for what, one in given:
+            if not isinstance(one, str):  # named by its type only: the value is personal data
+                raise TypeError(f"the {what} of a stable token is a str, not {type(one).__name__}")
         label = ENTITY_TYPES.get(entity_type, entity_type)
-        return "\x00".join((SCHEME, self._scope, label, canonical(value, entity_type))).encode()
+        parts = (SCHEME, self._scope, label, canonical(value, entity_type))
+        # Half a character, a surrogate without its pair, has no bytes in UTF-8; the error that
+        # raised held the whole value.
+        return "\x00".join(parts).encode("utf-8", "surrogatepass")
 
     def _digest(self, message: bytes, level: int) -> bytes:
         if level:
@@ -206,14 +262,31 @@ class Pseudonyms:
         )
 
 
+def check_scope_and_digits(scope: object, digits: object) -> None:
+    """Refuse a scope that is not a str, and digits that are no int from 6 to 24."""
+    if not isinstance(scope, str):
+        raise TypeError(f"scope is a str, not {type(scope).__name__}")
+    if isinstance(digits, bool) or not isinstance(digits, int):
+        raise TypeError(f"digits is an int, not {type(digits).__name__}")
+    if not _MIN_DIGITS <= digits <= _MAX_DIGITS:
+        raise ValueError(f"digits is from {_MIN_DIGITS} to {_MAX_DIGITS}, not {digits}")
+
+
 def _key_bytes(key: object) -> bytes:
     """Return the key as bytes; anything else, such as a password typed as text, is refused."""
     if not isinstance(key, bytes | bytearray | memoryview):
         raise TypeError(
             f"the key is bytes, such as os.urandom(32), not {type(key).__name__}: "
-            "a password typed as text is far easier to guess"
+            "a password typed as text is far easier to guess. A key kept as hexadecimal text is "
+            "bytes.fromhex(text)"
         )
     return bytes(key)
+
+
+def _plainly_not_random(key: bytes) -> bool:
+    """Whether a key holds few different bytes, a shorter piece again and again, or 0, 1, 2, ..."""
+    steps = {(after - before) % 256 for before, after in pairwise(key)}
+    return len(steps) == 1 or len(set(key)) < _DIFFERENT_BYTES or key in (key + key)[1:-1]
 
 
 def owner_lookup(

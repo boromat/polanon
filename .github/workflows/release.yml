@@ -1,7 +1,9 @@
 name: Release
 
 # Pushing a tag such as v0.1.0 publishes polanon to PyPI and the gateway's image to GitHub Packages,
-# and creates a GitHub release whose notes come from CHANGELOG.md.
+# and creates a GitHub release whose notes come from CHANGELOG.md. Nothing is published before every
+# job of ci.yml has passed on the tagged commit, and what goes to PyPI is the very wheel and sdist
+# those jobs tested.
 on:
   push:
     tags: ["v*"]
@@ -13,8 +15,18 @@ jobs:
   check:
     name: Tag, version and changelog agree
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with the branches, to see whether main holds the tag
+
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main: merge first, then tag the merged commit"
+            exit 1
+          fi
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -40,29 +52,36 @@ jobs:
           dated = rf"^## \[{re.escape(tag)}\] - \d{{4}}-\d{{2}}-\d{{2}}\s*$"
           if not re.search(dated, changelog, re.MULTILINE):
               sys.exit(f"CHANGELOG.md has no release date for {tag}: write '## [{tag}] - YYYY-MM-DD'")
+          # What is left there goes out with this release, and its notes would not say so.
+          waiting = re.search(r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+          if waiting and waiting.group(1).strip():
+              sys.exit(f"CHANGELOG.md still has entries under [Unreleased]: move them to [{tag}]")
           PY
 
+  tests:
+    name: CI
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  # The only job that may publish to PyPI, so it runs no code of the repository and installs nothing:
+  # it takes the files the build job of ci.yml made and uploads them.
   pypi:
     name: polanon to PyPI
-    needs: check
+    needs: [check, tests]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Trusted publishing: PyPI accepts the upload because it comes from this workflow in this
     # repository, so no API token is stored anywhere.
     environment:
       name: pypi
       url: https://pypi.org/project/polanon/
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: "3.12"
-
-      - name: Build
-        run: pip install build && python -m build
+          name: dist
+          path: dist
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
@@ -72,6 +91,7 @@ jobs:
     name: The gateway's image to GitHub Packages
     needs: pypi
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
@@ -109,6 +129,7 @@ jobs:
     name: GitHub release
     needs: pypi
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

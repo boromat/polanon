@@ -10,7 +10,7 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 ### Changed
 
 - **The arbiter reads FastPDN's tokenizer with `tokenizers` 1.x as well, and the `arbiter` extra
-  allows it**: it asks for `tokenizers>=0.19,<2` where 0.5.2 asked for `<1`, so polanon no longer
+  allows it**: it asks for `tokenizers>=0.19,<2` where 0.6.0 asked for `<1`, so polanon no longer
   stands in the way of a package that needs 1.x. `tokenizers` 1.0.0 returns the ids of a text
   and nothing else: not where in the text a token stands, not which tokens frame the text, and
   no overlapping chunks of a text longer than the model reads at once. The arbiter needs all
@@ -31,6 +31,832 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   punctuation mark of a Polish text is among them. The export, `python -m polanon.fastpdn`,
   needs transformers for its one run, and transformers installs the `tokenizers` it asks for,
   0.23 today; the arbiter reads the export with either.
+
+## [0.6.0] - 2026-12-28
+
+The second number goes up because some calls, options and files 0.5.2 took are refused now, and some
+settings do something else: "Changed" lists each. No public name is gone, and two have a better one.
+More is masked, in papers of other countries, letters, forms and tables, and long conversations are
+masked several times faster.
+
+**Mask again every copy of a DOCX with tables that 0.5.2 or an older version made:** values that only
+the heading of their column names went out in clear in it. The stable tokens are computed as before,
+but a value only this version finds has none in an older index, and one that has another type now,
+"Klient 600100200", has another token: index the documents again to search for those.
+
+On the 1,000 texts of OpenPII that polanon was never tuned on, with the spaCy model, 3,923 of 5,255
+values are masked whole where 0.5.2 masked 3,765, and none 0.5.2 masked is left; with the arbiter
+4,144 where it masked 4,032, with the arbiter and the judge 4,992. More spans fall outside the
+annotated values, 342 where there were 299: 43 of the new ones are dates of birth, which the
+benchmark does not annotate. On KPWr the numbers stay, 1,392 and 1,502 of 1,557.
+
+
+### Changed
+
+- **The gateway does not start without the spaCy model unless `--rules-only` says so.** It masked with
+  the rules alone, places and many names in clear, and said so in one line on the terminal.
+  **Installed as `polanon[gateway]` alone, it now needs `--rules-only` or the model.** `/health` has
+  `language_model`, true or false.
+- **`MaskingUnavailableError` no longer has the error behind it as its cause.** A guard or a database
+  driver often quotes the value it failed on, and `logger.exception` printed it. The message names
+  the error's type and line; `__context__` still holds the error.
+- **`repr` leaves the originals out** of `AnonymizationResult`, `MaskedChunks`, `StoredValue`,
+  `JudgeFinding` and a replacement report, so `logger.info(result)` writes no value.
+- **The log calls a document by its kind,** "a .pdf file", since files are named after people.
+  `UnsupportedFileError.filename` has the name.
+- **`extract_text` reads all that Word shows, in its order.** Headers, footers, notes, text boxes,
+  content controls, tables in tables and text inserted with changes tracked were left out without a
+  word, and tables came after all the paragraphs. **The text of a DOCX is longer for it, and in
+  another order;** a chart, SmartArt or an `altChunk`, which are not read, are named in a warning.
+- **A PDF is read as its reader sees it.** A page that is a picture is read by OCR beside pages with
+  text, and marked and logged where there is no OCR; the fields of a form, the notes on a page and
+  every page of a TIFF are read too. A word broken at the end of a line, a name in one of two columns
+  and a number with its digits set apart are put together, so they are masked. A PDF of drawings
+  alone no longer gives an empty copy: it is refused as `unreadable`. Reading a page takes about
+  twice as long, some 7 ms.
+- **A masked DOCX or workbook holds nothing that was not read.** `mask_file` listed the places to
+  mask and copied the rest, so a form's list, SmartArt, a chart, an equation, a watermark, a mail
+  merge query, a filter, a drop-down list, a scenario, a chart sheet and the cells of a linked
+  workbook went out in clear. It now lists the markup that may pass: every other text and attribute
+  is masked, and a part it cannot read is left out or has the file refused. The threat model has a
+  table of both. **This changes what some files come to:**
+  - a DOCX with an `altChunk`, or with a part of an unknown kind that the document uses, and a DOCX
+    or workbook with a DTD raise `MaskingUnavailableError`; one with two parts of one name,
+    `UnsupportedFileError`;
+  - the copy of a DOCX has no embedded files, ActiveX controls, signatures, thumbnail or mail merge;
+  - the copy of an .xlsm has no macros, form controls or ribbon, which a warning in the log says;
+  - sheets, tables, columns and named cells are renamed when their names are masked, and the formulas
+    that use them follow; a name a token made too long for Excel is cut, between tokens; a number of
+    eight digits or more in a formula's code is masked as a string;
+  - a link to another workbook loses its path.
+
+- **The gateway limits what a client may take.** A request that does not come within 60 s gets a 408
+  (`--request-timeout`), one with more than about 200,000 values in its JSON a 413, and a call past
+  the 100 served at once (`--max-calls`), or past ten times `--max-body-mb` held at once, a 503.
+  9 MB of empty arrays took 730 MB of memory and kept the other clients waiting for 5 s. A connection
+  that sends no request in that time is closed. `GatewayConfig` has `max_calls` and
+  `request_timeout`.
+- **The gateway passes on the parameters of an address, or refuses them.** `?api-version=` and
+  `?limit=` were dropped without a word. The ones the APIs read go on, and a call with any other gets a 400.
+  Parameters in `--upstream` go with every call.
+- **`--pass-unsupported` and `unknown_blocks="keep"` mask the text beside a file.** A document given
+  as text, the results of a search, the output of an MCP call and the input of a custom tool went
+  out in clear with the images the option is for. Files, their addresses and names pass as before,
+  and so does a model's signed reasoning, a `thinking` block, which the provider refuses once its
+  text is changed.
+- **A stream the provider breaks off ends with an error event,** not as a whole answer would.
+- **`--upstream` has to be an http or https address** when the gateway starts. A password with `/` or
+  `#` in it as they are stopped it with an error that quoted a part of the password.
+- **uvicorn's access log is off:** it held every call's parameters. The gateway logs each call itself.
+
+- **An error says what to do, not only what failed.** `Anonymizer(default_guards)` without its
+  parentheses, a single guard, a guard's class, a whole result in place of `result.mapping`, bytes or a
+  record in place of a text, and a guard that returns None are told by name; `enabled={"PERSONS"}` and
+  `{"OSOBA"}` get the type that was meant. A judge that fails says what to check, and `polanon --ner`
+  without the model names an option, not a call of the library. **Some of these raised another error:**
+  a result passed to `restore`, `leaked_tokens` or `mask_known_values` raised `AttributeError` and now
+  `TypeError`, and a str passed as a mapping `ValueError` and now `TypeError`.
+- **`Allowlist("ZUS")` and `DenylistGuard("Zorza")` raise `TypeError`,** as `default_guards(denylist=...)`
+  did. Read letter by letter, the first allowed nothing and the second masked single letters.
+- **Every call that takes a mapping is typed to take any `Mapping`,** not only a `dict`: `restore`,
+  `sweep`, `turn`, `stream_restorer`, `mask_chunks`, `mask_query`, `mask_known_values`, `mask_file` and
+  the rest. All of them read it and none modifies it. `StreamRestorer.mapping` is typed so too: to add
+  to it, keep the `dict` you passed. A whole result or a str in its place is a `TypeError` that says
+  what to pass, everywhere; some raised `'AnonymizationResult' object is not iterable`, or a
+  `ValueError` for a str.
+- **`mask_files` counts the files that clash,** "files 1 and 3 of the list", where its `ValueError`
+  quoted their names: files are named after people.
+- **A judge's class in place of a judge, `Anonymizer(judge=OllamaJudge)`, raises `TypeError`.** Every
+  review failed, and with the default `judge_fallback` the text went on masked by stage 1 alone, with
+  a warning in the log.
+- **A guard with a single string as `entity_types` raises `TypeError`.** `"KOD"` was read letter by
+  letter, so `KOD` was not enabled, and a guard that respects `enabled`, as the documents show it,
+  masked nothing and said nothing. Write `frozenset({"KOD"})`.
+- **More mistakes are told by name:** a guard with an `async` `detect` or tuples in place of `Span`, a
+  judge that returns no findings, `None` fed to a `StreamRestorer`, a path in place of a text, one path
+  given to `mask_files`, a copy named after a directory or in one that is not there, a list given to
+  `enabled_entities`, and guards in place of an `Anonymizer` in `mask_file` and `Gateway`. **A dict or
+  a class in place of a mapping store raises `TypeError`,** where `MaskingUnavailableError` said that
+  the store had failed. What was taken before, such as a guard that yields its spans, is taken still.
+
+- **A check that could not look says so, where it said that all was well.** These are deliberate
+  breaks: each call below was taken by 0.5.2 and gave an answer that could not be trusted.
+  - **`leaked_tokens` raises `TypeError` for an object it cannot read,** such as a client's message
+    class, a date, a `Decimal` or a generator, once the mapping holds a value. It returned `[]`, "nothing
+    leaks". Pass what will be sent, or `default=str`.
+  - **`sweep` raises `ValueError` for an entity type none of its guards finds,** `{"PESLE"}`, a single
+    string and an unknown `institutions`. It reported a clean answer. With no guards it checks the
+    tokens alone, as before.
+  - **`with_ner`, `arbiter`, `plain_input`, `lookup`, `as_held` and `originals` raise `TypeError` for
+    None, a text, a list or a function.** `with_ner=None`, from a setting nobody read, masked with the
+    rules alone, and `"false"` counted as True. True, False, 0, 1 and numpy's bool are taken as before.
+  - **`Pseudonyms.token(value, "OSOBA")` raises `ValueError`:** the type is `"PERSON"`. The token it gave
+    was none the index had, so a search for the passages to erase found nothing.
+  - **`mask_chunks` and `index_chunks` raise `TypeError` for a dict,** of which they masked the keys.
+  - **`extract_text(max_chars=-1)` raises `ValueError`;** it cut the last character off.
+  - **`OllamaJudge` and `RemoteJudge` raise `TypeError` for a setting of None.** With a model of None
+    every review failed, and each text went on masked by stage 1 alone.
+  - **`GatewayConfig` raises `ValueError` for an unknown `unsupported`,** which refused every image without
+    saying why, and `TypeError` for a limit, a switch or a key of a wrong type.
+- **An argument of a wrong type is a `TypeError` that names it, from every public call,** where some
+  said `'NoneType' object has no attribute 'replace'`. A few raised `AttributeError` before: a list of
+  guards in `MaskedTurn`, None as `spacy_model`, `entity_type_named` and `masked_name`.
+- **`polanon umowa.txt`, a file named without `--file`, is refused with status 2.** The command masked
+  the name of the file, printed it and ended with 0, so `polanon umowa.txt > masked.txt` looked done.
+  To mask those very words, pass them on standard input.
+- An empty `--file` is named, "umowa.txt holds no text", where the advice was to use `--file`. A
+  `--port` that is none is refused before the gateway starts, where 99999 ended in a traceback.
+
+- **A setting that masked less, or nothing, is refused where it is given.** These are deliberate
+  breaks with calls 0.5.2 took. The Haystack components refuse a `with_ner` that is None, which
+  masked with the rules alone, and check the store, the key, `scope` and `digits` when they are
+  built, not at the first document. `RemoteJudge` and `OllamaJudge` refuse an empty `model` or
+  `api_key`, a `base_url` without `http://`, a `timeout` that is no number above zero and a `client`
+  that is none: such a judge failed every time, and by default the text went on with stage 1 alone.
+  `GatewayConfig` refuses NaN, which was no limit at all, a `timeout` of zero and an unknown
+  language of `instructions`. `mask_files` refuses an empty `out_dir`, which put the copies into the
+  current directory; write `"."` for it. `token_for` and `Pseudonyms.token` refuse a number below
+  zero and a type that cannot label a token, which nothing read back. `default_guards(with_ner=False)`
+  checks `ml_filter` too, and `MockJudge` its `fail`.
+- **One mistake is one error.** A judge in a call that cannot wait for it was a `RuntimeError` from
+  `anonymize_sync` and a `ValueError` elsewhere, and a single string for a list a `ValueError` for
+  `enabled` and a `TypeError` elsewhere. Each is now both, so code that catches either keeps working.
+- The guards called on their own, spans of wrong types, `InMemoryMappingStore`, `Allowlist` and the
+  Haystack components name a wrong argument, where an `AttributeError` came from inside.
+
+- **`polanon --spacy-model NAME` without `--ner` is refused with status 2.** It masked with the rules
+  alone and ended with 0, though the model was named. `polanon-gateway --fastpdn-dir` without
+  `--arbiter` is refused too: FastPDN was not read.
+- A limit of the gateway that is none, `--max-body-mb 0`, is told by its option. The error named three
+  fields of `GatewayConfig`, whichever was wrong; there too it now names the one. `--help` gives the
+  defaults of `--timeout`, `--spacy-model` and `--instructions`.
+- **Nine digits right after "klient" or "pacjent" are a customer's number,** `<NR_KLIENTA_1>`, also
+  where they are a phone's: "Klient 600100200" was `<TELEFON_1>`, and "tel. 600 100 200" in the same
+  text takes the customer's token too. The value is masked as before and restores as before.
+- **Some words that name nobody are masked with the new rules:** "Nombre: Producto Nuevo" as a person,
+  and "umowa (RODO/2016/679)" as a contract.
+
+- `NerGuard` and `ArbiterGuard` refuse a `cache_texts` that is no number, a `spacy_model` or
+  `fastpdn_dir` of a wrong type and `threads` that are no int when they are built. They failed on the
+  first text. Every number is taken as before.
+
+### Known limits of the new rules
+
+- The rules that read a name from the words beside it, a closing formula, a greeting, "klient" or
+  "Owner:", and the fields named `city`, `street` or `last_name`, take two capitalised words for a
+  name where an English text has a product or a team: "Owner: Platform Engineering", "Hello
+  Docker!". A title or a crowd after a greeting ("Szanowny Panie,", "Dear User,"), what somebody is
+  of ("obywatel Unii Europejskiej", "klient Banku Spółdzielczego"), an office under a letter and a
+  field filled with "All" or "Placeholder" are left alone.
+- A number after a word that also names a paper, "Case #12345" or "Policy #12345", is masked as a
+  case's or a contract's number whatever the text is about.
+- More rules take more time where no model runs: `import polanon` takes about 0.7 s where 0.5.2
+  took 0.4, the first text masked some 100 ms where it took 6, and a new text of 90 KB 0.8 s with
+  the rules alone where it took 0.5. With the spaCy model the time is the model's, as before.
+
+### Left as it was, on purpose
+
+- `institutions="masked"` hides a court's or an office's name where the language model or a guard
+  finds one. With the rules alone it leaves the name and its town as written, a town the default
+  would mask too; the documentation says so now. Masking them would part the questions from an index
+  masked before.
+- The numbers of invoices and orders go out readable: they number a company's papers, and a model
+  asked about an invoice needs them. That now holds for nine digits together right after the word,
+  "Zamówienie 601234567 wysłano", which 0.5.2 masked as a phone or, one in ten, as a REGON. Where
+  the line speaks of calling, "Kontakt w sprawie zamówienia: 600100200", the number is a phone as
+  before.
+- A mapping the wrong way round, `{"Jan Kowalski": "<OSOBA_1>"}`, gets a warning and no error, and a
+  judge whose `review` is a plain `def` counts as one that failed, as before. Both were taken by
+  0.5.2, and an error would stop a program that runs.
+
+### Deprecated
+
+- `MaskedTurn.counts()`: use the property `value_counts`. It counts each value once, where
+  `AnonymizationResult.entity_counts` counts every place masked, and the old name did not say so.
+- `polanon.docs.ocr.is_available()`: use `polanon.docs.ocr_available()`, named as `ner_available` and
+  `arbiter_available` are. A test that patches the old name has to patch `ocr.ocr_available`.
+
+Both old names work as before and raise a `DeprecationWarning`.
+
+### Added
+
+- **`mask(text)` and `restore(answer, mapping)`,** for one text with the default settings, and
+  `result.restore(answer)`. `mask` builds its guards once for the process. Without the spaCy model it
+  raises `NerModelUnavailableError`; `mask(text, with_ner=False)` uses the rules alone.
+- `Anonymizer()` without guards takes `default_guards()`, so `Anonymizer(institutions="masked")` works
+  as this file and the README wrote it.
+- **A misspelt name gets the one probably meant:** `--skip EMIAL` and `enabled_entities("emial")` ask
+  "Did you mean EMAIL?", and `polanon --maping` and `polanon-gateway --upsteam` name `--mapping` and
+  `--upstream`. What is refused, and the exit status, are as before.
+- Two examples that need nothing but polanon: `examples/own_guard_offline.py`, a detector and a type of
+  your own, and `examples/json_offline.py`, records in JSON with an answer in JSON.
+- `Anonymizer(allowlist=["Zorza"])` and `sweep` take a plain list of names, as `denylist` does; an
+  `Allowlist` works as before.
+- **The Haystack maskers take `enabled`, `allowlist`, `institutions`, `arbiter`, `fastpdn_dir` and
+  `cache_texts`,** as `Anonymizer` and `default_guards` do, and a saved pipeline holds them. Left out,
+  they mask as before, and a pipeline 0.5.2 saved loads as before; one saved now does not load in
+  0.5.2.
+- `default_guards(cache_texts=0)` remembers no text. The list of guards had to be written by hand for
+  it, without the check that the model is there.
+- `MaskedChunks.restore(answer)`, as on the result of one text, and `replacement_report` takes
+  `MaskedChunks`, counting in every passage. A turn given to it, or a whole result given to
+  `save_mapping`, is told to pass its `.mapping`.
+- `Anonymizer.mask_file` and `Anonymizer.mask_files`, the functions of `polanon.docs` as methods.
+- `leaked_tokens(payload, mapping, default=...)`, as in `mask_data`.
+- `spacy_model` takes a `Path` as `fastpdn_dir` does, in the Haystack components too, and
+  `masked_name` a `str`.
+- `Mode`, `Institutions` and `UnknownBlocks` are exported from `polanon`, for type hints; a strict type
+  checker refused the import.
+- The tests compare the public API with that of 0.5.2, call by call.
+- **A quick start, every option and every type in both READMEs:** the options of `polanon` and
+  `polanon-gateway` with their defaults, the gateway's variables, and the 37 entity types with their
+  tokens. The tests compare the tables with the code.
+- `docs/EXTENSION_API.md` tells how to add a detector, an entity type, a policy, a judge and a
+  mapping store in Python, with examples the tests run. `llms.txt` lists every public name, the
+  types, the limits and the errors.
+- Examples that need no key and no network: `tools_offline.py`, a turn with a tool,
+  `streaming_offline.py`, `documents_offline.py` and `rag_offline.py`. The READMEs' examples of
+  streaming and of Haystack run as they are copied, and the tests run every example there is.
+- `examples/refusal_offline.py`: a call refused when a detector fails, and an answer held back when
+  the model invents a person or an address.
+- `examples/office_offline.py`: a Word contract and an Excel schedule masked with one mapping, and
+  searched for leaked values before a model would read them. It needs `polanon[docs]`.
+- `examples/mask_file_offline.py`: a file of your own masked with the network shut, the copy searched
+  for leaked values, and the mapping kept for its owner only.
+- Both READMEs have a table of what a new user meets first, a name left readable, a missing model, a
+  token left in the answer, with what to do.
+- `JudgeFallback` is named with the other type hints in the READMEs and `docs/EXTENSION_API.md`.
+- A `UserWarning`, on the line that passed it, for a mapping that restores nothing: the wrong way
+  round, or with tokens without their brackets. A judge with a plain `def review` is told to write
+  `async def`, in the log or in the `JudgeError`.
+- **An error says what it is about.** `MaskingUnavailableError` names the guard that failed, and
+  `filename` the file; a note on the error, which a traceback shows, counts the file or the message
+  among those given. `polanon --file a --file b --out DIR` names the file it could not mask.
+- `dir(polanon)`, and so completion, lists the public names only, not what the package itself imports.
+- `UnsupportedFileError.hint` says what to do about the file, and a traceback shows it as a note. The
+  message is the reason's code, as before.
+- **Three new types, on by default**, each read after its label in Polish, English and German:
+  `CONTRACT_NUMBER` `<NR_UMOWY_1>` (contracts, annexes, insurance policies), `CUSTOMER_NUMBER`
+  `<NR_KLIENTA_1>` (customers, patients, members, students, claims, the PPE of a power meter) and
+  `DOCUMENT_NUMBER` `<NR_DOKUMENTU_1>` (residence cards, vehicle registration certificates, student
+  and professional cards, foreign passports and IDs). Leave one out with `enabled=` or `--skip`. **A
+  custom guard's type spelled `NR_UMOWY`, `NR_KLIENTA` or `NR_DOKUMENTU` is refused now: rename it.**
+- Towns and streets beside a German, British or American postcode, also streets without a street's
+  word, "Am Alten Markt 5", "12 The Green", house ranges, flats and suites; the town after any
+  European postcode; ZIP codes after a state's full name and after "ZIP".
+- US social security, British national insurance and German tax identification numbers as `TAX_ID`,
+  Polish BDO numbers as `COMPANY_ID`, prosecutors' case numbers of 2016 and later
+  ("4417-2.Ds.318.2025"), police "RSD" numbers, German and American case numbers.
+- A company without a legal form right before its NIP, a company's seat ("z siedzibą w Kielcach")
+  and the place a contract was made in, without the language model.
+- **More numbers after their labels**, under types there were: prescriptions, referrals, EKUZ and
+  large family cards, disability certificates, diplomas, professional licences and an IMEI as
+  `DOCUMENT_NUMBER`; benefits, library, loyalty and city cards, employees, badges and meters as
+  `CUSTOMER_NUMBER`; the personal numbers of Canada, Ireland, France, Spain, Italy, the Netherlands,
+  Belgium, Switzerland, Sweden, Denmark and Czechia, NHS numbers and EINs as `TAX_ID`; EORI, LEI, RHB
+  and RPWDL as `COMPANY_ID`. A contract after "Umowa:", a REGON in groups or with its branch, a land
+  register number without its slashes.
+- A customer's or a contract's number under its Polish key, `"nr_klienta": "7741-B"`, `nr_umowy`,
+  `nr_licznika`, in JSON, in a column and in a turn, as after its label.
+- **The same under its English and German key,** `"customer_id": 88120034`, `customerNumber`,
+  `patient_id`, `employee_id`, `contract_number`, `policy_no`, `kundennummer`, and under
+  `id_klienta` and `id_umowy`; in code, in a query's `WHERE` and in a line like
+  `customer_id: 88120034` too. **An agent's tool gets the number back as a text,** `"88120034"`, as
+  it does one under `pesel`. Fewer than five digits, a UUID, `client_id`, `user_id` and `request_id`
+  stay. To leave them all, take `CUSTOMER_NUMBER` and `CONTRACT_NUMBER` out of `enabled`.
+- **The `id` of a customer's own object,** `"customer": {"id": 88120034}`, `"klienci": [{"id": ...}]`,
+  and of a patient's, a subscriber's, a student's and an employee's, in JSON, in code, in a turn and in
+  Haystack's `meta`. A row's number from a database looks the same and is masked from five digits on.
+  The `id` of an order, of `"client"` and `"user"`, and of an object inside the customer's stay.
+- **The number of a customer, a policy or a contract without "nr", where its shape tells it:** "klient
+  88140-227", "numer klienta: 7 041 883 26", "polisy na życie TZ/0044918/B", "umowę najmu
+  (NAJ/2022/0319)", "nr zgłoszenia szkody (nasz: 0071-AC-662190)", under `klient`, `polisa`, `umowa` and
+  "Nr karty", and the `id` of a `"kunde"` and a `"mitarbeiter"`. "o numerze kartoteki PC-20817" went out
+  because "kartoteki" was read as the number.
+- **A type for the numbers of invoices, orders, delivery notes and offers, `BUSINESS_DOCUMENT`,**
+  `<DOKUMENT_HANDLOWY_1>`, off by default: `enabled=DEFAULT_ENABLED | {"BUSINESS_DOCUMENT"}`. They
+  name nobody and a model asked about an invoice needs its number, so they stay readable as before.
+- **Letters, chats and reports:** papers named in a sentence ("des Reisepasses ...", "legitka: s
+  90417", a British NINO, a Czech or a German insurance number), references after "Nasz znak" and
+  "Our ref" (`CASE_REFERENCE`), plates in lowercase or beside a make, birth dates after "geboren am"
+  and "nar.", addresses as people say them ("na lipowej dwanaście", "mieszka w ..."), foreign
+  headings of a table (`P. IVA`, `NIF`, `CAP`, `Comune`), who signs a letter or is greeted by it, and
+  firms without a legal form in the middle of a sentence. Fewer numbers of invoices and orders are
+  taken for a REGON or a phone, and "auto TAK 12345" is no plate.
+- **A name on no list under a field for somebody,** `osoba`, `pracownik`, `klient`, `pacjent`, `uczeń`,
+  `customer`, `employee`, in JSON, in a column and in a turn, and as the `name` inside
+  `"customer": {...}`. It takes two or three capitalised words, so a firm there, "Agrożubr Maszyny", may
+  be masked as a person. Any other `name` stays.
+- A street with its number in words, "One Market Plaza, Suite 300", and a house with a name and no
+  postcode, "Rose Cottage, Mill Lane", or on lines of their own.
+- A postcode under `zip`, `plz` or `kod_pocztowy`, a street under `strasse`, a town under `ort`; the
+  town of a British, American or German street with no postcode; a British house with a name and no
+  number; "Straße des 17. Juni 435" and a Postfach in groups.
+- A KRS number named by its register, not by "KRS", or written in groups; a REGON with a wrong check
+  digit after its label; a VIN in groups or after "nr nadwozia"; a driving licence after "seria i
+  numer" or its date.
+- The number of an identity card, a passport or a driving licence with words between it and its label
+  ("Dowód osobisty wydany przez wójta, nr CEF 330918", "The passport of the applicant, no. ..."),
+  foreign passports and IDs after "Reisepass", "passeport" and "identity document", driving licences
+  after "prawko", "Driver licence no." and "Führerscheinnummer lautet".
+- Addresses in France, Spain, Italy, the Benelux, Austria, Switzerland, Czechia, Slovakia, the Nordic
+  countries, Ireland and Canada with their postcodes and towns; German ones in capitals, with the
+  postcode first or "w" before it; the town before a British county.
+- "KRS/NIP: ... / ...", a KRS number after "KRS, numer" and "numer w rejestrze przedsiębiorców",
+  "N I P", the file of a company at the register's court, "SPÓŁKA AKCYJNA" and the other legal forms
+  in capitals, the seat and the address of a register's extract, the town in the date line of a letter
+  and the firm at the top of a stamp.
+- **More ways to write the papers there were types for:** claims ("szkoda", "roszczenie", "claim ref.",
+  "Schadensnummer") as `CUSTOMER_NUMBER`; student, service and press cards and a doctor's, nurse's or
+  pharmacist's PWZ as `DOCUMENT_NUMBER`; driving licences and land registers in groups, in the old form
+  and in lists; contracts after a date, "umowa z dnia 3 maja 2026 r. nr ...". Under their keys too,
+  `nr_szkody`, `nr_legitymacji`, `nr_pwz`, `kennzeichen`.
+- **Letterheads, footers and papers from abroad:** firms beside their address and NIP or in a column of
+  a table, everyone listed after "Geschäftsführer:", personal and register numbers of more countries,
+  visas and permits, foreign birth dates ("née le", "nato il"), and addresses with a shortened street, a
+  floor or a box. In "nr 12, 28995 Olmeda" the house number stays readable. The rules take 1-8% longer.
+- **Numbers of customers and contracts as a sentence says them:** "Moja umowa ma numer ...",
+  "Klient (nr ...)", "kod klienta: ...", "customer code: ...", a contract for telecommunications,
+  energy or building works, every number of "umowy nr ... oraz ...", and digits in uneven groups,
+  "12345 678", which were masked in part. `kod_klienta` and `nr_ubezpieczenia` are read as keys too.
+- **A row of a table longer or shorter than its headings is read,** so a ";" at the end of a line no
+  longer leaves its surname and town in clear. "Żółw, jun." in a field for a surname is masked.
+- **Registration plates of other countries,** and a plate beside a car or in a list. A capital word and
+  digits right after "auto" is now read as a plate, "auto TAK 12345" too.
+- A street whose number is a word or that has none, "ul. Lipowa dwanaście", "Dorfstraße, 17291
+  Prenzlau", "Via dei Tigli s.n.c.", and a house known by its name, "Leśniczówka Dębina, 14-200 Iława".
+- A company without a legal form beside its REGON or KRS, not its NIP alone, where its name opens the
+  line or follows a label such as "Wykonawca:". In the middle of a sentence the rules leave it in
+  clear, and the language model finds most. The numbers of invoices and orders stay readable, as
+  before.
+- `ReplacementReport.save(path)` writes the report readable by its owner only. The README's example
+  left it readable by everyone. `originals=False` in `save`, `to_csv` and `to_json`, and
+  `--report-without-originals`, leave the originals out.
+- `polanon-gateway --forget-texts` reads every text anew, for clients who share a key and an address.
+- `enabled_entities` logs a warning for each name it drops, with the type that was probably meant:
+  after `"pesel, emial, IBAN"` e-mails went out in clear without a word. The result is the same as
+  before, and the warning gives the place in the list, not what was typed there.
+- Warnings for a key file's password that is quick to guess, `password1234` and `qwertyuiop12` among
+  them, for a key of `Pseudonyms` that is
+  plainly not random, and in the log when a judge fails and stage 1 goes on alone.
+
+### Fixed
+
+- **A customer's number on a line of a form without quotes is masked,** "klient: 77310-452", "Osoba
+  kontaktowa: 88140-519", "customer: CU-440918", and so is the number of a card that is no bank's, "Nr
+  karty: 771034". They were read in JSON, in tables and in a sentence, and went out on such a line.
+  "klient: 88140", a date, an amount, a range and a version stay.
+- **A name no list knows is masked on such a line as well,** after "Osoba kontaktowa:", "Osoba:",
+  "customer:", "person:", "employee:" and the like, when something in it says it is a name: a listed
+  first name, a surname's ending, "Zbylut Mazgajski", or an old Slavic first name, "Ludomiła
+  Pędziwiatr". "customer: Thorvald Quisenberry" still takes the spaCy model or a denylist, since
+  "customer: High Priority" looks the same.
+- A customer's number in a sentence, "Klient 88140-227", went out when the next line began with
+  "Osoba", which was read as "osób", people that are counted.
+- The word "NIP" on the line under an e-mail ending in ".pl" was masked as the name of a square.
+- **A German passport after "Pass Nr." is masked;** only "Pass-Nr.", "Passnummer" and the longer words
+  were looked for.
+- **A table in a DOCX is read by its headings.** The cells of a row went to the guards one under
+  another, so a masked copy kept a surname, a street, a town, a KRS or a customer's number in clear
+  under its heading, also with the language model on, while the same table in XLSX and CSV was masked.
+  Mask such files again.
+- A British number under `nino`, `nino_number` or `national_insurance_number` in JSON, in a column, in
+  code and in a turn, after "NI number:", and with hyphens.
+- A customer's or a contract's number in `where customer_id = 88120034 and ...` in lowercase, after
+  `==`, `!=` and `<>`, in the list of `customer_ids`, and in a header, `X-Customer-Id: 88120034`.
+- A field of a JSON text that another JSON holds, `"body": "{\"nazwisko\": \"Lis\"}"`, in a plain text.
+- An address under an English key, `"address": "Lipowa 5"`, went out in clear in a text that named no
+  other field; so did a British number after "NINO number:".
+- "NINO", the name of that number, is no longer masked as a person before it or after "her" and
+  "podaj". A person called Nino still is.
+- The READMEs say that a number found after its label is masked wherever the text repeats it, also
+  where it means something else: after "umowa nr 12/2024", "raport 12/2024" too. This stays as it
+  was: the number left in clear would tell what the token hides, and `leaked_tokens` reports it.
+- **The READMEs' example of a detector puts your guard first.** After the built-in ones it lost its
+  own type once they read a number after "Nr pracownika": `<NR_KLIENTA_1>`, not `<EMPLOYEE_ID_1>`.
+- The READMEs give what the rules alone mask in the sample documents as 96%, 182 of 190 values, not
+  93%. The tests compare it with the benchmark.
+- The READMEs give the lead over Presidio on OpenPII as six points, not five: 3,765 values masked whole
+  against 3,456, of 5,255.
+- **Two changes of earlier releases were missing from this file.** Since 0.5.0 the gateway answers JSON
+  nested deeper than Python parses with a 400, `invalid_json`; it was an unhandled error. Since 0.4.2
+  `polanon.gateway.__main__.main`, called with an `environ` of its own, refuses `--workers` with exit
+  status 2 when `POLANON_KEY` there is not the one of the process, which the workers read. The command
+  itself never meets it.
+- `CONTRIBUTING.md` names the two programs some tests need, tesseract and Node.js, and a test compares
+  its table of extras with what the tests skip.
+- **More places of a surname are read:** `INSERT ... SELECT 'Żółw'`, `= ANY(ARRAY['Żółw'])`,
+  `'Żółw' = nazwisko`, `<div>Nazwisko</div><div>Żółw</div>`, and a table without headings whose cells
+  have bold, a title or a bullet, `| **dr Szczepan** | **Żółw** |`.
+- **A value a formula works out is masked in its code:** `SUBSTITUTE("508-101-12354","-","")`, pieces
+  joined by `CHAR(32)` or `T()`, and ones cut inside a word, `"ABC"&"412345"`, `"Jan Kowal"&"ski"`.
+- **A PESEL that lost its zero is masked in the result of a tool** under any key, as it is in a text:
+  `{"osoba": 2270803624}`. It comes back as a string, with its zero.
+- **`leaked_tokens` reads more of what is sent:** bytes, sets, both values of a JSON key written twice,
+  a `name` that is a person's, a known phone written "601/234/567", a login with the surname first,
+  "wichrowski.jan", and, after its label, a known KRS number without its zeros.
+- **An argument of a wrong type is refused where it is given,** with a `TypeError` that says what was
+  expected and quotes no value: a mapping with a number or `None` in it, or a list of pairs, and
+  `known`, a denylist or an allowlist with anything but texts. They failed deep inside with an
+  `AttributeError`; `MaskedTurn` took such a mapping and failed later.
+- **`--mapping` and `--report` replace a file in one step.** A full disk left an empty file in place of
+  the mapping that restores the conversation. The new file is complete before it takes the place.
+- Reading a PDF no longer leaves the `pypdf` logger of the whole program at `ERROR`.
+- The `docs` extra declares `lxml`, which it imports.
+- `default_guards(denylist=None)` and `turn(known=None)` say to leave the argument out, and a turn or
+  masked chunks passed as a mapping say to pass their `.mapping`. They failed with "'NoneType' object
+  is not iterable" and "'MaskedTurn' object has no attribute 'get'".
+- The rule for a driving licence took quadratic time on a long run of capitals after "kat.": 4 s for
+  32 KB.
+- "Via GitHub 2.0" is no street, and "Siedziba: kraj POLSKA" no longer masks "kraj".
+- The source distribution holds `README.pl.md` and `llms.txt`, which its tests read, and its tests
+  no longer look for the workflows, which it does not hold.
+- **A release cannot go out untested.** Publishing waited only for the tag, the version and this file
+  to agree. It now waits for every job of CI on the tagged commit, which has to be on `main`, and
+  uploads the very wheel and sdist those jobs tested: with every extra, on Linux and Windows, with
+  Python 3.11, 3.12 and 3.13. CI also runs every week, so a dependency's release that breaks a fresh
+  install, as tokenizers 1.0 did, shows before a user meets it.
+- **A test CI skips has to be one it is allowed to skip.** The skips of the unpacked sdist were read by
+  nobody, those of the arbiter's packages neither, and the wheel's passed whenever the line had
+  "tesseract" in it. `.github/skipped.py` lists the reasons, by system; any other stops the job, and
+  so the release. The test of a real scan now runs from the wheel and the sdist on Linux; on Windows
+  it is still left out.
+- **A release stops while this file has entries under `[Unreleased]`.** They would have gone out with it,
+  and its notes would not have said so.
+- **The core is tried without any extra on every system it supports.** CI installs the wheel and the
+  sdist, each in an environment of its own, on Linux and Windows with Python 3.11, 3.12 and 3.13, and
+  masks and restores a sentence. Only the wheel was, on Linux with 3.12, and the tests ran with every
+  extra installed, which hides a dependency the core should not have. `.github/smoke.py` does the same
+  on your machine. The unpacked sdist runs the whole suite, not a list of files.
+- **The `pre-commit` hooks check what CI checks.** mypy read only the changed files, so a commit could
+  break a module that imports them; it reads the whole package now. The `dev` extra pins ruff and mypy
+  to the releases of the hooks, so a new one no longer fails a commit the hooks passed. actionlint
+  reads the workflows: `release.yml` runs on a tag alone, so a mistake in it showed during a release.
+- **The gateway's image is built with the tools that build the wheel,** pinned by hash. It took the
+  newest `build` in the job that may publish the image.
+- **spaCy no longer keeps the words of the texts it read.** Its vocabulary held every surname, as
+  written, until the process ended, and grew with every text. With spaCy 3.8 or later the words are
+  freed once a text is read.
+- **Masking takes about a quarter less time with the rules alone,** and a tenth less with spaCy on a
+  long text: a rule runs only on a text that holds what every match of it does, and the tables of a
+  text are read once for all the guards. What is found is the same.
+- **The arbiter's tokenizer no longer keeps the words of the texts it read,** up to 10,000 of them as
+  written until the process ended.
+- **A phone cut in two after its label, "tel. 500 00", is put together** when the passages come out of
+  order; without a label it is not.
+- **A long text takes about 240 MB less memory with the spaCy model.** It is read in pieces of 25,000
+  characters instead of 100,000, in the same time; a container limited to 512 MB no longer runs out.
+- **The last check before a call leaves searches the text once when it finds something,** not once
+  for every value: 50 KB against 200 people took seconds.
+- **Tables are read faster,** and the rules for foreign companies run only where a text holds a legal
+  form.
+- **A chat's history is masked five times faster when it comes again with the next call.** The
+  rules now remember what they found in a text, as the spaCy model's guard did, by a keyed digest and
+  never as written: a call of 60 messages with one new takes 0.7 s where 0.5.2 took 3.3. The gateway remembers with `--rules-only`
+  too. **A text read before is now masked some fifteen times faster than a new one, not three to five, so the
+  time tells more to whoever shares an `Anonymizer`:** `cache_texts=0` and `--forget-texts` turn both
+  memories off.
+- **A long text with a no-break space or an escape in it takes a third of the memory:** 200 KB took
+  21 MB with the rules alone, and takes 6.4.
+- **A short message in a long conversation is masked over twenty times faster with 400 people
+  known:** 0.8 ms where 0.5.2 took 22, with the rules alone. The values of a mapping are prepared
+  once, not for each text, and a text is searched only for those whose first characters stand in it.
+  A long text takes up to a quarter less memory. `leaked_tokens` takes 0.4 ms for each text where
+  0.5.2 took 1.9, but some 70 ms for the first one with a new mapping of 400 people, where it took
+  4: it looks for the forms of their names too.
+- **The rules alone read a contract in a third less time than in 0.5.2, and prose without data in
+  half:** a rule runs only on a text that holds what every match of it does, such as a piece of its
+  label.
+- **A number cut in two is put together when the passages come out of order,** in `index_chunks` and
+  `mask_chunks`: a PESEL, a NIP, a REGON, a KRS, a card and an account, not a phone number or a name.
+- **A label in bold or a value in backticks no longer hides what it names:** `**Hasło:** Zima2026!`,
+  `**PIN**: 4321`, ``Data urodzenia: `12.03.1985` ``. Every rule that reads a label looks right after its
+  colon, so in Markdown the password, the PIN, the birth date and the surname went out in clear, with the
+  spaCy model too. The marks stay in the text and are no part of the masked value.
+- **"Marek Żółw" and "Mikołaj Kozioł" are masked by the rules alone,** with a surname no ending tells.
+  The brand, "nowych marek", stays.
+- **A value written with codes or lookalike letters is masked:** `jan.kowalski%40firma.example`,
+  `Pawe\xb3 Wi\xb6niewski` and an account whose "P" is a Cyrillic letter. A password written so comes
+  back exactly as it was, also beside the same one written plainly.
+- **Fewer ordinary words and numbers are masked:** the digits inside a hash or a UUID, "10-200 sztuk",
+  "rozdział 1.2.3.4", the mask of a subnet and 127.0.0.1, "Mac OS X 10", a pair of sizes, a product's
+  code after "SKU" or "EAN", "Pan Młody", "Zakład Pracy", "Umowa Spółki z o.o.", "twierdzenie Bayesa"
+  and, with the spaCy model, the countries a Polish text names most.
+- **More birth dates and towns are masked:** "urodzeni 12 V i 14 V 1985", "urodzeni między 12 a 14 maja
+  1985", "12.03.1985 (ur.)", "On 12 March 1985 Jan Nowak was born", and "Miasto Nowy Sącz" alone on its
+  line.
+- **"Maja Żółw" is masked by the rules alone:** a first name that is also a word, Maja, Róża or Pola,
+  counts as a name beside one of 332 surnames no ending tells. "Maja to imię" and "Pola Formularza" stay.
+- **A text with thousands of people is masked in time that grows with it,** not with its square: 2000
+  people and then their surnames, 74 KB, took 7 s and take 1.5 s.
+- **More ways to write several birth dates are masked:** "urodzeni w dniach 12 i 14 maja 1985", "urodzeni:
+  Anna – 12.03.1985, Jan – 14.05.1987", "a także", "/", "&", a list with letters, and "12.03.1985 na
+  świat przyszła Anna".
+- **More of SQL, markup and sentences about a password are read:** `INSERT` without `INTO`, `VALUE`,
+  comments between the rows, `= lower('...')`, `&lt;pole nazwa="nazwisko"&gt;`, "Hasło do konta – ...", and
+  a password on the line after "brzmi:".
+- **JSON in the text blocks of a tool's result stays JSON,** the shape MCP returns. A masked number in it
+  had no quotes.
+- `leaked_tokens` finds a known phone written with dots, `unknown_tokens` reports `<OSOBA:1>` and
+  `<OSOBA nr: 1>`, and the gateway takes the operator's key out where JSON inside JSON or a page of HTML
+  writes it.
+- **The operator's key does not come back in an answer that calls itself no error,** `{"detail": "bad key
+  ..."}` with status 200, in a header of it, or written as an address has it, with `%2F`. A key shorter
+  than 16 characters or without a digit is looked for in errors only.
+- **A value a formula puts together is masked in its code:** `"508"&"101"&"12354"`, also with
+  `CONCATENATE`, `CONCAT` and `TEXTJOIN`.
+- **A town in a form without a colon is masked,** "Miasto Radom" on a line of its own or beside another
+  field of a person. "Miasto Radom ogłosiło przetarg" is an office, and stays.
+- **A text masked again with its own mapping comes out the same.** "Nowak" before "ANNĄ NOWAK" and
+  "Anna Nowak" was `<OSOBA_1:nazwisko>` the first time and a person of its own the second.
+- **A PESEL that lost the zeros in front is masked in any text,** a text file, a DOCX and a PDF
+  included: "PESEL 2270803624", under "PESEL" in a pasted table, and without the word where ten digits
+  give a birth in 2000-2009, are no NIP and nothing names them otherwise. **About one other ten-digit
+  number in 350 is masked with them.** A stable token is one with the zeros and without.
+- **`leaked_tokens` and `mask_known_values` find a known number written shorter:** a phone without its
+  +48, an account or a NIP without its PL, a PESEL without its zeros, and the login "jan.kowalski" of a
+  known Jan Kowalski. The masking finds the same, so the gateway refuses nothing it would have sent.
+- **`<OSOBA1>`, `<OSOBĄ_1>` and `<Osoba nr 1>` are reported** by `unknown_tokens` and `sweep`, and "Panie
+  Janku" is no news to `sweep` where the conversation holds Jan Kowalski.
+- **A number of more than 4300 digits raises `MaskingUnavailableError`,** not `ValueError`, in `mask_data`,
+  `mask_messages` and `leaked_tokens`.
+- **A tool's JSON after a byte order mark stays JSON.** It was masked as plain text, and a masked number
+  in it had no quotes. The mark is left out.
+- **A value named by XML, HTML or SQL is masked:** `<nazwisko>Lis</nazwisko>`,
+  `<pole nazwa="nazwisko">Lis</pole>`, `<td>KRS</td><td>0000123456</td>`, `<b>Nazwisko:</b> Lis`,
+  `INSERT INTO k (nazwisko) VALUES ('Lis')` and `nazwisko LIKE 'Lis%'`. So is one under an attribute
+  that names it in the `customXml` of a DOCX.
+- **Rarer ways to name a value in markup and SQL are read:** a tag that never closes, `<nazwisko>Lis`; an
+  `id`, `<span id="nazwisko">Lis</span>`; tags inside a string of JSON; an `INSERT` without columns,
+  which takes them from the `CREATE TABLE` in the same text; `SELECT 'Lis' AS nazwisko`; and a surname
+  beside a first name in the cells of HTML or the rows of such an `INSERT`. So are the rows of
+  `COPY k (nazwisko) FROM stdin`, as `pg_dump` writes them, and `CAST('Lis' AS TEXT) AS nazwisko`.
+- **An entity of HTML in a value no longer hides it:** `Wi&#347;niewska`, `601&nbsp;234&nbsp;567` and
+  `jan&#64;example.com` are masked, and so are those with `&thinsp;`, `&#8239;`, `&shy;`, `&ndash;`,
+  `&commat;` or `&period;`. Restoring writes the entities back.
+- **JSON and SQL written with entities are read as JSON and SQL.** `{&quot;nazwisko&quot;:&quot;Żółw&quot;}`,
+  as a page holds its data in an attribute, sent the surname and a password beside it in the clear.
+  Quotes, colons, slashes and brackets written as `&quot;`, `&#39;`, `&#58;`, `&#x2F;` or `&#40;` are
+  read now, and so is JSON in a link, `%7B%22nazwisko%22%3A...`.
+- The rows of a `COPY` in CSV or with a delimiter of its own, and of `\copy`, are read by their columns.
+- **A password with spaces in Polish quotes is masked whole:** of "Hasło: „zimowy sen”" only the first
+  word was. In quotes a password of plain words is masked after a longer sentence too.
+- **A password of one word without a digit is masked where a sentence gives it:** "Hasło tymczasowe do
+  konta brzmi: ...", "Hasłem do panelu jest ...". In "brzmi następująco: ..." the word before the password
+  was masked with it.
+- **A password a longer sentence gives is masked:** "Hasło tymczasowe do konta brzmi: ...", "Hasło
+  (tymczasowe): ...", "Password for the account is: ...".
+- **A tag beside a password is no longer taken for it.** In `<b>Hasło:</b> Zima2026!` the `</b>` was
+  masked and the password went out in clear.
+- **A surname in the cell beside a first name is masked in a table without headings:** "Żółw" in
+  "| Szczepan | Żółw |" and "Szczepan;Żółw;600". A heading, a list of towns, departments and trades,
+  and the other cells of the column tell it from a town or a department. The lists hold every Polish
+  town of one word, things, papers and remarks, but for those many people bear as a surname. **A word
+  that is on none is masked too,** "| Szczepan | Laptop |", where there is no heading.
+- **A birth date before the words that name it is masked,** "W dniu 12.03.1985 r. urodził się Jan",
+  and so is every date of a list: "urodzeni 12.03.1985 i 14.05.1987", "Daty urodzenia: ..." and the
+  lines with bullets under "Data urodzenia:". Days that share a month or a year, "urodzeni 12 i 14
+  maja 1985", are masked as one value.
+- **More forms of a masked person's surname are masked:** "Białej" after "Anna Biała", "Nowakowej"
+  after "Nowakowa", and the family: "u Wężów", "Wężowie", "Kowalscy", "zaprosiliśmy Sokołów",
+  "Sokołów nie było". "Odwiedziliśmy Sokołów" and "w Kurowie" stay, where a town reads the same.
+  "DLA MARKA KOZŁA" is Marek, not a brand.
+- **The same data written another way is masked:** a surname's form at the end of a line, a value on
+  the line under its label, "seria i nr:", "data ur:", "12-go marca 1985", a birth date in three cells
+  or in `DATEVALUE("12.03.1985")`, indented `customXml`, and numpy arrays and dates in Haystack's `meta`.
+- **JSON in a fenced block of an answer stays JSON** when a value with a quote is put back into it.
+- The gateway no longer closes a connection between two calls of a client that keeps using it.
+- **The time an answer of the gateway takes no longer tells one client what another sent.** What the
+  spaCy model found in a text was remembered for all: 5.5 ms for a text somebody had sent, 11.5 ms
+  for a new one. It is remembered for each client apart, and under a digest with a key, where a plain
+  SHA-256 of a PESEL could be undone.
+- **Half an emoji in a value no longer stops a key file, a mapping, a report or a stable token.** The
+  `UnicodeEncodeError` it raised held the whole value or the whole mapping.
+- **`save_mapping` through a symbolic link replaces the file it points to.** It replaced the link, and
+  the file kept the old mapping under the old password.
+- **A PESEL that lost its zero is masked in CSV and JSON files,** as in a workbook, and in the `meta`
+  of a Haystack document, where one kept as `Decimal`, bytes or a number of numpy is masked too. Ten
+  digits that would be born after 2099, such as a moment in seconds, are no PESEL.
+- **A number written one digit in a box is one value.** In a table of a DOCX, a workbook or a CSV file
+  the digits went out one by one. The token goes into the first box and the others are emptied.
+- **The cells an array formula fills hold nothing worked out from a masked cell.** `=RIGHT(A1:A2,4)`
+  left "owak" in the cell under its own.
+- **More small files that ask for much are refused:** a worksheet kept in `xl/media/`, and a long
+  formula that thousands of cells share.
+- **A formula that names a range of sheets of another workbook stays one Excel reads.** With a name
+  masked in it, `[1]Kowalski:Nowak!B2` was written with its quote after the `[1]`.
+- **More of an Office file is read:** a birth date in the code of a formula, a number spelled in a
+  number format or as `_x0035_`, a value that the name of its element in custom XML names, a long
+  number in an attribute for a size, and the name of a picture. A DTD is refused in any part and
+  encoding, and a workbook that loses its shapes says so in the log.
+- **A JSON file with a record in every line stays JSON,** each number that is masked a string.
+- **A field of a call is masked in any shape and place.** An object in `arguments`, `output` or
+  `content` of a Responses API item, a text in `reasoning.content`, `instructions` as a list, `prompt` as
+  a text, and a field with a known name in a block that does not have it, such as `output` beside a
+  `text`, went to the provider in clear.
+- **A client that leaves stops a call without a stream too,** and one that left while it waited is
+  not masked.
+- **The operator's key does not come back in an error with status 200,** in an `event: error`, in a
+  list `errors` or written with JSON's escapes. A client's key in `OpenAI-Api-Key` or
+  `Anthropic-Api-Key` stays at a gateway that has a key of its own.
+- **The gateway answers in JSON where it failed with an unhandled error:** for a header in Polish and
+  a provider's JSON nested too deeply. A path with `%0A` cannot write a line of its own in the log.
+- **`reasoning_details`, the input of custom tools, an event in several `data:` lines and plain JSON
+  sent for a stream are restored,** and a value with a quotation mark keeps a JSON answer valid.
+- **The Docker image's health check asks the port given with `--port`.** The image fixes the version of
+  the spaCy model, and the Open WebUI stack runs the gateway read-only, without capabilities and
+  with a memory limit.
+- **A surname's case masked once is masked in the whole text.** "Wróbla" in "aneks dla Wróbla" was
+  masked and went out in "Temat: Oferta Wróbla" two lines below, though the mapping held it, and so
+  did "Wróbla" right after a masked name. `anonymize`, `turn.mask` and `mask_chunks` place what a
+  form added once more, as `mask_messages` did.
+- **`leaked_tokens` and `mask_known_values` find a known person's surname alone,** its cases, a login
+  made of it and a profile's handle, as the masking does. "Dzwonił pan Kowalski" passed the
+  gateway's last check after "Jan Kowalski" was masked.
+- **The tool loop of the README masks the results of one request together.** Masked one by one, a
+  surname in the first result went out when only the second told it was a name.
+- **A tool's odd JSON is sent as it was or refused.** Half an emoji, `"\ud83d"`, gave text no request
+  could carry, and an unhandled error in the gateway; `1e999` became `Infinity`, `1.50` became `1.5`,
+  and JSON nested thousands of levels deep raised `RecursionError`, now `MaskingUnavailableError`.
+- **A value with a quotation mark no longer breaks the JSON it is restored into.** `turn.restore` and
+  `turn.restore_data` escape it in a text that is JSON, also in a JSON text inside another, and
+  `stream_restorer` of a turn and of `Anonymizer` takes `escape`. A value masked out of a text that
+  is JSON is held as the text wrote it, `\u0141ukasz` or `\"Wichura\"`, and is read before it is
+  escaped, in the gateway's tool arguments as well. The JSON restored holds the same values; a
+  string a value went back into may be written another way, `Ł` for `\u0141`.
+- **`sweep` no longer reports the conversation's own data:** "Panie Janie", "J. Kowalski", a phone
+  without its +48, an account without its PL, a birth date written another way.
+- **A token the model bent is reported.** `<osoba_1>`, `<OSOBA 1>`, `&lt;OSOBA_1&gt;` or `OSOBA_1` stayed
+  in the answer and nothing said so; `unknown_tokens` and `sweep` list it. A long number in a token
+  nobody handed out, `<PESEL_44051401359>`, is left out of the report.
+- **Threads that share a turn give two people two tokens.** The README and `Anonymizer` now say that
+  the calls of one conversation go one after another.
+- **`unknown_blocks="drop"` leaves out a message with nothing left in it,** which the APIs refuse, and
+  what `default` returns goes through `default` again.
+- **A stream restores what the whole text does.** A token with more than 21 characters after its
+  number came back in one and not in the other, and a restorer taken before the masking left a
+  token longer than 32 characters.
+- **A field the gateway does not know in a block of a chat message is masked with the note about
+  tokens on too.** The note was added to the messages from before it was masked, and the last check
+  refused the call.
+- **"Aa-Aa-Aa-..." is read in linear time,** 16 KB of it in under 0.2 s instead of 2.3 s.
+- **Passages of 16 to 39 characters cut by length leave no piece of a number in the index.**
+- **A value is read under the name of its field.** A rule looked for its label right before the
+  value, so `{"lastName": "Lis"}`, `krs=0000123456`, "| Ulica | Lipowa 5 |" and the columns of a CSV
+  file sent surnames, towns, streets, KRS numbers, registrations, ID cards and numbers with a typo
+  in clear, and so did a `MaskedTurn` given a record. The same goes for "PESEL klienta:".
+- **A birth date is found after "urodzonego", "urodziła się", "Data i miejsce urodzenia:" and
+  "urodzony w Radomiu",** written `12.03.85`, `12 III 1985`, `1985/03/12` or in capitals, and under a
+  heading that is wrapped in its cell, merged over two columns or alone in its table.
+- **An ID card "serii ABC nr 123456", an address after "Adres zamieszkania:", after its town, in
+  lowercase or in a block of flats** are masked, the house number too.
+- **A labelled number is masked whatever parts its groups:** a dot, a slash, an em dash, a tab or a
+  line break, when its check digit holds. So are phones written "22/123-45-67" and "601.234.567", and
+  an IBAN, an ID card, an IP or a street address glued to a word with "_".
+- **More of a surname's cases are masked:** "Dęba" after "Dąb", "Marca" after "Marzec", "Białemu"
+  after "Biały", and in a line of capitals every case, "UMOWA DLA SZCZEPANA ŻÓŁWIA Z RADOMIA".
+- **Keys of npm, Hugging Face, Azure and temporary AWS keys, the password of `curl -u`, "Hasło do
+  poczty to ..." and the code of a BLIK payment** are masked as secrets.
+- **A DOCX file saved as a "Strict Open XML Document" is refused, not copied unmasked.** Word
+  names the elements of such a file in another namespace, so `mask_file` found no text in it and
+  wrote a copy with everything in clear, an empty mapping and no error. It now raises
+  `UnsupportedFileError` with `unreadable`, as `extract_text` did, also for a file with one such
+  part or with no body. So does a file whose header, footer or notes are not marked as such, and a
+  workbook saved as a "Strict Open XML Spreadsheet", whose copy was empty.
+- **The label of coordinates is read in linear time.** `gps(geograficzn1` written 22 times, 352
+  characters, took 5 s to mask and twice as long with every further repeat, and the gateway
+  answered no one meanwhile. A pair glued to its label, "współrzędne geograficzne50,0413 21,9990",
+  also no longer leaves its first digit in clear.
+- **A label before a long run of spaces or blank lines is read in linear time.** "Contact" and 4 KB
+  of spaces took 4 s to mask, and a table padded with spaces, as text from a PDF is, 1.5 s for 200
+  rows. The same goes for a long run of backslashes and of "Dr Dr Dr ...". What is masked does not
+  change.
+- **A short message in a long conversation is masked four times faster.** The form of every person of
+  the mapping was worked out again for each text: a sentence of 70 characters took 22 ms beside 400
+  people and takes 6 ms, and a conversation of 200 messages that each name a person 1.8 s, not 4.2.
+- **A streamed event with U+2028, U+2029 or U+0085 in it is not cut in two.** Its client got broken
+  JSON and a token in place of the value. The gateway now sends the three as escapes.
+- **The gateway's last check runs in a thread,** so a long request holds up the streams of other
+  calls a third as long.
+- **An amount is no phone number.** Nine digits before a currency, "osób", "mieszkańców" or "sztuk",
+  such as "123 456 789 zł", stay as written, unless a phone label or a country code stands before
+  them, a number after them or a tab, the next column of a table, between them and the currency.
+- **`password: None`, `token: string` and "Hasło: minimum 8 znaków" hold no password.** The word was
+  masked as one, there and in the rest of the conversation. So was a read of the environment,
+  `password = os.environ["DB_PASSWORD"]`. In quotes, `password: "None"`, it still is, and so is
+  the password such a read falls back on, `os.getenv("DB_PASSWORD", "Zima2026!")`.
+- **`enabled_entities` reads types in any letter case, by their tokens' labels and between
+  semicolons,** and raises `ValueError` for a list that names no type. "person,pesel" gave an empty
+  set, and an `Anonymizer` that masked nothing without a word.
+- **`Anonymizer` takes its guards from a generator too.** It read one to check it and then had no
+  guards left, so nothing was masked.
+- **The gateway masks the fields it does not know.** `documents` of a RAG call, a tool's
+  `input_examples` or `user_location`, `stop`, `prompt_cache_key`, a custom tool's description and
+  any field an API adds went to the provider as they came, with nothing in the log. They are now
+  masked as data, also inside a message, a block of it, a tool call or `response_format`, and only
+  a listed setting of the model or of a tool passes, such as `provider`, the address and headers of
+  an MCP server or `guided_regex`. The citations (`annotations`) of an earlier chat
+  answer are left out, as the Responses API's were.
+- **Every text of `reasoning_details` is masked,** not only `text` and `summary`, also by
+  `mask_messages`.
+- **A birth date a database returned as an object is masked.** `mask_data(row, default=str)`, the
+  way the README masks a tool's result, sent `{"data_urodzenia": date(1985, 3, 12)}` with the date
+  in clear, though the same date as a text had a token: the key was read before `default` made the
+  object a text. So was a list of birth dates, a date under a longer key,
+  `data_urodzenia_klienta` or `patientBirthDate`, and one kept as 19850312.
+- **A password or an API key under a quoted key is masked.** `"password": "Zima2026!"`,
+  `{'haslo': '...'}`, `"api_key": "..."` and the same inside a JSON text went out in clear, since
+  the rule wanted the colon right after the word. In a turn and in the gateway, where a tool's JSON
+  is masked value by value, the key is now read with the value, however it is written: `"HASŁO"`,
+  `"db_pass"`, `"password": {"value": "..."}`, a list of passwords. `null`, `"string"`, `"****"`,
+  `"${VARIABLE}"` and keys such as `password_changed_at` or `next_page_token` stay.
+- **A PESEL, a NIP or a phone kept as a number is masked.** `{"pesel": 44051401359}` in a tool's
+  result left the turn and the gateway as it came, also when the same PESEL had a token already,
+  and `leaked_tokens` reported nothing. A number is now masked when it is a PESEL, when its key
+  names an identifier or when the turn already hides it, in any spelling, "(+48) 601 234 567" or
+  "0048 601 234 567", and the last check reads numbers too. The
+  token is a string, so the number comes back as one. Amounts, timestamps and ids stay numbers.
+- **`GET /v1/models/../files` no longer reaches the provider.** Any path after `/v1/models/` was put
+  into the provider's address, so a client of the gateway could read whatever the operator's key
+  opens there with a GET, a file someone else uploaded say. A path with `.`, `..`, an empty segment,
+  an escape, `?` or `#` in it is now answered with a 404 and nothing is sent; a model's id with
+  slashes still works.
+- **The gateway keeps no cookie of the provider.** One set in the answer to one client went out with
+  the calls of every other, so the provider took them for one session. It does not go back to the
+  client either, whose cookies never went on.
+- **A password in `--upstream` is never logged.** Given `https://user:password@host/v1`, the gateway
+  wrote it to its log with every call, and to the line it prints when it starts. It is still sent to
+  the provider, as basic authentication, and is in no address the gateway shows.
+- **The gateway passes on only the headers a provider's API reads.** Any header it did not know went
+  to the provider in clear, `X-Forwarded-For` and `X-Real-IP` of a proxy and `X-User-Email` of a
+  chat among them, and so did a client's key in `api-key` or `x-goog-api-key` beside
+  `POLANON_GATEWAY_KEY`, and headers of the client's own connection. The README lists those that go
+  on. **A tool whose provider needs another one now needs `--pass-header NAME`**
+  (`GatewayConfig.pass_headers`), such as `--pass-header Helicone-Auth`. Headers of the provider's
+  connection, such as `Upgrade`, no longer come back.
+- **A gateway without a key does not answer under a domain's name.** A web page that points its own
+  domain at `127.0.0.1` (DNS rebinding) sends no `Origin` with a GET, so it could read the list of
+  models with the operator's key. Without `POLANON_GATEWAY_KEY` a call is now refused with
+  `403 host_not_allowed` unless its `Host` is an IP address, `localhost`, a name without a dot or
+  one in `.localhost` or `.internal`. **A reverse proxy that passes its own domain on in `Host`
+  needs the key**, or `Host` rewritten. `/health` answers under any name, and the extension API
+  with its token does too.
+- **A client that goes away stops the answer it was streamed.** The gateway read the provider's
+  stream to its end, and the operator paid for all of it. It now closes the provider's connection,
+  before the first event too, and logs the call as 499.
+- **The arguments of a streamed `function_call` are restored.** A tool still on `functions`, the
+  form before `tools`, got `<OSOBA_1>` in place of the person when it streamed the answer.
+- **A provider's error that quotes the operator's key comes back without it.** `Incorrect API key
+  provided: ...` gave a client of the gateway the key in `POLANON_UPSTREAM_KEY`. The gateway writes
+  `***` in its place, in an error's body, its headers and an error inside a stream.
+- **A birth date under a heading is masked.** In a table whose cells are tabs apart, which is how
+  `extract_text` reads a workbook or a CSV file, "Data urodzenia" stands rows above its dates, and
+  they went out in clear. The dates of such a column are now birth dates, also as `12.03.85` and
+  `1985/03/12`, up to a blank line or a heading of other dates in the same column.
+- **A small Office file that fills the memory is refused.** One merged range over a whole sheet, 5 KB,
+  or a DOCX table cell a billion columns wide took all the memory there was, and one long string
+  that a thousand cells point to, 10 KB, came to 100 million characters to mask. Such a file now
+  raises `UnsupportedFileError` with `unpacks_too_large`, unread. The README gives the limits;
+  **a real workbook of over a million cells, or a file of over 20 million characters, is refused by
+  them too.** `extract_text` with its `max_chars` still reads the beginning of the latter.
+- **A PESEL in a cell formatted as a date is not printed in a warning.** openpyxl quoted the number to
+  stderr, and to the log of an application that captures warnings. Such a cell reads as `#VALUE!`,
+  in the masked copy too, as before.
+- **A workbook's numbers and dates are read as Excel shows them.** A birth date in a date cell stayed
+  in the masked copy, and so did the PESEL of anyone born in 2000-2009 when it was kept as a number:
+  the number loses its zero, and ten digits are no PESEL. `extract_text` let the PESEL out as well.
+  A number now gets the zeros and separators of its format, `00000000000` or `00-000`, and a PESEL
+  its zero in any format. `extract_text` writes a date as `1985-03-12`, without ` 00:00:00`.
+- **A masked workbook keeps the results of its formulas,** which a program that reads the copy,
+  `extract_text` too, found empty. A result worked out from a masked cell, through other formulas
+  too, is still left out unless it is a token: `=RIGHT(A1,4)` holds a piece of what A1 no longer
+  does. The name a table keeps of each column now follows the masked heading, where it kept the
+  original in clear.
+- **A masked JSON file is still JSON.** `{"pesel": 44051401359}` became `{"pesel": <PESEL_1>}`, which
+  no program reads. The token of a number is now a string.
+- **A PDF with half an emoji in its text is refused with `MaskingUnavailableError`,** not with a bare
+  `UnicodeEncodeError` that carried the text.
+- **A value a splitter cut in two is masked in both passages.** Cut every 500 characters, a document
+  left the end of a PESEL or of a surname, "2529245" or "owska", in the index. `index_chunks` and
+  `mask_chunks` now lay passages that overlap over each other, and join those of one length where a
+  value is recognised across the cut. Each piece gets the token of the whole value. A name or an
+  address is put together so only where the document has it whole in another place: rows of a table
+  have one length too, and the name that ends one and the word that begins the next are no name.
+  Passages cut without an overlap take about twice as long to mask.
+- **The Haystack masker reads a value of `meta` under the name of its field.** `{"nazwisko":
+  "Wichrowski"}` and `{"data_urodzenia": "1985-03-12"}` went to the document store in clear, and so
+  did a `Path`. They are masked, and so are a number and a date whose field says that they identify
+  somebody. **`{"pesel": 44051401359}` is now stored as a token, which is a string,** and restored as
+  one; other numbers and dates stay.
+- **Masked text that names a person in lowercase can be indexed again.** The store kept "Wichrowski"
+  for a "wichrowski" masked as a known value, took the two for a collision and refused the text.
+- **Two Haystack documents that mask to one text are both stored.** "Dzwonił Jan Kowalski." and
+  "Dzwonił Jana Kowalskiego." got one `id`, as did two `id`s that named one person, and a writer kept
+  one document. In one batch, one of them now gets a keyed fingerprint for its `id`.
+- **`polanon[ocr]` asks for pytesseract 0.3.9 or newer.** It allowed 0.3.0. Releases before 0.3.7
+  cannot list tesseract's languages, so scans were refused as if OCR were not installed, and those
+  before 0.3.9 do not import on Python 3.12 and newer without setuptools.
+- The README's link to `deploy/open-webui` works on PyPI too.
 
 ## [0.5.2] - 2026-12-20
 

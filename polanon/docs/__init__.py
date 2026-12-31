@@ -36,6 +36,7 @@ from polanon.docs.extract import (
     extract_text,
 )
 from polanon.docs.mask import MASKABLE_SUFFIXES, TextFormat, mask_file, mask_files, masked_name
+from polanon.docs.ocr import ocr_available
 
 __all__ = [
     "IMAGE_TOO_LARGE",
@@ -54,4 +55,5 @@ __all__ = [
     "mask_files",
     "masked_name",
     "ocr",
+    "ocr_available",
 ]

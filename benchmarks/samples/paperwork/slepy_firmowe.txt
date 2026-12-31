@@ -1,0 +1,249 @@
+Od: Marzena Krzywdzińska <m.krzywdzinska@tartak-olszyny.pl>
+Do: biuro rachunkowe
+Temat: dane do umowy zlecenia
+
+Dzień dobry,
+przesyłam dane nowego zleceniobiorcy. Nazywa się Bartłomiej Szczurowski, ur. 17.03.1984, PESEL 84031748278.
+Legitymuje się dowodem CDK5482173, mieszka przy ul. Cisowej 14/6, 05-827 Grabnik Dolny.
+Przelewy proszę kierować na rachunek 90 1090 1737 0000 0001 4827 3956.
+W razie pytań: tel. 601 284 937.
+Pozdrawiam
+Marzena
+
+Stolarnia Jodłowy Zakątek sp. z o.o.
+ul. Rzemieślnicza 27
+34-312 Wierzbno Małe
+NIP: 738-214-90-63   REGON: 364819270
+KRS 0000738194 · kapitał zakładowy 50 000 zł
+BDO: 000482917
+tel. +48 33 812 47 60, biuro@jodlowyzakatek.pl, www.jodlowyzakatek.pl
+Konto: 62 1140 2004 0000 3902 6184 7105
+
+FAKTURA VAT nr FV/2026/11/0482
+Sprzedawca                                Nabywca
+Hurtownia Metalik-Bis s.c.                 Przedsiębiorstwo Budowlane Skarpa S.A.
+al. Lipowa 8                              os. Słoneczne 3 lok. 11
+62-040 Kąkolewo                           87-105 Brzezinki
+NIP 9513302745                            NIP 827-45-01-635
+
+Lp. | Nazwa towaru          | Ilość | Cena netto | VAT
+1   | Kątownik 40x40x4      | 120   | 18,40      | 23%
+2   | Śruba M10x80 ocynk    | 500   | 0,92       | 23%
+Razem brutto: 3 281,64 zł. Płatność przelewem na PL83 2490 0005 0000 4530 7261 9384.
+Wystawił: Zdzisław Pokrzywa        Odebrał: Aneta Gołębiowska-Ryś
+
+Hi Tom,
+HR needs the following for the new starter before Monday. Her name is Priya Wetherby, born 4 June 1993.
+NI number: QQ 48 27 19 C
+Passport no. 533829174, driving licence WETHE906043P99KL
+Current address: Flat 3, 48 Harrowgate Lane, Little Penmoor, LM4 7QT
+Mobile 07700 900482, personal email priya.wetherby@postbox-mail.co.uk
+Her car (for the parking pass) is registration LD68 XKM.
+Sort code and account: 20-43-82 91764503
+Thanks,
+Gareth Ollivander-Pike
+
+Employee file - US office
+Name:            Marcus T. Delacorte
+Date of birth:   09/22/1987
+SSN:             512-48-7293
+Passport:        A04829173
+Driver license:  D482-7193-0562 (state of issue on file)
+Home:            2714 Juniper Ridge Rd, Apt 5C
+City/State/ZIP:  Cedar Hollow, OR 97482
+Mailing:         PO Box 3318, Fernwick, OR 97019
+Emergency:       Lorraine Delacorte, (541) 555-0173
+Green card no.:  SRC-21-904-58213
+
+Sehr geehrte Damen und Herren,
+hiermit bitte ich um Änderung meiner Stammdaten.
+Name: Katharina Vogelsanger, geboren am 11.02.1979
+Neue Anschrift: Amselweg 17a, 74592 Oberrimbach
+Steuer-ID: 48 291 703 654
+Sozialversicherungsnummer: 65 110279 V 512
+Krankenversichertennummer: K482917305
+Personalausweis-Nr.: L4K7T2M9X
+IBAN: DE08 5006 9417 0003 8291 64
+Mit freundlichen Grüßen
+K. Vogelsanger
+
+Brennholz & Söhne GmbH · Industriestr. 44 · 36179 Haselbrunn
+Geschäftsführer: Dieter Brennholz-Aumann
+Amtsgericht, HRB 61358
+USt-IdNr.: DE284193758   Steuernummer: 026/384/19275
+Telefon +49 6621 48 29 31 | Fax +49 6621 48 29 32
+buchhaltung@brennholz-soehne.de
+Unser Postfach: Postfach 12 47, 36161 Haselbrunn
+
+Bonjour Madame,
+Suite à notre appel, voici mes coordonnées pour le dossier mutuelle.
+Élodie Marchandeau, née le 16/03/1986
+12 bis, rue des Tilleuls
+49370 Saint-Aubrin-les-Vignes
+N° de sécurité sociale : 2 86 03 75 116 042 81
+Carte nationale d'identité n° X4RTBPFW4
+Plaque de la voiture : GH-482-KT
+Portable : 06 39 98 47 12
+IBAN FR13 3078 8001 0007 3829 1645 027
+Cordialement
+
+Menuiserie Valcombe SARL — 3 Bd. des Platanes, 26140 Montfaurel
+Code APE 1623Z | SIRET 418 273 956 00023
+TVA intracommunautaire : FR04418273956
+Contact : Thibault Roquefeuille, t.roquefeuille@valcombe-bois.fr, +33 4 75 00 48 19
+
+Kontrahenci UE - eksport z systemu (CSV)
+id;nazwa;ulica;kod;miasto;vat
+1;Van der Heijkant Logistiek B.V.;Molenkade 112;4825 BK;Zuiderwoud;NL852419375B01
+2;Officine Bertolazzi S.r.l.;Via dei Mille 7/B;41037;San Verano;IT04827190358
+3;Alpenholz Handels GmbH;Kirchgasse 5;6068;Thurnbach;ATU68371424
+4;Cortiças do Vale Lda;Rua das Oliveiras 230;4535-211;Vila Serrada;PT509274161
+5;Nordkyst Emballage ApS;Havnevej 19;8305;Lyngholt;DK38192744
+6;Koivuranta Oy;Satamakatu 4 A 2;33201;Mäntyharjula;FI27418394
+7;Granbacka Verktyg AB;Box 418;571 32;Ekshult;SE556839172501
+
+Do weryfikacji w VIES (bez nazw, same numery z poczty od klienta):
+BE 0728.419.322
+LU27491886, SK2030923103, HU28419637
+irlandzki: IE6482915K ; grecki EL094837261
+chorwacki VAT ID HR48201937564, rumuński CUI RO28419573
+Słowenia SI47291836 / Łotwa LV40103827419 / Litwa LT100008274915 / Estonia EE102738495
+i jeszcze niemiecki zapisany ze spacjami: DE 813 502 742
+
+Hola Javier, te paso los datos del conductor nuevo:
+Nombre: Iñaki Zubeldia Ferrer
+DNI: 48291736Q
+Nº afiliación Seguridad Social: 28/04827193/64
+Permiso de conducir 48291736-K7
+Domicilio: C/ Almendros, 23, 3º B, 50640 Villarroyo del Monte
+Móvil: +34 600 482 917
+Matrícula del camión: 4827 KLM, remolque R-3918-BCF
+Cuenta: ES87 2185 9302 6102 0038 4716
+Factura a nombre de Transportes Zubeldia e Hijos S.L., NIF-IVA ESB73918427, Avda. de la Estación s/n, mismo pueblo.
+
+Gentile Studio,
+allego i dati richiesti per la pratica.
+Sig. Luca Bernasconi-Aloi, nato il 14 marzo 1982
+Codice fiscale: BRNLCU82C14F839B
+Residente in P.zza Garibaldi 9, 80047 Roccaverde Vesuviana (NA)
+Carta d'identità n. CA48271QX
+Passaporto YB4827193
+Targa FK 482 RT
+IBAN IT40X0542811101000000391827
+Cell. +39 347 482 9163 - luca.bernasconi@posta-rapida.it
+
+Beste Femke,
+voor de loonadministratie: Joris van Wetering, geboortedatum 02-11-1995.
+BSN: 217384651
+Adres: Lindelaan 48-II, 3817 HN Amersdonk
+Rijbewijsnummer 5482917360
+Rekening NL89RABO0318274659, telefoon 06-48291735
+Bedrijf: Wetering Schilderwerken, KvK 68294175, btw-id NL004182736B52
+
+Dobrý den,
+posílám údaje k pracovní smlouvě.
+Jméno: Vojtěch Hrdlička
+Datum narození: 12. 7. 1983
+Rodné číslo: 835712/1003
+Číslo občanského průkazu: 208374951
+Bydliště: Na Výsluní 318/12, 530 09 Dolní Lhotice
+Účet: CZ44 5500 0000 0019 2837 4650
+Zaměstnavatel: Kovárna Pernštejnek s.r.o., IČO 61504271, DIČ CZ27481930
+
+czat - dział floty
+
+[14:02] Kuba: podaj mi blachy tych trzech aut z bazy
+[14:03] Ola: WPI 4K82J, KRA 72918 i ten dostawczy PO 7HK31
+[14:05] Kuba: a niemiecka naczepa?
+[14:05] Ola: HEF-KL 482, francuska osobówka już spisana w mailu od Francuzów
+[14:09] Kuba: VIN tego dostawczego potrzebny do polisy
+[14:11] Ola: WV1ZZZ7HZKH048217
+[14:12] Ola: dowód rejestracyjny seria DR/BAT 4827193, polisa nr OC-77/48213905
+[14:15] Kuba: kierowca to nadal Sebastian Mrówczyński? jego prawko 04817/26/1465 mi wygasa w systemie
+[14:16] Ola: tak, dzwoń 728-491-036
+
+WNIOSEK O WYDANIE ZAŚWIADCZENIA
+Imię i nazwisko: Halina Borowik-Czapla
+Data urodzenia: 1967-09-02
+PESEL: 67090260431
+Seria i numer dowodu osobistego: DBN7603941
+Numer paszportu: EM 4827193
+Adres zameldowania: Kolonia Zarzecze 41, 22-175 Sosnowica Górna
+Adres do korespondencji: skr. poczt. 58, 22-100 Chełmiczki
+Telefon kontaktowy: 82 565 41 09
+Nr klienta: KL-0048-2917
+Sygnatura sprawy: II Ns 482/25
+
+Akt notarialny - wypis (przepisane z pieczątek)
+Nieruchomość gruntowa, działka ewidencyjna nr 1487/23, obręb 0004, identyfikator 142907_2.0004.AR_2.519/4
+księga wieczysta WA4M/00418273/2
+Lokal mieszkalny objęty KW nr KR1P/00093617/1, udział w gruncie z PO1P/00276450/8.
+Sprzedający: Ryszard Kaczmarzyk, PESEL 78122322759
+Kupująca: Oliwia Sztandera, PESEL 91110573162
+Repertorium A nr 4821/2026
+Garaż stoi na działce 362/8, KW GD1G/00130928/4
+
+-- 
+Damian Wróblicki
+Specjalista ds. zakupów
+Chłodnictwo Arktyka-Serwis sp. k.
+ul. Magazynowa 5A, 43-190 Mikoszów
+kom. (+48) 512 073 648 | d.wroblicki@arktyka-serwis.com.pl
+NIP 113 927 48 09, REGON 27164938300020, nr rejestrowy BDO 000917364
+
+PIECZĄTKA (z umowy najmu):
+Gabinet Stomatologiczny Dentolux lek. dent. Urszula Pawęska
+58-302 Jarzębiny, pl. Targowy 2/4
+NIP PL5762098342  REGON 147305866
+74 842 19 55
+
+Jednoosobowa działalność - dane z CEIDG wklejone przez klienta:
+Firma przedsiębiorcy: USŁUGI HYDRAULICZNE "KRAN-MAX" KONRAD BĄBEL
+Właściciel: Konrad Bąbel
+Numer NIP	8831047250
+Numer REGON	520938146
+Stałe miejsce wykonywania działalności	ul. Studzienna 19 m. 2, 26-026 Morawica Leśna
+Adres do doręczeń elektronicznych	kranmax.babel@skrzynka-firmowa.pl
+Umowa serwisowa nr SRW/0291/KM/26 obowiązuje do odwołania.
+
+Zamówienie ZAM-2026-3391 — dane do wysyłki i refaktury
+odbiorca	Piekarnia Rumiany Bochen
+osoba	Teresa Niedźwiecka
+dostawa	ul. 3 Maja 112, 38-460 Krościenko Niżne
+płatnik VAT UE	PL 6041183526
+rachunek do zwrotów	59876900052001004837260001
+tel. kierowcy	0048 693 204 817
+
+Scan OCR (jakość słaba):
+Z A Ś W I A D C Z E N I E
+Pan/Pani MYKOLA HRYTSENKO ur. 23.12.1978 r.
+obywatelstwo ukraińskie, paszport seria FU482917
+karta pobytu nr RP4827193 wydana przez Wojewodę
+zam. Dąbrówka Stara 96-321 ,  ul.Wiśniowa 7 /3
+Nr ubezpieczenia w kraju pochodzenia: 2884519374
+Prawo jazdy: BXI 482917
+
+HR - notatka po rozmowie z pracownikiem delegowanym
+Grzegorz Wilczopolski wyjeżdża na budowę do Szwajcarii od lutego.
+Numer AHV już przyznany: 756.4829.1730.53
+Karta EKUZ: 80616004820039172645, ważna do końca roku.
+W Belgii pracował wcześniej pod numerem rejestru narodowego 79.08.14-213.15, rachunek tamtejszy BE92 7310 4829 3751.
+Belgijski podwykonawca: Dakwerken Vandersmissen BV, Stationsstraat 64 bus 3, 9255 Oudekerke-aan-de-Leie, ondernemingsnummer 0463.812.725.
+Szwajcarski numer UID zleceniodawcy: CHE-284.917.365 MWST
+
+Remittance advice
+Payee: Thistlebrook Joinery Ltd, Unit 4, Foundry Yard, Ashcombe Vale BX12 9RF
+Company No. 09482173  VAT Reg No GB 482 7193 56
+IBAN: GB58 BARC 2043 8291 7645 03
+Queries to Siobhan Carmody on +44 1632 960417 or accounts@thistlebrook-joinery.co.uk.
+Please quote customer ref TBJ-008213 and contract C/2026/TJ/118.
+
+Cześć, jeszcze jedno do reklamacji: klientka Wiktoria Ożarowska (nr abonenta 90481277) twierdzi, że umowy UM-4471/09/2025 nie podpisywała.
+Urodzona 29 lipca 2004 r., PESEL 04272919585. Pisze z adresu wiki.ozarowska@fala-poczta.pl.
+Sprawa trafiła też na policję pod numerem RSD-482/26. Odpisz jej na ul. Ogrodową 33 m. 8 w miejscowości Trzcianki Nowe, kod 08-455.
+
+Stopka:
+Kancelaria Radcy Prawnego Lipczyńska i Wspólnicy
+Rynek 16, I piętro
+63-700 Rogalin Wielki
+Dot. klienta: Stolarnia Jodłowy Zakątek sp. z o.o., NIP 738-214-90-63, sygn. akt VI GC 1193/26

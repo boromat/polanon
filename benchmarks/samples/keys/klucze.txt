@@ -1,0 +1,30 @@
+{"customer_id": 88120034, "status": "active", "created_at": 1763175604}
+{"customerId": "88120035", "order_id": 600700800, "currency": "PLN"}
+{"customer_number": "K-77412", "request_id": 66120034}
+{"contract_number": "NL/4417/26", "contract_type": "lease"}
+{"contractId": 55173306, "version": 12, "page": 1}
+{"policy_number": "PZ/7731/2025", "policy_type": "home"}
+{"patient_id": 40417723, "ward": "B", "bed": 12}
+{"employee_id": "E-20417", "team_id": 71120034}
+{"id_klienta": 88120036, "id_zadania": 88120099}
+{"klientId": 88120037}
+{"id_umowy": "KR/7712/26"}
+{"member_no": "104477", "subscriber_id": 73310452}
+{"claim_number": "2025-771-204", "claim_status": "open"}
+{"kundennummer": 33129904, "vertragsnummer": "V-2025-88131"}
+params = {"customer_id": "33120041", "limit": 50}
+customer_id = 33120042
+client_number = "33120043"
+get_customer(customer_id=33120044, expand=True)
+GET https://api.sklep.example/v2/orders?customer_id=33120045&page=2
+SELECT total FROM orders WHERE customer_id = 33120046 AND shop_id = 71120035;
+INSERT INTO contracts (contract_number, signed) VALUES ('UM/33120/47', 1);
+nr_umowy: UM/33120/48
+customer_id: 33120049
+
+order_id;customer_id;total
+600700801;33120050;149
+600700802;33120051;15
+
+contract_no,student_id,grade
+UM/33120/52,33120053,5

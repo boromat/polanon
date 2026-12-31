@@ -9,11 +9,12 @@ alone has a row of its own, a ``PERSON``, under the token the mapping holds it w
     from polanon.report import replacement_report
 
     report = replacement_report(result)  # or replacement_report(mapping, masked_text)
-    Path("zamiany.csv").write_text(report.to_csv(), encoding="utf-8-sig")
-    report.to_json()
+    report.save("zamiany.csv")  # or "zamiany.json"; readable by its owner only
+    report.save("ewidencja.csv", originals=False)  # tokens, types and counts alone
 
 **The report holds the originals.** It is as sensitive as the mapping it is made from: keep it,
-send it and delete it as you would the mapping or the original document.
+send it and delete it as you would the mapping or the original document. ``originals=False`` leaves
+them out where the record needs only what kinds of data were replaced and how often.
 
 Standard library only.
 """
@@ -23,14 +24,17 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from polanon._matching import held_type
+from polanon._private_file import write_private
+from polanon.index import MaskedChunks
 from polanon.stream_restore import RESTORED_TOKEN_PATTERN, restoring_key
-from polanon.types import AnonymizationResult
+from polanon.types import AnonymizationResult, as_path, check_flag, check_text, mapping_hint
 
 #: A token as restoring reads one in a text, with a case or a surname's word after it.
 _TOKEN_RE = re.compile(RESTORED_TOKEN_PATTERN)
@@ -51,14 +55,14 @@ class Replacement:
             ``<OSOBA_1:nazwisko:celownik>``.
         entity_type: the type it stands for, such as ``PERSON``, a surname's token's too; a
             custom guard's own type for its tokens, and ``UNKNOWN`` for a key that is no token.
-        original: the value the token replaced, as the mapping holds it.
+        original: the value the token replaced, as the mapping holds it; ``repr`` leaves it out.
         occurrences: how many tokens of the masked text restoring puts this value back for, the
             token's cases included; None when there was no masked text to count in.
     """
 
     token: str
     entity_type: str
-    original: str
+    original: str = field(repr=False)
     occurrences: int | None
 
 
@@ -66,7 +70,7 @@ class Replacement:
 class ReplacementReport:
     """The rows of a replacement report, one per token, in the order of the mapping.
 
-    It holds the originals: keep it as safely as the mapping.
+    It holds the originals: keep it as safely as the mapping. Its ``repr`` leaves them out.
     """
 
     rows: tuple[Replacement, ...]
@@ -79,35 +83,67 @@ class ReplacementReport:
         """The number of rows."""
         return len(self.rows)
 
-    def to_csv(self) -> str:
+    def to_csv(self, *, originals: bool = True) -> str:
         r"""The report as CSV for a spreadsheet: a header row, then one row per token.
 
         A count that was not taken is an empty cell. A value a spreadsheet would read as a formula,
         such as a phone number written "+48 …" or a password starting with "=", is written after an
         apostrophe, so the spreadsheet shows it as text and runs nothing; :meth:`to_json` holds
         every value exactly. Lines end in "\n". Saved with ``encoding="utf-8-sig"``, the file opens
-        in Excel with its Polish letters.
+        in Excel with its Polish letters; :meth:`save` does so.
+
+        Args:
+            originals: False leaves the column of the originals out.
         """
+        check_flag("originals", originals)
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")
-        writer.writerow(FIELDS)
-        for row in self.rows:
-            count = "" if row.occurrences is None else str(row.occurrences)
-            writer.writerow(
-                [_as_text(row.token), _as_text(row.entity_type), _as_text(row.original), count]
-            )
+        writer.writerow(_fields(originals))
+        for row in self._written(originals):
+            count = row.pop("occurrences")
+            cells = [_as_text(str(value)) for value in row.values()]
+            writer.writerow([*cells, "" if count is None else str(count)])
         return buffer.getvalue()
 
-    def to_json(self) -> str:
+    def to_json(self, *, originals: bool = True) -> str:
         """The report as a JSON array of objects with the keys in :data:`FIELDS`.
 
         A count that was not taken is null. Polish letters are written as they are.
+
+        Args:
+            originals: False leaves the key ``original`` out.
         """
-        return json.dumps([asdict(row) for row in self.rows], ensure_ascii=False, indent=2)
+        check_flag("originals", originals)
+        return json.dumps(list(self._written(originals)), ensure_ascii=False, indent=2)
+
+    def save(self, path: str | os.PathLike[str], *, originals: bool = True) -> None:
+        """Write the report to a file its owner alone can read, where the operating system allows.
+
+        JSON for a name ending in ``.json``, CSV for any other, with the byte order mark Excel needs
+        to read its Polish letters. A file that exists is written over, and narrowed to its owner.
+
+        Args:
+            path: where to write it.
+            originals: False leaves the originals out: tokens, types and counts remain.
+
+        Raises:
+            OSError: when the file cannot be written.
+        """
+        if as_path("path", path).suffix.lower() == ".json":
+            write_private(path, self.to_json(originals=originals) + "\n")
+        else:
+            write_private(path, self.to_csv(originals=originals), encoding="utf-8-sig")
+
+    def _written(self, originals: bool) -> Iterator[dict[str, str | int | None]]:
+        """Each row as the fields to write, in the order of :data:`FIELDS`."""
+        for row in self.rows:
+            values = asdict(row)
+            yield {name: values[name] for name in _fields(originals)}
 
 
 def replacement_report(
-    result_or_mapping: AnonymizationResult | Mapping[str, str], masked_text: str | None = None
+    result_or_mapping: AnonymizationResult | MaskedChunks | Mapping[str, str],
+    masked_text: str | None = None,
 ) -> ReplacementReport:
     """List what the masking replaced: each token, its type, the original and its occurrences.
 
@@ -125,11 +161,12 @@ def replacement_report(
     The report holds the originals: keep it as safely as the mapping.
 
     Args:
-        result_or_mapping: what :meth:`Anonymizer.anonymize_sync` returned, or a mapping of
-            token -> original value, such as ``turn.mapping`` or one :func:`load_mapping` read.
-        masked_text: the text to count the tokens in. A result's own masked text by default;
-            without it, for a mapping, nothing is counted and every count is None. A model's
-            answer counts the tokens the model wrote.
+        result_or_mapping: what :meth:`Anonymizer.anonymize_sync` or
+            :meth:`Anonymizer.mask_chunks` returned, or a mapping of token -> original value,
+            such as ``turn.mapping`` or one :func:`load_mapping` read.
+        masked_text: the text to count the tokens in. A result's own masked text, or all
+            the passages of masked chunks, by default; without it, for a mapping, nothing is counted
+            and every count is None. A model's answer counts the tokens the model wrote.
 
     Raises:
         TypeError: for anything but a result or a mapping of text tokens and text values.
@@ -138,13 +175,19 @@ def replacement_report(
         mapping: Mapping[str, str] = result_or_mapping.mapping
         if masked_text is None:
             masked_text = result_or_mapping.anonymized
+    elif isinstance(result_or_mapping, MaskedChunks):
+        mapping = result_or_mapping.mapping
+        if masked_text is None:
+            masked_text = "\n".join(result_or_mapping.texts)  # no token holds a line break
     elif isinstance(result_or_mapping, Mapping):
         mapping = result_or_mapping
     else:
         raise TypeError(
             "replacement_report takes an AnonymizationResult or a mapping, "
-            f"not {type(result_or_mapping).__name__}"
+            f"not {type(result_or_mapping).__name__}{mapping_hint(result_or_mapping)}"
         )
+    if masked_text is not None:
+        check_text(masked_text)
     counts = None if masked_text is None else _token_counts(masked_text, mapping)
     rows = []
     for token, original in mapping.items():
@@ -175,6 +218,11 @@ def _entity_type(token: str) -> str:
     ``<OSOBA_1:nazwisko:celownik>`` is a ``PERSON``.
     """
     return held_type(token) or "UNKNOWN"
+
+
+def _fields(originals: bool) -> tuple[str, ...]:
+    """The columns to write: :data:`FIELDS`, or all but the originals."""
+    return FIELDS if originals else tuple(name for name in FIELDS if name != "original")
 
 
 def _as_text(value: str) -> str:

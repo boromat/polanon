@@ -1,0 +1,476 @@
+{
+ "entities": [
+  {
+   "value": "Halina Drzazgowska",
+   "type": "PERSON"
+  },
+  {
+   "value": "90417735",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Zakład Stolarski Dębinka s.c.",
+   "type": "ORG"
+  },
+  {
+   "value": "ul. Tartaczna 14",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "26-613",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Radom",
+   "type": "LOCATION"
+  },
+  {
+   "value": "811-204-37-55",
+   "type": "NIP"
+  },
+  {
+   "value": "671903428",
+   "type": "REGON"
+  },
+  {
+   "value": "302 881 547",
+   "type": "REGON"
+  },
+  {
+   "value": "Gnieźnie",
+   "type": "LOCATION"
+  },
+  {
+   "value": "30288154700027",
+   "type": "REGON"
+  },
+  {
+   "value": "14270938500016",
+   "type": "REGON"
+  },
+  {
+   "value": "Zbigniew Orzełek",
+   "type": "PERSON"
+  },
+  {
+   "value": "04417/19/2263",
+   "type": "DRIVING_LICENCE"
+  },
+  {
+   "value": "WGM 7K41",
+   "type": "PLATE"
+  },
+  {
+   "value": "AG7703148",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Kłosińska",
+   "type": "PERSON"
+  },
+  {
+   "value": "Wieluniu",
+   "type": "LOCATION"
+  },
+  {
+   "value": "ul. Lipcowej 8",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "SR2W/00048213/6",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "PO1G/00077120/3",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "PO1G/00077134/1",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "NM/2024/0387",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Bogumiłem Świercem",
+   "type": "PERSON"
+  },
+  {
+   "value": "71082914576",
+   "type": "PESEL"
+  },
+  {
+   "value": "OCK 8840221973",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Iwona Gzik-Marczuk",
+   "type": "PERSON"
+  },
+  {
+   "value": "TRV-660192/25",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Tymoteusza Marczuka",
+   "type": "PERSON"
+  },
+  {
+   "value": "14.02.2016",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "3417/2023",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Eleonorę Wabik",
+   "type": "PERSON"
+  },
+  {
+   "value": "902/2022",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Dariusza Kopczyka",
+   "type": "PERSON"
+  },
+  {
+   "value": "01920384756610293847561029384756610293847561",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Wanda Żurek",
+   "type": "PERSON"
+  },
+  {
+   "value": "7306",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "48112703391",
+   "type": "PESEL"
+  },
+  {
+   "value": "SK/55120/2025",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Marceli Ptaszyński",
+   "type": "PERSON"
+  },
+  {
+   "value": "3308417",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "7719 0042 6385 1120 4477 31",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "80616000309918274455",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Leszek Bąbel",
+   "type": "PERSON"
+  },
+  {
+   "value": "609 118 442",
+   "type": "PHONE"
+  },
+  {
+   "value": "0016 2270 5593 81042",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Kinga Rozmarynowska",
+   "type": "PERSON"
+  },
+  {
+   "value": "00173388104467209",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "PZON.4321.1178.2024",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Romana Suchodolca",
+   "type": "PERSON"
+  },
+  {
+   "value": "LN 0458812",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "EN-4/021773905",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "RR/15/027719384",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "ENP/25/031166042",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Teodora Wilkosz",
+   "type": "PERSON"
+  },
+  {
+   "value": "os. Przylesie 5/31",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "59-311",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Lubin",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Seweryn Krótki",
+   "type": "PERSON"
+  },
+  {
+   "value": "LOD/2914/PWOK/13",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "LOD/BO/7712/14",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Alinę Tchórz",
+   "type": "PERSON"
+  },
+  {
+   "value": "217/88/Kr",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "a.tchorz@budowy-tchorz.example",
+   "type": "EMAIL"
+  },
+  {
+   "value": "Konstanty Brzezicha",
+   "type": "PERSON"
+  },
+  {
+   "value": "WAW/Adw/9917",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "II C 1184/25",
+   "type": "CASE_NUMBER"
+  },
+  {
+   "value": "Michalina Ożóg",
+   "type": "PERSON"
+  },
+  {
+   "value": "KT-8841",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "118823/2019",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Oliwia Paździerz",
+   "type": "PERSON"
+  },
+  {
+   "value": "30 października 1994 r.",
+   "type": "BIRTH_DATE"
+  },
+  {
+   "value": "Sanoku",
+   "type": "LOCATION"
+  },
+  {
+   "value": "WNS-M-40217",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "CTR 418806",
+   "type": "PL_ID"
+  },
+  {
+   "value": "B-0039184",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "2991 0047 3815 6",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "G4-00771938",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Ireneusz Pyć",
+   "type": "PERSON"
+  },
+  {
+   "value": "590322419900417736",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "ND 30418857",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "356998114470025",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "35-699811-447003-9",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "004417",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Patryk Wróblewicz",
+   "type": "PERSON"
+  },
+  {
+   "value": "ID-77320",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "Sandra Miętus",
+   "type": "PERSON"
+  },
+  {
+   "value": "K/2087",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "93041508827",
+   "type": "PESEL"
+  },
+  {
+   "value": "7004418829",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Gracjan",
+   "type": "PERSON"
+  },
+  {
+   "value": "Holeksa",
+   "type": "PERSON"
+  },
+  {
+   "value": "TMBZZZ1Z0X9900417",
+   "type": "VIN"
+  },
+  {
+   "value": "Bożena Kwaśnik",
+   "type": "PERSON"
+  },
+  {
+   "value": "LOJ700418",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "+48 513 204 778",
+   "type": "PHONE"
+  },
+  {
+   "value": "Ełk",
+   "type": "LOCATION"
+  },
+  {
+   "value": "Eryk Sikorzak",
+   "type": "PERSON"
+  },
+  {
+   "value": "LOJ700533",
+   "type": "CUSTOMER_NUMBER"
+  },
+  {
+   "value": "+48 691 330 215",
+   "type": "PHONE"
+  },
+  {
+   "value": "Mielec",
+   "type": "LOCATION"
+  },
+  {
+   "value": "04/KH/118827/2021",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Ożarek",
+   "type": "PERSON"
+  },
+  {
+   "value": "KR3I/00019905/4",
+   "type": "LAND_REGISTER"
+  },
+  {
+   "value": "U-55190-B",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "22 550 01 94",
+   "type": "PHONE"
+  },
+  {
+   "value": "DZ/77/2026",
+   "type": "CONTRACT_NUMBER"
+  },
+  {
+   "value": "Klaudią Niedźwiadek",
+   "type": "PERSON"
+  },
+  {
+   "value": "PL00 1020 0000 0000 4417 7300 2219",
+   "type": "IBAN"
+  },
+  {
+   "value": "EK 4417702",
+   "type": "PL_PASSPORT"
+  },
+  {
+   "value": "KP/1190/18",
+   "type": "DOCUMENT_NUMBER"
+  },
+  {
+   "value": "Tosiu",
+   "type": "PERSON"
+  },
+  {
+   "value": "Fundacja Zielony Parapet",
+   "type": "ORG"
+  },
+  {
+   "value": "0009917443",
+   "type": "KRS"
+  },
+  {
+   "value": "38 1174 209",
+   "type": "REGON"
+  },
+  {
+   "value": "al. Czereśniowa 2 lok. 6",
+   "type": "ADDRESS"
+  },
+  {
+   "value": "10-691",
+   "type": "POSTAL_CODE"
+  },
+  {
+   "value": "Olsztyn",
+   "type": "LOCATION"
+  }
+ ]
+}

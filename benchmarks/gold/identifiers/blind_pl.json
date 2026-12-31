@@ -1,0 +1,28 @@
+{
+  "source": "identifiers/blind_pl.txt",
+  "entities": [
+    {"value": "KH/88/2023/551", "type": "CONTRACT_NUMBER"},
+    {"value": "Bogumiła Czarnecka", "type": "PERSON"},
+    {"value": "5520-1187-23", "type": "CONTRACT_NUMBER"},
+    {"value": "Olsztynie", "type": "LOCATION"},
+    {"value": "US-2024-000918", "type": "CONTRACT_NUMBER"},
+    {"value": "7712004518", "type": "CONTRACT_NUMBER"},
+    {"value": "300441872", "type": "CONTRACT_NUMBER"},
+    {"value": "66120045", "type": "CUSTOMER_NUMBER"},
+    {"value": "K-9912034", "type": "CUSTOMER_NUMBER"},
+    {"value": "66310", "type": "CUSTOMER_NUMBER"},
+    {"value": "Morski Wiatr S.A.", "type": "ORG"},
+    {"value": "Gdyni", "type": "LOCATION"},
+    {"value": "ul. Portowej 9", "type": "ADDRESS"},
+    {"value": "0000551820", "type": "KRS"},
+    {"value": "Piekarnia Rogalik", "type": "ORG"},
+    {"value": "0000678914", "type": "NIP"},
+    {"value": "TMB-ZZZ-5J0-D3-204417", "type": "VIN"},
+    {"value": "BAY 5512047", "type": "DOCUMENT_NUMBER"},
+    {"value": "07712/20/1465", "type": "DRIVING_LICENCE"},
+    {"value": "Ds. 1187.2024", "type": "CASE_NUMBER"},
+    {"value": "3012-7.Ds.88.2023", "type": "CASE_NUMBER"},
+    {"value": "5512061", "type": "DOCUMENT_NUMBER"},
+    {"value": "118/2023", "type": "DOCUMENT_NUMBER"}
+  ]
+}

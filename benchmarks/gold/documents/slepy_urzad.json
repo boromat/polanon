@@ -1,0 +1,229 @@
+{
+  "source": "documents/slepy_urzad.txt",
+  "entities": [
+    {
+      "value": "WSO.5345.1187.2026",
+      "type": "CASE_NUMBER"
+    },
+    {
+      "value": "Kielce",
+      "type": "LOCATION"
+    },
+    {
+      "value": "Halina Drożdżewska",
+      "type": "PERSON"
+    },
+    {
+      "value": "DBK 618627",
+      "type": "PL_ID"
+    },
+    {
+      "value": "41 367 28 19",
+      "type": "PHONE"
+    },
+    {
+      "value": "dowody@um-sprawy.example.com",
+      "type": "EMAIL"
+    },
+    {
+      "value": "WIERZCHOWSKI TADEUSZ",
+      "type": "PERSON"
+    },
+    {
+      "value": "78042315673",
+      "type": "PESEL"
+    },
+    {
+      "value": "CGH731905",
+      "type": "PL_ID"
+    },
+    {
+      "value": "EK2820163",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "EH 0319042",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "Bogumiła Szczerbiak",
+      "type": "PERSON"
+    },
+    {
+      "value": "AZR",
+      "type": "PL_ID"
+    },
+    {
+      "value": "604 218",
+      "type": "PL_ID"
+    },
+    {
+      "value": "Ryszard Szczerbiak",
+      "type": "PERSON"
+    },
+    {
+      "value": "CTL 995841",
+      "type": "PL_ID"
+    },
+    {
+      "value": "ul. Jaworowa 27/4",
+      "type": "ADDRESS"
+    },
+    {
+      "value": "25-318",
+      "type": "POSTAL_CODE"
+    },
+    {
+      "value": "Oleksandr Hrytsenko",
+      "type": "PERSON"
+    },
+    {
+      "value": "FK583926",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "RP5829417",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "MP3914806",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "04718/19/2604",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "DR/BAU",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "8240617",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "00926/14/2661",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "Zenonowi Piekarczykowi",
+      "type": "PERSON"
+    },
+    {
+      "value": "11835/22/1465",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "kasia wróbel",
+      "type": "PERSON"
+    },
+    {
+      "value": "dcf082013",
+      "type": "PL_ID"
+    },
+    {
+      "value": "07264/20/0264",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "DEM 003471",
+      "type": "PL_ID"
+    },
+    {
+      "value": "AVT576390",
+      "type": "PL_ID"
+    },
+    {
+      "value": "ez2052718",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "Marek Zawiślak",
+      "type": "PERSON"
+    },
+    {
+      "value": "EM4947185",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "ET 4183746",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "Leny Zawiślak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Agnieszka Tomala",
+      "type": "PERSON"
+    },
+    {
+      "value": "EP5361927",
+      "type": "PL_PASSPORT"
+    },
+    {
+      "value": "15092/17/1261",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "CRW 647125",
+      "type": "PL_ID"
+    },
+    {
+      "value": "Gareth Pennington",
+      "type": "PERSON"
+    },
+    {
+      "value": "538174206",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "PENNI803157GR9KL",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "Jürgen Althoff",
+      "type": "PERSON"
+    },
+    {
+      "value": "LZ4K7R92P8",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "B072KRE8I54",
+      "type": "DRIVING_LICENCE"
+    },
+    {
+      "value": "Sabine Reuter",
+      "type": "PERSON"
+    },
+    {
+      "value": "C7VHT3K29",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "Jana Dvořáčková",
+      "type": "PERSON"
+    },
+    {
+      "value": "214783960",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "CA58203KT",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "19FV62847",
+      "type": "DOCUMENT_NUMBER"
+    },
+    {
+      "value": "DAR 360894",
+      "type": "PL_ID"
+    },
+    {
+      "value": "Iwona Marciszewska",
+      "type": "PERSON"
+    }
+  ]
+}

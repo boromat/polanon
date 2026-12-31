@@ -7,6 +7,7 @@ network: the embedders and the generator are Haystack's own stand-ins.
 import asyncio
 import copy
 import dataclasses
+import datetime
 import importlib.util
 import json
 import sys
@@ -652,3 +653,181 @@ def test_every_part_of_a_reply_is_kept_in_its_order(mappings, documents):
         "ToolCall",
         "TextContent",
     ]
+
+
+# --- what a field of meta is called ---
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("nazwisko", "Wichrowski"),
+        ("client_last_name", "wichrowski"),
+        ("imie_i_nazwisko", "Wichrowski Żelisław"),
+        ("data_urodzenia", "1985-03-12"),
+        ("data_urodzenia", datetime.date(1985, 3, 12)),
+        ("birth_date", datetime.datetime(1985, 3, 12)),
+        ("klient", {"data_urodzenia": {"value": "1985-03-12"}, "nazwisko": ["Wichrowski"]}),
+        ("pesel", 50810112354),
+        ("pesel", 2270803624),
+        ("numer", 50810112354),
+        ("telefon", 601234567),
+        ("haslo", "zielony rower\n1985"),
+        ("sciezka", Path("/dane/Jan Kowalski 1985-03-12/50810112354.pdf")),
+    ],
+)
+def test_a_value_only_its_field_tells_of_is_masked_in_meta(mappings, field, value):
+    masker = PolanonDocumentMasker(store=mappings)
+    (masked,) = masker.run(documents=[Document(content="Umowa.", meta={field: value})])["documents"]
+    left = repr(masked.meta).casefold()
+    for original in ("wichrowski", "50810112354", "2270803624", "601234567", "zielony", "kowalski"):
+        assert original not in left
+    if not isinstance(value, Path):  # a date in a file's name is no birth date
+        assert "1985" not in left
+    assert list(masked.meta) == [field]
+    (again,) = masker.run(documents=[masked])["documents"]
+    assert again.to_dict() == masked.to_dict()
+    (restored,) = PolanonRestorer(store=mappings).run(documents=[masked])["documents"]
+    if isinstance(value, str | dict | Path):
+        assert restored.meta == {field: value}
+
+
+def test_what_a_field_says_nothing_of_stays_as_it_is(mappings):
+    meta = {
+        "page_number": 3,
+        "year": 1985,
+        "score": 0.5,
+        "indexed_at": datetime.datetime(2026, 1, 2, 3, 4),
+        "nazwisko_length": 7,
+        "password_changed_at": "2026-01-02",
+        "file": "umowa.txt",
+        "ok": True,
+        "none": None,
+    }
+    masker = PolanonDocumentMasker(store=mappings)
+    given = Document(content="Umowa.", meta={**meta, "nazwisko": "Wichrowski"})
+    (masked,) = masker.run(documents=[given])["documents"]
+    assert masked.meta.pop("nazwisko") != "Wichrowski"
+    assert masked.meta == meta
+
+
+def test_a_surname_in_a_field_is_masked_in_the_content_with_the_same_token(mappings):
+    masker = PolanonDocumentMasker(store=mappings)
+    document = Document(content="Dzwonił Wichrowski.", meta={"nazwisko": "Wichrowski"})
+    (masked,) = masker.run(documents=[document])["documents"]
+    assert masked.content == f"Dzwonił {masked.meta['nazwisko']}."
+    assert "Wichrowski" not in masked.content
+
+
+def test_a_field_is_not_read_as_the_rest_of_the_content(mappings):
+    documents = [
+        Document(content="Umowę z dnia pierwszego maja podpisała Anna Nowak", meta={"a": "umowa"}),
+        Document(
+            content="PESEL 50810112354", meta={"rok": "1985", "ur": {"data_ur": "1985-03-12"}}
+        ),
+    ]
+    masked = PolanonDocumentMasker(store=mappings).run(documents=documents)["documents"]
+    assert masked[0].meta == {"a": "umowa"}
+    assert masked[1].meta["rok"] == "1985"
+    assert masked[1].meta["ur"]["data_ur"].startswith("<DATA_URODZENIA_")
+
+
+# --- two documents that come out alike ---
+
+
+def _alike(chosen):
+    ids = ({"id": "Jan Kowalski"}, {"id": "Jana Kowalskiego"}) if chosen else ({}, {})
+    return [
+        Document(content="Dzwonił Jan Kowalski.", **ids[0]),
+        Document(content="Dzwonił Jana Kowalskiego.", **ids[1]),
+    ]
+
+
+@pytest.mark.parametrize("chosen", [False, True])
+def test_two_documents_that_come_out_alike_are_both_stored(mappings, documents, chosen):
+    from haystack.document_stores.types import DuplicatePolicy
+
+    masker = PolanonDocumentMasker(store=mappings)
+    once = masker.run(documents=_alike(chosen))["documents"]
+    documents.write_documents(once, policy=DuplicatePolicy.OVERWRITE)
+    assert documents.count_documents() == 2
+    assert not any("Kowalsk" in document.id for document in once)
+    # The same two in another order, and the ones it wrote, all of them or one, keep their ids.
+    turned = masker.run(documents=_alike(chosen)[::-1])["documents"]
+    assert [document.id for document in turned[::-1]] == [document.id for document in once]
+    for given in (once, once[:1], once[1:]):
+        again = masker.run(documents=given)["documents"]
+        assert [document.id for document in again] == [document.id for document in given]
+    twice = masker.run(documents=[_alike(chosen)[1]] * 2)["documents"]  # one document, one id
+    assert twice[0].id == twice[1].id
+
+
+@pytest.mark.parametrize("kind", ["decimal", "bytes", "numpy", "text without its zero"])
+def test_a150_a_pesel_of_another_type_in_meta_is_masked(mappings, kind):
+    import decimal
+
+    value = {
+        "decimal": decimal.Decimal("50810112354"),
+        "bytes": b"50810112354",
+        "text without its zero": "2270803624",
+    }.get(kind)
+    if value is None:
+        value = pytest.importorskip("numpy").int64(50810112354)
+    meta = {"pesel": value, "strona": decimal.Decimal("7"), "ulamek": decimal.Decimal("0.5")}
+    masker = PolanonDocumentMasker(store=mappings)
+    found = masker.run([Document(content="Notatka", meta=meta)])["documents"][0].meta
+    text = found["pesel"].decode() if kind == "bytes" else found["pesel"]
+    assert [text] == list(tokens_in(text))
+    assert text.startswith("<PESEL_")
+    assert (found["strona"], found["ulamek"]) == (meta["strona"], meta["ulamek"])
+
+
+def _meta_after(mappings, meta):
+    masker = PolanonDocumentMasker(store=mappings)
+    return masker.run([Document(content="Notatka", meta=meta)])["documents"][0].meta
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        lambda np: np.array(["Klient: Żółw", "PESEL 44051401359"]),
+        lambda np: np.array([44051401359]),
+        lambda np: bytearray(b"PESEL 44051401359"),
+        lambda np: memoryview(b"PESEL 44051401359"),
+        lambda np: "Hasło: Żółć2026! PESEL 44051401359".encode("cp1250"),
+        lambda np: {44051401359: "x"},
+        lambda np: [np.array([["PESEL 44051401359"]])],
+    ],
+)
+def test_a174_values_a_loader_of_tables_leaves_in_meta_are_masked(mappings, value):
+    np = pytest.importorskip("numpy")
+    held = _meta_after(mappings, {"dane": value(np)})["dane"]
+    if isinstance(held, bytearray | memoryview):
+        held = bytes(held)
+    assert "44051401359" not in repr(held)
+
+
+@pytest.mark.parametrize("unit", ["D", "s", "ns"])
+def test_a174_a_birth_date_of_numpy_is_masked(mappings, unit):
+    np = pytest.importorskip("numpy")
+    meta = _meta_after(mappings, {"data_urodzenia": np.datetime64("1985-03-12", unit)})
+    assert "1985" not in str(meta["data_urodzenia"])
+
+
+def test_a174_what_is_no_text_stays(mappings):
+    picture = b"\x89PNG\r\n\x1a\n\x00\x01\x02"
+    meta = _meta_after(mappings, {"obraz": picture, "strony": {1: "b"}})
+    assert meta["obraz"] == picture
+    assert meta["strony"] == {1: "b"}
+
+
+def test_a360_the_id_of_a_customer_in_meta_is_masked_and_an_order_s_is_not(mappings, documents):
+    meta = {
+        "customer": {"id": 88120034},
+        "customers": [{"id": 88120035}],
+        "order": {"id": 71120034},
+    }
+    index(mappings, documents, docs=[Document(content="Pismo.", meta=meta)])
+    (stored,) = documents.filter_documents()
+    assert "8812003" not in json.dumps(stored.meta)
+    assert stored.meta["order"] == {"id": 71120034}

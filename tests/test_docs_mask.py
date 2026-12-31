@@ -26,7 +26,7 @@ from polanon.docs import (
 )
 from polanon.docs import extract as extract_module
 from polanon.types import MaskingUnavailableError
-from tests.docs_files import archive_text, pdf_with_text
+from tests.docs_files import archive_text, docx_of, pdf_with_text, workbook_of
 
 PESEL = "50810112354"
 OTHER_PESEL = "55831212340"
@@ -44,6 +44,34 @@ def _restored(text: str, mapping: dict[str, str]) -> str:
 
 
 # --- plain text and CSV, which need no extra ---
+
+
+def test_a165_a_pesel_without_its_zero_is_masked_in_a_text_file(tmp_path, anonymizer):
+    source = tmp_path / "lista.txt"
+    # Bytes, so that Windows writes no CR: the file is read as it is, and compared as it is.
+    source.write_bytes(
+        "Lp\tPESEL\n1\t2270803624\n\nDopisz: 2270803624, zamówienie nr 2210500004\n".encode()
+    )
+    result = mask_file(source, tmp_path / "kopia.txt", anonymizer)
+    assert "2270803624" not in (tmp_path / "kopia.txt").read_bytes().decode()
+    assert _restored(result.anonymized, result.mapping) == source.read_bytes().decode()
+
+
+def test_a165_a_pesel_without_its_zero_is_masked_in_a_docx(tmp_path, anonymizer):
+    pytest.importorskip("docx")
+
+    def cell(text):
+        return f"<w:tc><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+
+    rows = "".join(
+        f"<w:tr>{cell(name)}{cell(number)}</w:tr>"
+        for name, number in (("Lp", "PESEL"), ("1", "2270803624"))
+    )
+    paragraph = "<w:p><w:r><w:t>PESEL: 2270803624</w:t></w:r></w:p>"
+    source = tmp_path / "lista.docx"
+    docx_of(source, f"{paragraph}<w:tbl>{rows}</w:tbl>{paragraph}")
+    mask_file(source, tmp_path / "kopia.docx", anonymizer)
+    assert "2270803624" not in archive_text(tmp_path / "kopia.docx")
 
 
 def test_a_text_file_is_masked_as_text_and_its_line_endings_kept(tmp_path, anonymizer):
@@ -435,7 +463,9 @@ def test_pictures_and_the_other_parts_of_a_document_are_copied_as_they_were(tmp_
     mask_file(source, target, anonymizer)
 
     with zipfile.ZipFile(source) as before, zipfile.ZipFile(target) as after:
-        assert after.namelist() == before.namelist()
+        # The thumbnail is a picture of the first page as it was, before the masking.
+        kept = [name for name in before.namelist() if name != "docProps/thumbnail.jpeg"]
+        assert after.namelist() == kept
         assert after.read("word/styles.xml") == before.read("word/styles.xml")
 
 
@@ -615,7 +645,7 @@ def test_a_pdf_is_written_as_a_docx_file_a_paragraph_a_line(tmp_path, anonymizer
 
 
 def test_a_picture_is_read_by_ocr_and_written_as_text(tmp_path, anonymizer, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
     monkeypatch.setattr(ocr, "ocr_image", lambda path: f"Dowód: Jan Kowalski, PESEL {PESEL}")
     source = tmp_path / "skan.jpg"
     source.write_bytes(b"\xff\xd8")
@@ -628,7 +658,7 @@ def test_a_picture_is_read_by_ocr_and_written_as_text(tmp_path, anonymizer, monk
 
 
 def test_a_picture_without_ocr_is_refused(tmp_path, anonymizer, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     source = tmp_path / "skan.png"
     source.write_bytes(b"\x89PNG")
     with pytest.raises(UnsupportedFileError, match="ocr_unavailable"):
@@ -708,6 +738,30 @@ def test_the_files_of_one_case_share_their_tokens(tmp_path, anonymizer):
         "<OSOBA_1> dzwonił. PESEL <PESEL_1>, mail <EMAIL_1>."
     )
     assert mapping == {"<OSOBA_1>": "Jan Kowalski", "<PESEL_1>": PESEL, "<EMAIL_1>": EMAIL}
+
+
+def test_a105_a_second_docx_goes_on_with_the_mapping_of_the_first(tmp_path, anonymizer):
+    """Each file starting from an empty mapping, the first contract came back as another person's:
+    <OSOBA_1> was Jan Kowalski in it and Anna Nowak in the second one, and no test told."""
+    first = _docx(tmp_path, lambda d: d.add_paragraph("Umowę podpisał Jan Kowalski."))
+    first = first.rename(tmp_path / "1.docx")
+    second = _docx(tmp_path, lambda d: d.add_paragraph("Podpisali Anna Nowak i Jan Kowalski."))
+    second = second.rename(tmp_path / "2.docx")
+
+    out = tmp_path / "razem"
+    mapping = mask_files([first, second], out, anonymizer)
+    one = mask_file(first, tmp_path / "a.docx", anonymizer)
+    two = mask_file(second, tmp_path / "b.docx", anonymizer, mapping=one.mapping)
+
+    assert mapping["<OSOBA_1>"] == two.mapping["<OSOBA_1>"] == "Jan Kowalski"
+    for copy, held in (
+        (out / "1.docx", mapping),
+        (tmp_path / "a.docx", two.mapping),
+    ):
+        assert _restored(extract_text(copy), held) == "Umowę podpisał Jan Kowalski."
+    for copy, held in ((out / "2.docx", mapping), (tmp_path / "b.docx", two.mapping)):
+        assert "<OSOBA_1>" in extract_text(copy)
+        assert _restored(extract_text(copy), held) == "Podpisali Anna Nowak i Jan Kowalski."
 
 
 def test_a_value_first_recognised_in_a_later_file_is_masked_in_the_earlier_ones(
@@ -958,7 +1012,7 @@ def test_a_missing_extra_exits_with_three_and_says_what_to_install(tmp_path, cap
 
 
 def test_a_scan_without_ocr_exits_with_three(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     source = tmp_path / "skan.png"
     source.write_bytes(b"\x89PNG")
     assert _cli("--file", source) == 3
@@ -1010,3 +1064,425 @@ def test_the_readme_example_runs_as_written(tmp_path, monkeypatch, name):
 
 def archive_text_or_text(path):
     return archive_text(path) if zipfile.is_zipfile(path) else path.read_text(encoding="utf-8")
+
+
+# --- a DOCX file whose text the masking cannot see ---
+
+_TRANSITIONAL = b"http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_STRICT = b"http://purl.oclc.org/ooxml/wordprocessingml/main"
+
+
+def _docx_rewritten(path, rewrite):
+    """A DOCX with a paragraph and a header, every member of it passed through `rewrite`."""
+    docx = pytest.importorskip("docx")
+    document = docx.Document()
+    document.add_paragraph(f"Umowa. PESEL {PESEL}")
+    document.sections[0].header.paragraphs[0].text = f"Nagłówek, PESEL {OTHER_PESEL}"
+    plain = path.with_name("zwykly.docx")
+    document.save(str(plain))
+    with zipfile.ZipFile(plain) as source, zipfile.ZipFile(path, "w") as target:
+        for name in source.namelist():
+            target.writestr(name, rewrite(name, source.read(name)))
+    return path
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        pytest.param(lambda name, data: data.replace(_TRANSITIONAL, _STRICT), id="strict"),
+        pytest.param(
+            lambda name, data: (
+                data.replace(_TRANSITIONAL, _STRICT) if name.startswith("word/header") else data
+            ),
+            id="strict header only",
+        ),
+        pytest.param(
+            lambda name, data: (
+                data.replace(b"document.main+xml", b"document.other+xml")
+                if name == "[Content_Types].xml"
+                else data
+            ),
+            id="no body",
+        ),
+    ],
+)
+def test_a_docx_whose_text_cannot_be_read_is_refused_and_no_copy_is_written(
+    tmp_path, anonymizer, rewrite
+):
+    """Word's "Strict Open XML Document" names its elements in a namespace of its own: read as an
+    ordinary DOCX it held no text at all, and the copy went out whole, with an empty mapping."""
+    source = _docx_rewritten(tmp_path / "umowa.docx", rewrite)
+    target = tmp_path / "umowa-zamaskowana.docx"
+
+    with pytest.raises(UnsupportedFileError, match=UNREADABLE):
+        mask_file(source, target, anonymizer)
+
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        b"application/xml",
+        b"application/vnd.openxmlformats-officedocument.wordprocessingml.naglowek+xml",
+    ],
+)
+def test_a_docx_whose_header_is_not_marked_as_one_is_refused(tmp_path, anonymizer, kind):
+    """The relationship makes it a header; with another content type it was copied unread."""
+    header = b"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
+    source = _docx_rewritten(
+        tmp_path / "umowa.docx",
+        lambda name, data: data.replace(header, kind) if name == "[Content_Types].xml" else data,
+    )
+    target = tmp_path / "umowa-zamaskowana.docx"
+    with pytest.raises(UnsupportedFileError, match=UNREADABLE):
+        mask_file(source, target, anonymizer)
+    assert not target.exists()
+
+
+def test_a_docx_with_content_types_in_capitals_is_masked(tmp_path, anonymizer):
+    source = _docx_rewritten(
+        tmp_path / "umowa.docx",
+        lambda name, data: (
+            data.replace(b".header+xml", b".HEADER+XML").replace(b".main+xml", b".Main+xml")
+            if name == "[Content_Types].xml"
+            else data
+        ),
+    )
+    target = tmp_path / "umowa-zamaskowana.docx"
+    mask_file(source, target, anonymizer)
+    text = archive_text(target)
+    assert PESEL not in text
+    assert OTHER_PESEL not in text
+
+
+def test_a_strict_workbook_is_refused_rather_than_copied_empty(tmp_path, anonymizer):
+    """openpyxl finds no cell in one: the copy was an empty workbook, with no error."""
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    book.active["A1"] = f"PESEL {PESEL}"
+    plain, source, target = (tmp_path / name for name in ("a.xlsx", "strict.xlsx", "kopia.xlsx"))
+    book.save(plain)
+    with zipfile.ZipFile(plain) as old, zipfile.ZipFile(source, "w") as new:
+        for name in old.namelist():
+            data = old.read(name).replace(
+                b"http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+                b"http://purl.oclc.org/ooxml/spreadsheetml/main",
+            )
+            new.writestr(name, data)
+    with pytest.raises(UnsupportedFileError, match=UNREADABLE):
+        mask_file(source, target, anonymizer)
+    assert not target.exists()
+    with pytest.raises(UnsupportedFileError, match=UNREADABLE):
+        extract_text(source)
+
+
+# --- what a workbook keeps as a number or a date ---
+
+
+#: Born on 8 July 2002: Excel keeps it as 2070803628, without its zero.
+YOUNG_PESEL = "02270803624"
+
+
+def _both_texts(source, tmp_path, anonymizer):
+    """What the masked copy says, and the text of the file masked, as a model would get it."""
+    target = tmp_path / "kopia.xlsx"
+    mask_file(source, target, anonymizer)
+    return extract_text(target), anonymizer.anonymize_sync(extract_text(source)).anonymized
+
+
+@pytest.mark.parametrize(
+    ("heading", "number_format"),
+    [("PESEL", "General"), ("Numer", "00000000000"), ("Numer", "General"), ("nr PESEL", "0")],
+)
+def test_a_pesel_that_lost_its_zero_as_a_number_is_masked(
+    tmp_path, anonymizer, heading, number_format
+):
+    def build(workbook):
+        sheet = workbook.active
+        sheet.append(["Lp.", heading])
+        sheet.append([1, int(YOUNG_PESEL)])
+        sheet["B2"].number_format = number_format
+
+    source = _workbook(tmp_path, build)
+    for text in _both_texts(source, tmp_path, anonymizer):
+        assert text.splitlines()[2] == "1\t<PESEL_1>"
+    assert mask_file(source, tmp_path / "k.xlsx", anonymizer).mapping == {"<PESEL_1>": YOUNG_PESEL}
+
+
+def test_a_birth_date_in_a_date_cell_is_masked_under_its_heading_and_beside_its_label(
+    tmp_path, anonymizer
+):
+    """Row 3 has no cell in column B: its date stands under the heading all the same."""
+    import datetime
+
+    def build(workbook):
+        sheet = workbook.active
+        sheet.append(["Klient", "Uwagi", "Data urodzenia", "Data umowy"])
+        sheet.append(["A", "x", datetime.date(1985, 3, 12), datetime.date(2024, 5, 6)])
+        sheet["A3"], sheet["C3"], sheet["D3"] = "B", "12.03.1986", datetime.datetime(2024, 5, 7)
+        sheet["B6"], sheet["C6"] = "Data urodzenia:", datetime.datetime(1979, 11, 5)
+
+    source = _workbook(tmp_path, build)
+    for text in _both_texts(source, tmp_path, anonymizer):
+        for original in ("1985", "1986", "1979"):
+            assert original not in text
+        assert "2024-05-06" in text  # the day of a contract is nobody's birthday
+        assert "2024-05-07" in text
+
+
+def test_a_number_is_read_as_its_format_shows_it(tmp_path):
+    cells = [
+        (950, "00-000", "00-950"),
+        (601234567, "### ### ###", "601 234 567"),
+        (601234567, "###\\-###\\-###", "601-234-567"),
+        (7, '"FV "0000', "FV 0007"),
+        (1250, "#,##0.00", "1250"),
+        (44051401359.0, "General", "44051401359"),
+        (12.5, "0.0", "12.5"),
+        (-5, "00", "-5"),
+        (5260250274, "General", "5260250274"),
+    ]
+
+    def build(workbook):
+        for row, (value, number_format, _) in enumerate(cells, 1):
+            cell = workbook.active.cell(row, 1, value)
+            cell.number_format = number_format
+
+    shown = extract_text(_workbook(tmp_path, build)).splitlines()[1:]
+    assert shown == [text for _, _, text in cells]
+
+
+@pytest.mark.parametrize("read", ["extract_text", "mask_file"])
+def test_a_pesel_in_a_cell_formatted_as_a_date_is_in_no_warning(
+    tmp_path, anonymizer, recwarn, read
+):
+    def build(workbook):
+        workbook.active["A1"] = int(PESEL)
+        workbook.active["A1"].number_format = "yyyy-mm-dd"
+
+    source = _workbook(tmp_path, build)
+    recwarn.clear()
+    if read == "extract_text":
+        extract_text(source)
+    else:
+        mask_file(source, tmp_path / "kopia.xlsx", anonymizer)
+    assert [str(warning.message) for warning in recwarn if PESEL in str(warning.message)] == []
+
+
+# --- what a masked workbook keeps of its formulas and tables ---
+
+
+def _cell(name: str, value: str, formula: str = "", kind: str = "") -> str:
+    """The XML of a cell: a text without a formula, or a formula with its last result."""
+    if not formula:
+        return f'<c r="{name}" t="str"><v>{value}</v></c>'
+    return f'<c r="{name}"{f" t={kind!r}" if kind else ""}><f>{formula}</f><v>{value}</v></c>'
+
+
+def _results(path):
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(path, data_only=True).active
+    return {cell.coordinate: cell.value for row in sheet for cell in row if cell.value is not None}
+
+
+def test_the_results_of_formulas_stay_in_the_copy(tmp_path, anonymizer):
+    pytest.importorskip("openpyxl")
+    source, target = tmp_path / "wyniki.xlsx", tmp_path / "kopia.xlsx"
+    workbook_of(
+        source,
+        f'<row r="1"><c r="A1"><v>2</v></c><c r="B1"><v>3</v></c>{_cell("C1", "5", "A1+B1")}'
+        f"{_cell('D1', '1', 'A1&lt;B1', 'b')}{_cell('E1', 'a &amp; b', 'F9', 'str')}</row>"
+        f'<row r="2">{_cell("A2", "Jan Kowalski")}{_cell("B2", "7", "SUM(A1:C1)-3")}</row>',
+    )
+    mask_file(source, target, anonymizer)
+    assert _results(target) == {
+        "A1": 2, "B1": 3, "C1": 5, "D1": True, "E1": "a & b", "A2": "<OSOBA_1>", "B2": 7,
+    }  # fmt: skip
+    from openpyxl import load_workbook
+
+    copy = load_workbook(target)
+    assert copy.active["C1"].value == "=A1+B1"
+    assert copy.calculation.fullCalcOnLoad is True
+
+
+def test_a_result_worked_out_from_a_masked_cell_is_a_token_or_left_out(tmp_path, anonymizer):
+    """``=LEFT(A1,3)`` holds a piece of the name that no rule reads."""
+    pytest.importorskip("openpyxl")
+    source, target = tmp_path / "wyniki.xlsx", tmp_path / "kopia.xlsx"
+    formulas = {
+        "A1": ("Jan Wichrowski", "A1"),
+        "RIGHT(A1,4)": ("wski", ""),
+        "C1&amp;&quot;x&quot;": ("wskix", ""),
+        "SUM(A:A)": ("41", ""),
+        "SUM(1:1)": ("42", ""),
+        "Nazwa+1": ("43", ""),
+        "INDIRECT(&quot;A&quot;&amp;1)": ("44", ""),
+        "Inny!A1": ("45", ""),
+        "LEN(A2)": ("46", "46"),
+    }
+    cells = "".join(
+        _cell(f"{'BCDEFGHIJ'[index]}1", value, formula, "str")
+        for index, (formula, (value, _)) in enumerate(formulas.items())
+    )
+    workbook_of(source, f'<row r="1">{_cell("A1", "Jan Wichrowski")}{cells}</row>')
+    result = mask_file(source, target, anonymizer)
+    assert _results(target) == {"A1": "<OSOBA_1>", "B1": "<OSOBA_1>", "J1": "46"}
+    assert "Wichrowski" not in archive_text(target)
+    assert result.mapping == {"<OSOBA_1>": "Jan Wichrowski"}
+
+
+def test_a_pesel_a_formula_came_to_is_masked(tmp_path, anonymizer):
+    pytest.importorskip("openpyxl")
+    source, target = tmp_path / "wyniki.xlsx", tmp_path / "kopia.xlsx"
+    workbook_of(source, f'<row r="1">{_cell("A1", PESEL, "50810112000+354")}</row>')
+    mask_file(source, target, anonymizer)
+    assert _results(target) == {"A1": "<PESEL_1>"}
+    assert PESEL not in archive_text(target)
+
+
+def test_a_table_names_its_columns_as_the_masked_headings_do(tmp_path, anonymizer):
+    def build(workbook):
+        from openpyxl.worksheet.table import Table
+
+        workbook.active.append([f"PESEL {PESEL}", "Kwota"])
+        workbook.active.append(["x", 5])
+        workbook.active.add_table(Table(displayName="Tabela1", ref="A1:B2"))
+
+    target = tmp_path / "kopia.xlsx"
+    mask_file(_workbook(tmp_path, build), target, anonymizer)
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(target).active
+    names = [column.name for column in sheet.tables["Tabela1"].tableColumns]
+    assert names == [sheet["A1"].value, sheet["B1"].value] == ["PESEL <PESEL_1>", "Kwota"]
+    assert PESEL not in archive_text(target)
+
+
+# --- JSON that stays JSON ---
+
+
+def test_a_number_masked_in_a_json_file_becomes_a_string(tmp_path, anonymizer):
+    source, target = tmp_path / "klient.json", tmp_path / "kopia.json"
+    # Bytes, so that Windows writes no CR: the file is read as it is, and compared as it is.
+    text = f'{{"pesel": {PESEL}, "tel" : [601234567],\n "kwota": -12.5e3, "ok": true}}\n'
+    source.write_bytes(text.encode())
+    result = mask_file(source, target, anonymizer)
+    written = target.read_bytes().decode()
+    assert json.loads(written)["pesel"] == "<PESEL_1>"
+    assert json.loads(written)["kwota"] == -12500
+    assert written == text.replace(PESEL, '"<PESEL_1>"').replace(
+        "601234567", '"<TELEFON_1>"' if "<TELEFON_1>" in result.mapping else "601234567"
+    )
+    assert result.original == text
+    # Without a value there is nothing to quote, and what is no valid JSON is masked as text.
+    for text in ("{}", f'{{"pesel": {PESEL}', "[" * 100_000):
+        source.write_text(text, encoding="utf-8")
+        mask_file(source, target, anonymizer)
+        assert target.read_text(encoding="utf-8") == text.replace(PESEL, "<PESEL_1>")
+
+
+# --- hostile files ---
+
+
+@pytest.mark.parametrize("copy", ["kopia.txt", "kopia.docx"])
+def test_a_pdf_with_half_an_emoji_is_refused_without_quoting_it(
+    tmp_path, anonymizer, monkeypatch, copy
+):
+    pytest.importorskip("pypdf")
+    from polanon.docs import mask as mask_module
+
+    source = tmp_path / "pismo.pdf"
+    pdf_with_text(source, "x")
+    monkeypatch.setattr(mask_module, "extract_text", lambda *_, **__: f"\ud83d PESEL {PESEL}")
+    with pytest.raises(MaskingUnavailableError) as refused:
+        mask_file(source, tmp_path / copy, anonymizer)
+    assert PESEL not in str(refused.value)
+    assert [path.name for path in tmp_path.iterdir()] == ["pismo.pdf"]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        '<mergeCells count="1"><mergeCell ref="A1:J50000"/></mergeCells>',
+        '<hyperlinks><hyperlink ref="A1:J50000" location="A1"/></hyperlinks>',
+    ],
+)
+def test_a_workbook_that_merges_or_links_a_whole_sheet_is_refused(tmp_path, anonymizer, after):
+    pytest.importorskip("openpyxl")
+    source = tmp_path / "bomba.xlsx"
+    workbook_of(source, '<row r="1"><c r="A1"><v>1</v></c></row>', after=after)
+    with pytest.raises(UnsupportedFileError) as refused:
+        mask_file(source, tmp_path / "kopia.xlsx", anonymizer)
+    assert refused.value.reason == "unpacks_too_large"
+    assert not (tmp_path / "kopia.xlsx").exists()
+    assert "1" in extract_text(source)  # reading for text builds no merged cells
+
+
+def test_a_document_with_a_cell_wider_than_any_table_is_refused(tmp_path):
+    pytest.importorskip("docx")
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    document = Document()
+    cell = document.add_table(1, 1).cell(0, 0)
+    cell.text = "a"
+    cell._tc.get_or_add_tcPr().get_or_add_gridSpan().set(qn("w:val"), "50000")
+    source = tmp_path / "bomba.docx"
+    document.save(str(source))
+    with pytest.raises(UnsupportedFileError) as refused:
+        extract_text(source)
+    assert refused.value.reason == "unpacks_too_large"
+
+
+def test_one_long_string_in_many_cells_is_refused_before_it_is_masked(tmp_path):
+    """A file of 10 KB came to 25 million characters; its beginning can still be read."""
+    pytest.importorskip("openpyxl")
+    source = tmp_path / "bomba.xlsx"
+    rows = "".join(f'<row r="{n}"><c r="A{n}" t="s"><v>0</v></c></row>' for n in range(1, 252))
+    workbook_of(source, rows, strings=f"<si><t>{'tak ' * 25_000}</t></si>")
+    for read in (
+        lambda: extract_text(source, max_chars=None),
+        lambda: mask_file(source, tmp_path / "kopia.xlsx", Anonymizer([])),
+    ):
+        with pytest.raises(UnsupportedFileError) as refused:
+            read()
+        assert refused.value.reason == "unpacks_too_large"
+    assert extract_text(source, max_chars=1000).endswith("document truncated ...]")
+
+
+@pytest.mark.parametrize("name", ["MAX_HELD_CELLS", "MAX_XML_ELEMENTS"])
+def test_a_file_too_dense_to_hold_in_memory_is_refused(tmp_path, anonymizer, monkeypatch, name):
+    from polanon.docs import _cells
+
+    monkeypatch.setattr(_cells, name, 3)
+    if name == "MAX_HELD_CELLS":
+        source = _workbook(tmp_path, lambda workbook: workbook.active.append([1, 2, 3, 4]))
+    else:
+        source = _docx(tmp_path, lambda document: document.add_paragraph("a"))
+    with pytest.raises(UnsupportedFileError) as refused:
+        mask_file(source, tmp_path / f"kopia{source.suffix}", anonymizer)
+    assert refused.value.reason == "unpacks_too_large"
+
+
+@pytest.mark.parametrize(
+    ("formula", "areas"),
+    [
+        ("=A1+$B$2", ["a:1:1:1:1", "a:2:2:2:2"]),
+        ("=SUM('Dane O''Hara'!B2:A1)", ["dane o'hara:1:1:2:2"]),
+        ('=LOG10(100)&TEXT(5,"A1")', []),
+        ("=IF(TRUE,1.5E3,Arkusz2!C:D)", ["arkusz2:3:1:4:1048576"]),
+        ("=SUM(2:3)", ["a:1:2:16384:3"]),
+        ("=Tabela1[Kwota]", None),
+        ("=[1]Arkusz!A1", None),
+        ("=Arkusz1:Arkusz3!A1", None),
+        ("=Stawka*2", None),
+        ("=OFFSET(A1,1,1)", None),
+    ],
+)
+def test_what_a_formula_reads_is_told_from_its_code(formula, areas):
+    from polanon.docs._formulas import areas_read
+
+    found = areas_read(formula, "a")
+    assert (found if found is None else [":".join(map(str, area)) for area in found]) == areas

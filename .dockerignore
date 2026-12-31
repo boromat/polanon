@@ -1,9 +1,11 @@
-# The image is built from the package alone: pyproject.toml, README.md, LICENSE and polanon/.
+# The image is built from the package alone: pyproject.toml, README.md, LICENSE and polanon/, with
+# the pinned tools that build it.
 *
 !pyproject.toml
 !README.md
 !LICENSE
 !MANIFEST.in
 !polanon/
+!.github/build-requirements.txt
 **/__pycache__
 **/*.py[cod]

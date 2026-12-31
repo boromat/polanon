@@ -4,7 +4,13 @@ import pytest
 
 from polanon import Anonymizer, RegexGuard, default_guards, merge_spans
 from polanon._detection import detect
-from polanon.guards.ner import LABEL_MAP, NerGuard, _is_only_labels, _without_labels_of_values
+from polanon.guards.ner import (
+    LABEL_MAP,
+    NerGuard,
+    _code_identifier,
+    _is_only_labels,
+    _without_labels_of_values,
+)
 from polanon.types import Span
 
 pytestmark = pytest.mark.slow
@@ -80,13 +86,13 @@ class _Document:
 
 def test_a_lowercase_adjective_tagged_as_a_place_is_dropped():
     """Typed in lowercase, the Polish model tagged "polskiej" and "angielskiej" as places."""
-    text = "nie ma ani polskiej, ani angielskiej wersji dla Polski"
-    document = _Document([_Entity(text, word) for word in ("polskiej", "angielskiej", "Polski")])
+    text = "nie ma ani polskiej, ani angielskiej wersji dla Radomia"
+    document = _Document([_Entity(text, word) for word in ("polskiej", "angielskiej", "Radomia")])
 
     guard = NerGuard()
     guard._nlp = lambda _text: document
     found = [text[s.start : s.end] for s in guard.detect(text, {"LOCATION"})]
-    assert found == ["Polski"]
+    assert found == ["Radomia"]
 
 
 def test_a_business_abbreviation_tagged_as_a_company_is_dropped():
@@ -1152,3 +1158,113 @@ def test_a_case_after_a_token_s_colon_is_part_of_the_token():
     assert anonymizer.anonymize_sync(text, {}).anonymized == text
     defused = text.replace("<", "[").replace(">", "]")
     assert anonymizer.turn(plain_input=True).mask(text) == defused
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Twierdzenie Bayesa i test Turinga omówimy jutro.",
+        "W Niemczech obowiązuje inna stawka.",
+        "Pan Młody i Pani Młoda wchodzą pierwsi.",
+        "Zakład Pracy wydaje świadectwo.",
+    ],
+)
+def test_a27_a_country_a_theorem_and_an_employer_stay(anonymizer, text):
+    assert anonymizer.anonymize_sync(text).anonymized == text
+
+
+@needs_model
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        ("Test Kowalskiego wypadł dobrze, a Bayesa zaprosimy jutro.", "Kowalskiego"),
+        ("Mieszka w Radomiu, a pracuje w Niemczech.", "Radomiu"),
+        ("Dzwonił Tomasz Niemiec z Warszawy.", "Niemiec"),
+        ("Dzwonił Tomasz Niemiec z Warszawy.", "Warszawy"),
+        ("Pani Anna Młoda podpisała umowę.", "Młoda"),
+    ],
+)
+def test_a27_a_person_and_a_town_beside_them_are_masked(anonymizer, text, hidden):
+    assert hidden not in anonymizer.anonymize_sync(text).anonymized
+
+
+def test_a27_only_the_normal_mode_leaves_a_country(monkeypatch):
+    """With a stand-in model: "paranoid" keeps every span, and so does a person's name."""
+    text = "Dane z Danii i Pareto"
+
+    def read(mode, label, word):
+        fresh = NerGuard(ml_filter=False, mode=mode)
+        monkeypatch.setattr(
+            fresh, "_get_pipeline", lambda: lambda piece: _Document([_Entity(piece, word, label)])
+        )
+        return [text[s.start : s.end] for s in fresh.detect(text, {"PERSON", "LOCATION"})]
+
+    assert read("normal", "placeName", "Danii") == []
+    assert read("paranoid", "placeName", "Danii") == ["Danii"]
+    assert read("normal", "persName", "Pareto") == ["Pareto"]  # no theorem before it
+
+
+@needs_model
+def test_a03_eight_threads_share_one_anonymizer(guard):
+    """What the docstring of Anonymizer promises, with no cache to hide a mixed-up result."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    shared = Anonymizer([*default_guards(with_ner=False), NerGuard(cache_texts=0)])
+    towns = ("Radomiu", "Warszawie", "Krakowie", "Lublinie", "Gdyni", "Toruniu", "Kielcach")
+    texts = [
+        f"Umowę nr {n} podpisał Szczepan Żółw w {towns[n % 7]} dla firmy Orlen. PESEL {n}."
+        for n in range(56)
+    ]
+    alone = [shared.anonymize_sync(text) for text in texts]
+    assert all("Żółw" not in result.anonymized for result in alone)
+    with ThreadPoolExecutor(8) as pool:
+        together = list(pool.map(shared.anonymize_sync, texts * 3))
+    expected = [(result.anonymized, result.mapping) for result in alone] * 3
+    assert [(result.anonymized, result.mapping) for result in together] == expected
+
+
+# --- R69: what coverage showed no test held ---
+
+
+def test_the_comma_after_a_name_an_english_word_cut_off_is_no_part_of_it():
+    text = "Napisali do nas Maria Lindqvist, and Jan Kot; w sprawie umowy."
+    entities = [_Entity(text, "Maria Lindqvist, and Jan Kot;", "persName")]
+    assert _found(NerGuard(), text, entities) == ["Maria Lindqvist", "Jan Kot"]
+
+
+def test_a_line_of_a_traceback_names_nobody():
+    text = 'Wczoraj dostałam taki błąd:\n  File "/srv/Kowalski/app.py", line 3\nJan Kowalski'
+    first = _Entity(text, "Kowalski", "persName")
+    last = _Entity(text, "Jan Kowalski", "persName")
+    assert _found(NerGuard(), text, [first, last]) == ["Jan Kowalski"]
+
+
+@pytest.mark.parametrize(
+    ("word", "is_code"),
+    [
+        ("MediaPlayerEntity", True),
+        ("HTTPServer", True),
+        ("McDonaldFamilyOffice", False),
+        ("DeVitoFamilyOffice", False),
+        ("OlaNowakDesign", False),
+        ("ZielonyDom", False),
+    ],
+)
+def test_a_name_run_together_is_code_unless_it_holds_or_starts_as_a_person_s(word, is_code):
+    assert _code_identifier(word) is is_code
+
+
+def test_the_words_and_the_decisions_kept_for_the_filter_are_as_many_as_the_texts(monkeypatch):
+    """Without the bound a gateway's memory grew with every text it ever read."""
+    monkeypatch.setattr("polanon.guards.ner._WORDS_KEPT", 1)
+    guard = NerGuard(cache_texts=2)
+    monkeypatch.setattr(guard, "_filters_by_ml", lambda: True)
+    monkeypatch.setattr(guard, "_kept_by_ml", lambda text, spans, others, words: (0,))
+    monkeypatch.setattr("polanon.guards.ner._words_of", lambda document, offset, ranges: [])
+    for day in ("wczoraj", "dzisiaj", "rano"):
+        text = f"Był tu {day} Jan Kowalski."
+        guard._nlp = lambda piece: _Document([_Entity(piece, "Jan Kowalski", "persName")])
+        spans = guard.detect(text, {"PERSON"})
+        assert guard._review(text, spans, []) == spans != []
+    assert (len(guard._words), len(guard._reviewed)) == (2, 2)

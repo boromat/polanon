@@ -1,0 +1,46 @@
+Dzień dobry, tu Halina Drzazgowska, piszę w sprawie prądu. Na liczniku mam wybity numer 90417735, a na fakturze jest zupełnie inny.
+Faktura FV/118/2025. Sprzedawca: Zakład Stolarski Dębinka s.c., ul. Tartaczna 14, 26-613 Radom, NIP 811-204-37-55, REGON 671903428.
+W rejestrze REGON firma figuruje pod numerem 302 881 547, oddział w Gnieźnie ma natomiast czternastocyfrowy: 30288154700027.
+Regon jednostki lokalnej - 14270938500016 (proszę wpisać w poz. 7 wniosku).
+Kierujący Zbigniew Orzełek okazał prawo jazdy nr 04417/19/2263 kat. B, wydane przez starostę, oraz dowód rejestracyjny pojazdu WGM 7K41.
+hej, znalazłam czyjeś prawko na parkingu, nr blankietu to AG7703148, nazwisko Kłosińska, ktoś coś??
+Dla nieruchomości położonej w Wieluniu przy ul. Lipcowej 8 prowadzona jest księga wieczysta nr SR2W/00048213/6.
+Sprawdź mi proszę KW PO1G/00077120/3 i drugą, PO1G/00077134/1, bo klientka twierdzi, że hipoteki już nie ma.
+Umowa najmu nr NM/2024/0387 zawarta dnia 3 czerwca 2024 r. pomiędzy Bogumiłem Świercem, PESEL 71082914576, a najemcą.
+Szanowni Państwo, wypowiadam polisę OC OCK 8840221973 z końcem okresu ubezpieczenia. Z poważaniem, Iwona Gzik-Marczuk
+Polisa turystyczna serii TRV-660192/25 obejmuje także syna, Tymoteusza Marczuka, ur. 14.02.2016.
+Akt notarialny z dnia 9 maja 2023 r., Repertorium A nr 3417/2023, sporządzony przez notariusz Eleonorę Wabik.
+Rep. A 902/2022 - pełnomocnictwo do sprzedaży lokalu, udzielone przez Dariusza Kopczyka siostrze.
+E-recepta: kod dostępu 4 cyfry przyjdzie SMS-em, klucz recepty to 01920384756610293847561029384756610293847561. Pacjentka Wanda Żurek.
+Mamo, w aptece podaj kod 7306 i swój pesel 48112703391, lek na ciśnienie już czeka.
+Skierowanie do poradni kardiologicznej, nr SK/55120/2025, wystawił lek. Marceli Ptaszyński, numer prawa wykonywania zawodu 3308417.
+Wizyta potwierdzona. E-skierowanie o numerze 7719 0042 6385 1120 4477 31 prosimy zachować do czasu rejestracji.
+Zgubiłem kartę EKUZ w Chorwacji (nr identyfikacyjny karty 80616000309918274455), jak dostać certyfikat zastępczy? Leszek Bąbel, tel. 609 118 442
+Numer Karty Dużej Rodziny: 0016 2270 5593 81042; uprawniona: Kinga Rozmarynowska.
+KDR 00173388104467209 - zniżka 30% naliczona przy kasie nr 4.
+Orzeczenie o stopniu niepełnosprawności nr PZON.4321.1178.2024 wydano na stałe, stopień umiarkowany, symbol 05-R.
+Legitymacja osoby niepełnosprawnej pana Romana Suchodolca ma numer LN 0458812 i jest ważna do końca 2028 roku.
+W odpowiedzi na pismo ZUS informuję, że moja emerytura ma numer świadczenia EN-4/021773905, a renta po mężu RR/15/027719384.
+znak świadczenia ENP/25/031166042, proszę o przeliczenie emerytury od marca - Teodora Wilkosz, os. Przylesie 5/31, 59-311 Lubin
+Projektant: mgr inż. Seweryn Krótki, uprawnienia budowlane nr LOD/2914/PWOK/13, członek izby pod numerem LOD/BO/7712/14.
+Kierownikiem budowy ustanowiono inż. Alinę Tchórz (upr. bud. 217/88/Kr), kontakt: a.tchorz@budowy-tchorz.example.
+Pełnomocnik powoda, adw. Konstanty Brzezicha, nr wpisu WAW/Adw/9917, wnosi o odroczenie rozprawy w sprawie II C 1184/25.
+Radca prawny Michalina Ożóg, wpis na listę KT-8841, działa na podstawie pełnomocnictwa.
+Dyplom ukończenia studiów drugiego stopnia nr 118823/2019 otrzymała Oliwia Paździerz, urodzona 30 października 1994 r. w Sanoku.
+Suplement do dyplomu o numerze WNS-M-40217 wydajemy wyłącznie za okazaniem dowodu (CTR 418806).
+Biblioteka przypomina: na karcie czytelnika B-0039184 zalegają 2 książki. Kara wynosi 4,60 zł.
+Proszę o dopisanie punktów, moja karta stałego klienta to 2991 0047 3815 6, paragon z wczoraj na 212,40 zł.
+Stan gazomierza nr G4-00771938 na dzień 31.12.2024: 4 812 m3. Odczytu dokonał Ireneusz Pyć.
+Kod PPE: 590322419900417736, licznik energii ND 30418857, moc umowna 14 kW, zużycie 2140 kWh.
+Skradziono mi telefon, IMEI 356998114470025, drugi slot 35-699811-447003-9. Zgłoszenie na policję złożyłam wczoraj.
+Pracownik nr 004417 (Patryk Wróblewicz) nie odbił się na bramce; identyfikator ID-77320 do wymiany.
+{"pracownik": "Sandra Miętus", "nr_ewidencyjny": "K/2087", "pesel": "93041508827", "etat": 0.75}
+{"typ":"polisa","numer":"7004418829","skladka":1240.50,"ubezpieczony":{"imie":"Gracjan","nazwisko":"Holeksa"},"vin":"TMBZZZ1Z0X9900417"}
+lp;imie_nazwisko;nr_karty;telefon;miasto
+1;Bożena Kwaśnik;LOJ700418;+48 513 204 778;Ełk
+2;Eryk Sikorzak;LOJ700533;+48 691 330 215;Mielec
+Do umowy kredytowej 04/KH/118827/2021 przystąpiła pani Ożarek, a wpis hipoteki w KR3I/00019905/4 nastąpił po miesiącu.
+Notatka z rozmowy: klient podał numer umowy, tj. U-55190-B, ale nie pamiętał hasła. Oddzwonić na 22 550 01 94.
+DZ/77/2026 - pod takim numerem zarejestrowaliśmy umowę o dzieło z Klaudią Niedźwiadek; rachunek do wypłaty: PL00 1020 0000 0000 4417 7300 2219.
+Paszport (EK 4417702), książeczka zdrowia i karta pływacka KP/1190/18 leżą w szufladzie, Tosiu.
+Fundacja Zielony Parapet, KRS 0009917443, REGON: 38 1174 209, prosi o 1,5% podatku. Siedziba: al. Czereśniowa 2 lok. 6, 10-691 Olsztyn.

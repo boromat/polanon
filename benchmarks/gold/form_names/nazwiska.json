@@ -1,0 +1,213 @@
+{
+  "source": "form_names/nazwiska.txt",
+  "entities": [
+    {
+      "value": "Sędzimir Ogórkowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Ludomiła Krzemionkowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Bożydar Pierzgalewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "600 100 200",
+      "type": "PHONE"
+    },
+    {
+      "value": "Dobrogniewa Szczypiorkiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "WIESŁAWA TRZMIELOWICZ",
+      "type": "PERSON"
+    },
+    {
+      "value": "Jaropełk Wiśniokowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Świętopełk Ćwiklewicz-Mróz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Mścisława Gżegżółkowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "600 100 201",
+      "type": "PHONE"
+    },
+    {
+      "value": "Thorvald Quisenberry",
+      "type": "PERSON"
+    },
+    {
+      "value": "Oluwaseun Adebayowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Marigold Featherstonehaugh",
+      "type": "PERSON"
+    },
+    {
+      "value": "Xiulan Zhangova",
+      "type": "PERSON"
+    },
+    {
+      "value": "Ingeborg Wassermannova",
+      "type": "PERSON"
+    },
+    {
+      "value": "Friedhelm Pfefferkornz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Wszebor Mazgajski",
+      "type": "PERSON"
+    },
+    {
+      "value": "Dobromiła Pluskwiak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Przybysława Kociołek",
+      "type": "PERSON"
+    },
+    {
+      "value": "Zdzimir Bździuch",
+      "type": "PERSON"
+    },
+    {
+      "value": "Nawojka Chrzęścijewska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Mieczysława Pyrgiel",
+      "type": "PERSON"
+    },
+    {
+      "value": "Katarzyna Wyderka-Smoląg",
+      "type": "PERSON"
+    },
+    {
+      "value": "Andrzej Kłapouch",
+      "type": "PERSON"
+    },
+    {
+      "value": "Unisława Drzymalska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Gościsław Mżawka",
+      "type": "PERSON"
+    },
+    {
+      "value": "Iryna Tkachenko",
+      "type": "PERSON"
+    },
+    {
+      "value": "Vasyl Hrynchyshyn",
+      "type": "PERSON"
+    },
+    {
+      "value": "Racibor Świderkiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Blizbor Pomykała",
+      "type": "PERSON"
+    },
+    {
+      "value": "Joanna Szczygłoń",
+      "type": "PERSON"
+    },
+    {
+      "value": "Przecława Gwizdała",
+      "type": "PERSON"
+    },
+    {
+      "value": "Cecylia Trzebuniak",
+      "type": "PERSON"
+    },
+    {
+      "value": "Zbylut Strzępek",
+      "type": "PERSON"
+    },
+    {
+      "value": "Tomasz Wihajster",
+      "type": "PERSON"
+    },
+    {
+      "value": "Sulisława Kaczorkiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Domarad Wróblewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Helena Drybczewska",
+      "type": "PERSON"
+    },
+    {
+      "value": "Monika Pierdzioch",
+      "type": "PERSON"
+    },
+    {
+      "value": "Leandro Vasquinho",
+      "type": "PERSON"
+    },
+    {
+      "value": "Gunnhild Torvaldsen",
+      "type": "PERSON"
+    },
+    {
+      "value": "Agnieszka Wróżbicka",
+      "type": "PERSON"
+    },
+    {
+      "value": "Harriet Popplewell",
+      "type": "PERSON"
+    },
+    {
+      "value": "Tobias Rautenstrauch",
+      "type": "PERSON"
+    },
+    {
+      "value": "Rajesh Subramanyan",
+      "type": "PERSON"
+    },
+    {
+      "value": "Marek Kiełbasiewicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Emily Thistlewood",
+      "type": "PERSON"
+    },
+    {
+      "value": "Zofia Mamrotowicz",
+      "type": "PERSON"
+    },
+    {
+      "value": "Desmond Okonjo",
+      "type": "PERSON"
+    },
+    {
+      "value": "Bogusław Pierożek",
+      "type": "PERSON"
+    },
+    {
+      "value": "Siobhan McGillicuddy",
+      "type": "PERSON"
+    },
+    {
+      "value": "Piotr Szczebrzuch",
+      "type": "PERSON"
+    }
+  ]
+}

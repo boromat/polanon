@@ -360,8 +360,11 @@ def test_a_company_in_quotation_marks_stays_masked_without_them(mode):
     text = "Umowę podpisała „Kowalski i Wspólnicy sp. z o.o.” z siedzibą w Rzeszowie."
     model = WordGuard("ORG", "„Kowalski i Wspólnicy sp. z o.o.”")
     result = anonymizer(model, mode=mode).anonymize_sync(text)
-    assert result.anonymized == "Umowę podpisała „<FIRMA_1>” z siedzibą w Rzeszowie."
-    assert result.mapping == {"<FIRMA_1>": "Kowalski i Wspólnicy sp. z o.o."}
+    assert result.anonymized == "Umowę podpisała „<FIRMA_1>” z siedzibą w <MIEJSCE_1>."
+    assert result.mapping == {
+        "<FIRMA_1>": "Kowalski i Wspólnicy sp. z o.o.",
+        "<MIEJSCE_1>": "Rzeszowie",
+    }
 
 
 def test_a_company_named_like_an_office_stays_masked_in_quotation_marks():

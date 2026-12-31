@@ -340,7 +340,7 @@ def _described(text: str, tokens: list[_Token], index: int) -> tuple[int, bool, 
         token = tokens[index]
         if token.folded in _AFTER_HEAD or token.folded in _TOWN_AFTER:
             index += 1
-            if token.folded in _WITH_A_STOP and _stop_after(text, tokens, index):
+            if token.folded in _WITH_A_STOP and _stop_after(tokens, index):
                 index += 1
             end = index
             town_follows = token.folded in _TOWN_AFTER
@@ -410,7 +410,7 @@ def _continued(text: str, tokens: list[_Token], index: int, shouted: bool) -> in
         word = tokens[index].folded
         if not _capitalised(tokens[index].text, shouted):
             break
-        if word in _TOWN_ABBREVIATIONS and _stop_after(text, tokens, index + 1):
+        if word in _TOWN_ABBREVIATIONS and _stop_after(tokens, index + 1):
             return index + 2
         if word not in _TOWN_CONTINUATION or _glued(text, tokens[index]):
             break
@@ -465,7 +465,7 @@ def _adjacent_at(text: str, tokens: list[_Token], index: int) -> bool:
     return 0 < index < len(tokens) and _adjacent(text, tokens[index - 1], tokens[index])
 
 
-def _stop_after(text: str, tokens: list[_Token], index: int) -> bool:
+def _stop_after(tokens: list[_Token], index: int) -> bool:
     """Return whether the token at `index` is a full stop written right after the one before."""
     return (
         index < len(tokens)

@@ -1,0 +1,31 @@
+NHS number: 999 441 7559
+EIN: 98-7654321, Tax ID 98-7654322
+Steuernummer 21 815 08150, SV-Nummer 4417 010199
+DNI: 44175590X, NIE X4417559L, CIF: B44175590
+Codice fiscale: XXXYYY99A01H501U
+Partita IVA 44175590123, codice cliente 0441755
+Numéro de sécurité sociale : 2 99 05 75 116 004 41
+SIREN 999 663 128, SIRET: 999 552 317 00012
+BSN: 999228614, klantnummer 0441756
+Personnummer: 990501-4417, CPR-nr.: 310199-4419
+Rodné číslo: 995501/4417
+AHV-Nr. 756.4417.5590.12
+SIN: 999 441 757
+PPS number: 4417559TA
+Rijksregisternummer: 99.05.01-441.75
+
+Postfach 10 44 17, 28195 Bremen
+PO Box 441, Leeds LS1 4AP
+Straße des 17. Juni 435, 10623 Berlin
+Platz der Republik 41, 11011 Berlin
+Kaiserstr. 212, Hamburg
+Rose Cottage, Mill Lane, Ashton TN24 8QQ
+Unit 4, Riverside Industrial Estate, Leeds LS10 1RT
+27 Bellenden Road, SE15 4QN London
+1847 Maple Hollow Drive, Springfield, IL
+
+She lives at 28 Bellenden Road in Bristol. Er wohnt Lindenallee 6 in Bremen.
+PLZ/Ort: 22769 Hamburg
+City, State, ZIP: Salem, IN 47167
+{"street": "Lindenallee 7", "zip": "22769", "city": "Hamburg"}
+{"address_line1": "1848 Maple Hollow Drive", "city": "Springfield", "state": "IL", "postal_code": "62704"}
