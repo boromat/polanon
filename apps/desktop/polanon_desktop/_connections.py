@@ -1,8 +1,9 @@
 """Counts the connections this program makes to other computers, for the page to show. It is zero.
 
-Python tells an audit hook of every socket that connects and every name that is looked up, whatever
-package does it, so this is a measurement and not a promise. It sees the program's own Python; the
-page counts the requests of the browser it runs in.
+Python tells an audit hook of every socket that connects or sends, and of every name or address that
+is looked up, whatever package does it, so this is a measurement and not a promise. It sees what
+goes through Python's own sockets. A compiled library that opened one by itself, and the system's
+web view, are outside it; the page counts the requests of the browser it runs in.
 """
 
 from __future__ import annotations
@@ -11,7 +12,17 @@ import ipaddress
 import sys
 from typing import Any
 
-_WATCHED = frozenset({"socket.connect", "socket.getaddrinfo", "socket.sendto"})
+#: The events of Python's socket module, and which of their arguments is the address or the name.
+#: gethostbyname_ex raises the event of gethostbyname.
+_WATCHED = {
+    "socket.connect": 1,
+    "socket.sendto": 1,
+    "socket.sendmsg": 1,
+    "socket.getaddrinfo": 0,
+    "socket.gethostbyname": 0,
+    "socket.gethostbyaddr": 0,
+    "socket.getnameinfo": 0,
+}
 _state = {"count": 0, "watching": 0}
 
 
@@ -31,10 +42,8 @@ def _is_here(address: Any) -> bool:
 
 
 def _hook(event: str, arguments: tuple[Any, ...]) -> None:
-    if event not in _WATCHED:
-        return
-    address = arguments[0] if event == "socket.getaddrinfo" else arguments[1]
-    if not _is_here(address):
+    place = _WATCHED.get(event)
+    if place is not None and not _is_here(arguments[place]):
         _state["count"] += 1
 
 
