@@ -382,10 +382,33 @@ def test_only_a_tag_of_the_engine_publishes_it(tag, starts):
 def test_the_apps_are_tested_apart_from_the_engine():
     """A job of theirs in ci.yml would hold the engine's release back when it is red."""
     events, jobs = _read("apps.yml")
-    assert events["pull_request"]["paths"] == ["apps/**", ".github/workflows/apps.yml"]
+    called = {job["uses"].removeprefix("./") for job in jobs.values() if "uses" in job}
+    assert called == {".github/workflows/desktop-build.yml"}
+    expected = {"apps/**", ".github/workflows/apps.yml", *called}
+    assert set(events["pull_request"]["paths"]) == expected
     assert events["push"]["paths"] == events["pull_request"]["paths"]
-    assert all(0 < job["timeout-minutes"] <= 120 for job in jobs.values())
+    # A job that calls a workflow has no limit of its own: the jobs it calls do.
+    timed = [job for job in jobs.values() if "uses" not in job]
+    timed += _read("desktop-build.yml")[1].values()
+    assert all(0 < job["timeout-minutes"] <= 120 for job in timed)
     assert "apps/" not in "".join(_commands(job) for job in CI.values())
+
+
+def test_a_release_of_the_app_never_reaches_pypi():
+    events, jobs = _read("desktop-release.yml")
+    patterns = events["push"]["tags"]
+    assert _starts("desktop-v1.0.0", patterns)
+    assert not _starts("v1.0.0", patterns)
+    everything = str(jobs) + str(_read("desktop-build.yml"))
+    assert not re.search(r"pypi|twine|id-token", everything, re.IGNORECASE)
+    # Started by hand, it builds and publishes nothing.
+    writers = [name for name, job in jobs.items() if "write" in str(job.get("permissions"))]
+    assert writers == ["publish"]
+    assert jobs["publish"]["if"] == "github.event_name == 'push'"
+    assert _needs(jobs["publish"]) == {"collect"}
+    assert _needs(jobs["collect"]) == {"build"}
+    assert _needs(jobs["build"]) == {"check"}
+    assert "--prerelease" in _commands(jobs["publish"])
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash there may be the one of WSL")
