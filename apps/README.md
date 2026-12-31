@@ -38,6 +38,9 @@ releases page whose SHA-256 is the one in `SHA256SUMS.txt`.
 - macOS: try to open it once, then **System Settings > Privacy & Security > Open Anyway**.
 - Linux: `chmod +x PolAnon-Desktop-*.AppImage`.
 
+The first start may take half a minute, while the system's antivirus reads the new files. Later ones take
+a few seconds.
+
 The installer and the program send nothing anywhere and look for no updates. The program keeps no settings
 and leaves nothing behind but what the section on your data below says.
 
