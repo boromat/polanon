@@ -193,6 +193,8 @@ def test_passes(): pass
         ("pl_core_news_md is not installed", ["mypy"], "linux", True),
         ("POSIX file modes", [], "linux", True),
         ("Node.js is not on the PATH", ["model", "mypy", "workflows"], "win32", True),
+        ("FastPDN is not exported here", [], "linux", False),
+        ("FastPDN is not exported here", ["mypy"], "win32", False),
     ],
 )
 def test_a449_a_skip_nobody_allowed_stops_the_job(tmp_path, reason, left_out, system, stops):

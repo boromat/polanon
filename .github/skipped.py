@@ -37,6 +37,11 @@ WINDOWS = {
 }
 
 
+#: What no job has. FastPDN is not downloaded: its runtime reads a model made on the spot, and the
+#: one test of what its real tokenizer returns runs where the model is exported.
+NOWHERE = {"FastPDN is not exported here"}
+
+
 def skipped(report: Path) -> list[tuple[str, str]]:
     """Return the test, or the whole file of tests, and the reason of everything skipped."""
     found = []
@@ -52,7 +57,7 @@ def skipped(report: Path) -> list[tuple[str, str]]:
 
 def problems(report: Path, left_out: list[str], system: str) -> list[str]:
     """Return every skipped test whose reason is not one of those allowed on this system."""
-    allowed = set(WINDOWS) if system == "win32" else set()
+    allowed = NOWHERE | (WINDOWS if system == "win32" else set())
     for name in left_out:
         allowed |= LEFT_OUT[name]
     return [f"{test}: {reason}" for test, reason in skipped(report) if reason not in allowed]
