@@ -71,6 +71,15 @@ examples need Node.js. `tests/test_documentation.py` compares the table with wha
 - `README.md` is English and `README.pl.md` is its Polish translation: a change to one is made to
   the other in the same commit. A Polish translation can be rough; the maintainer will polish it.
 
+## The apps
+
+`apps/` holds PolAnon Desktop and the interface the apps share; `apps/README.md` says how to run and
+test them. `apps/` is licensed under GPL-3.0, the engine in `polanon/` under MIT. A contribution to
+`apps/` needs your written agreement, in the pull request, that the author may also release it under
+other terms: "I agree that BoroMat may also release this contribution under other terms." Without it
+the change is not merged. The engine never imports anything from `apps/`, and neither of its packages
+holds a file from there.
+
 ## Changes written with AI tools
 
 Welcome, on the same terms as any other change. Say in the pull request that an AI tool wrote or

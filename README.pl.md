@@ -1924,4 +1924,5 @@ Mile widziane są zgłoszenia błędów i przeoczonych wartości oraz nowe detek
 przemycenie oryginalnej wartości przez maskowanie to problem bezpieczeństwa: zgłoś go prywatnie, tak
 jak opisuje [SECURITY.md](https://github.com/boromat/polanon/blob/main/SECURITY.md).
 
-Licencja MIT.
+Licencja MIT, poza aplikacjami w katalogu [`apps/`](https://github.com/boromat/polanon/tree/main/apps), które są na GPL-3.0. Nazwa
+i logo PolAnon nie są objęte licencjami kodu.

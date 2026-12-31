@@ -1869,4 +1869,5 @@ Bug reports, missed values and new detectors are welcome: see
 masking is a security report, made privately as [SECURITY.md](https://github.com/boromat/polanon/blob/main/SECURITY.md)
 describes.
 
-MIT licensed.
+MIT licensed, but for the apps in [`apps/`](https://github.com/boromat/polanon/tree/main/apps), which are GPL-3.0. The name and
+logo PolAnon are not covered by the code licences.
