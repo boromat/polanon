@@ -13,6 +13,7 @@ and on every code point between two words and inside one, with no difference.
 """
 
 import json
+import re
 import sys
 import threading
 import types
@@ -219,6 +220,54 @@ def test_a_token_the_text_does_not_have_is_an_error_rather_than_a_wrong_place():
     for ids in ([4, 5], [4, 7, 7], [4, 7, UNKNOWN]):
         with pytest.raises(RuntimeError, match="a token the text does not have at character"):
             place("Jan z", ids)
+
+
+#: A vocabulary of words: a later piece of a word says so, and a word it lacks is one token.
+WORDS = ["[UNK]", "Jan", "Kowal", "##ski", "z", "Gdyni", ","]
+
+
+def read_words(text):
+    """The ids of `text` by a vocabulary of words: a word is its letters, or one other sign."""
+    ids = []
+    for word in re.findall(r"\w+|[^\w\s]", text):
+        ids.extend([2, 3] if word == "Kowalski" else [WORDS.index(word) if word in WORDS else 0])
+    return ids
+
+
+def place_words(text, ids):
+    return fp.placed(
+        text,
+        ids,
+        token_of=WORDS.__getitem__,
+        keeps=lambda char: not char.isspace(),
+        unknown_id=0,
+        word_end="",
+        later_piece="##",
+        read=read_words,
+    )
+
+
+def test_a_word_the_vocabulary_lacks_is_one_token_as_long_as_the_word():
+    text = "Jan Kowalski, mieszkaniec  Gdyni [UNK] z nikąd"
+    places = place_words(text, read_words(text))
+    assert [text[start:end] for start, end in places] == [
+        "Jan",
+        "Kowal",
+        "ski",
+        ",",
+        "mieszkaniec",
+        "Gdyni",
+        # The unknown token's name is three words to a vocabulary that reads sign by sign.
+        "[",
+        "UNK",
+        "]",
+        "z",
+        "nikąd",
+    ]
+    assert place_words("nikt", [0]) == [(0, 4)]
+    for ids in ([1, 0], [1, 0, 1], [1, 4]):
+        with pytest.raises(RuntimeError, match="a token the text does not have at character"):
+            place_words("Jan nikt" if len(ids) > 2 else "Jan", ids)
 
 
 class Encoding:

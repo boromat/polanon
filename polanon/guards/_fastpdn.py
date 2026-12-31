@@ -213,14 +213,21 @@ def placed(
     keeps: Callable[[str], bool],
     unknown_id: int,
     word_end: str,
+    later_piece: str = "",
+    read: Callable[[str], Sequence[int]] | None = None,
 ) -> list[tuple[int, int]]:
     """Where in `text` each of its tokens stands, as `tokenizers` below 1.0 reports it.
 
-    A token is the characters it was made of, with `word_end` after them when it ends a word, and
-    the tokenizer leaves a character of the text as it is or drops it: white space, and what
-    `keeps` says no to. So the tokens are found by walking the text. The unknown token stands for
-    one character, or for its own name written in the text. A dropped character inside a token
-    is within its place, one between two tokens is in neither.
+    A token is the characters it was made of, with `word_end` after them when it ends a word or
+    `later_piece` before them when it goes on one, and the tokenizer leaves a character of the
+    text as it is or drops it: white space, and what `keeps` says no to. So the tokens are found
+    by walking the text. The unknown token stands for one character, or for its own name written
+    in the text. A dropped character inside a token is within its place, one between two tokens
+    is in neither.
+
+    A vocabulary of words has the unknown token for a whole word, and how long the word is the
+    tokens do not say. With `read`, which gives the ids of a piece of text, the word ends at the
+    first place from which the rest of the text reads as the tokens after it.
 
     Raises:
         RuntimeError: when a token is not what the text has next, which no text should cause.
@@ -228,15 +235,32 @@ def placed(
     unknown = token_of(unknown_id) or ""
     found = []
     at = 0
-    for token_id in ids:
+    for index, token_id in enumerate(ids):
         token = token_of(token_id) or ""
         if token_id == unknown_id:
             while at < len(text) and not keeps(text[at]):
                 at += 1
-            if not (unknown and text.startswith(unknown, at)):
+            if read is not None:
+                after = list(ids[index + 1 :])
+                end = next(
+                    (
+                        end
+                        for end in range(at + 1, len(text) + 1)
+                        if list(read(text[end:])) == after
+                    ),
+                    0,
+                )
+                if end:
+                    found.append((at, end))
+                    at = end
+                    continue
+                token = ""
+            elif not (unknown and text.startswith(unknown, at)):
                 token = text[at : at + 1]
         elif word_end and len(token) > len(word_end) and token.endswith(word_end):
             token = token[: -len(word_end)]
+        elif later_piece and len(token) > len(later_piece) and token.startswith(later_piece):
+            token = token[len(later_piece) :]
         start = -1
         for char in token:
             while at < len(text) and not keeps(text[at]):
@@ -254,6 +278,10 @@ def placed(
             'its tokens cannot be placed; pip install "tokenizers<1" places them itself'
         )
     return found
+
+
+#: The models of `tokenizers` whose unknown token is a whole word.
+_VOCABULARIES_OF_WORDS = frozenset({"WordLevel", "WordPiece"})
 
 
 class _Legacy:
@@ -291,6 +319,10 @@ class _Compiled:
         self._compiled = tokenizer.compile()
         self.token_of: Callable[[int], str | None] = self._compiled.id_to_token
         self._word_end = getattr(tokenizer.model, "end_of_word_suffix", None) or ""
+        self._later_piece = getattr(tokenizer.model, "continuing_subword_prefix", None) or ""
+        # FastPDN's vocabulary is of pieces, and a character it lacks is the unknown token. One
+        # of words has that token for a word, so the word's end is asked of the tokenizer.
+        self._of_words = type(tokenizer.model).__name__ in _VOCABULARIES_OF_WORDS
         self._unknown_id = unknown_id
         self._pad_id = pad_id
         self._stride = stride
@@ -329,6 +361,8 @@ class _Compiled:
             keeps=self._keeps,
             unknown_id=self._unknown_id,
             word_end=self._word_end,
+            later_piece=self._later_piece,
+            read=self._ids if self._of_words else None,
         )
         before, after = len(self._before), len(self._after)
         spans = windows(len(ids), self._room, self._stride)
@@ -385,7 +419,7 @@ class FastPDN:
         # A BPE model remembers how it cut up to 10,000 words, for as long as the process runs: the
         # surnames of every text. spaCy's words are forgotten after each, so these are not kept.
         resize = getattr(getattr(tokenizer, "model", None), "_resize_cache", None)
-        if resize is not None:  # tokenizers before 0.21 has no way to turn it off
+        if resize is not None:  # tokenizers before 0.21 and from 1.0 on has no such switch
             resize(0)
         max_length, stride = int(config["max_length"]), int(config["stride"])
         pad_id = int(config["pad_id"])

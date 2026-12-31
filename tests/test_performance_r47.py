@@ -271,8 +271,9 @@ def test_a221_the_tokenizer_of_fastpdn_is_told_to_keep_no_words(tmp_path, monkey
     monkeypatch.setattr(tokenizers, "Tokenizer", Loader)
     _fastpdn.FastPDN(tmp_path)
     assert sizes == [0]
-    # And the real one has it, from the release the module names on.
-    if tuple(map(int, tokenizers.__version__.split(".")[:2])) >= (0, 21):
+    # And the real one has it, from the release the module names on to the last before 1.0. From
+    # 1.0 on a tokenizer is compiled before it reads, and the library has no such switch.
+    if (0, 21) <= tuple(map(int, tokenizers.__version__.split(".")[:2])) < (1, 0):
         assert hasattr(model, "_resize_cache")
 
 

@@ -115,6 +115,37 @@ def test_a_text_longer_than_the_model_reads_is_cut_into_chunks_and_read_to_its_e
     )
 
 
+def test_a_vocabulary_whose_later_pieces_are_marked_is_read_by_the_real_packages(exported):
+    """ "Janek" is "Jan" and "##ek", and a word the vocabulary lacks is one token of its length."""
+    words = ["[UNK]", "[PAD]", "Jan", "##ek", "mieszka", "Gdynia"]
+    tokenizer = tokenizers.Tokenizer(
+        tokenizers.models.WordPiece(
+            {word: i for i, word in enumerate(words)},
+            unk_token="[UNK]",
+            continuing_subword_prefix="##",
+        )
+    )
+    tokenizer.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
+    tokenizer.save(str(exported / fp.TOKENIZER_FILE))
+    config = json.loads((exported / fp.CONFIG_FILE).read_text(encoding="utf-8"))
+    (exported / fp.CONFIG_FILE).write_text(
+        json.dumps({**config, "subword_prefix": "##"}), encoding="utf-8"
+    )
+    assert _found(fp.FastPDN(exported), "Janek mieszka gdzieś, Gdynia") == [
+        ("Janek", "nam_liv_person"),
+        ("Gdynia", "nam_loc_gpe_city"),
+    ]
+    text = "Janek mieszka nigdzie Gdynia Janek mieszka gdzieś, hen, Gdynia"
+    assert (
+        _found(fp.FastPDN(exported), text)
+        == [
+            ("Janek", "nam_liv_person"),
+            ("Gdynia", "nam_loc_gpe_city"),
+        ]
+        * 2
+    )
+
+
 class _TheTokenizer:
     """What the export asks of a tokenizer of transformers, around one of tokenizers' own."""
 
@@ -202,11 +233,11 @@ def test_the_export_writes_what_the_arbiter_reads_with_the_licence_beside_it(
 
 def test_the_export_keeps_the_mark_of_a_word_s_later_pieces(tools, tmp_path):
     """Without it the pieces "Kowal" and "##ski" would be read as two words."""
-    pieces = tokenizers.models.WordPiece(
-        {word: i for i, word in enumerate(WORDS)}, unk_token="[UNK]"
+    tools.tokenizer.backend_tokenizer.model = tokenizers.models.WordPiece(
+        {word: i for i, word in enumerate(WORDS)},
+        unk_token="[UNK]",
+        continuing_subword_prefix="##",
     )
-    pieces.continuing_subword_prefix = "##"
-    tools.tokenizer.backend_tokenizer.model = pieces
     assert export_command.main(["--dir", str(tmp_path)]) == 0
     assert (
         json.loads((tmp_path / fp.CONFIG_FILE).read_text(encoding="utf-8"))["subword_prefix"]

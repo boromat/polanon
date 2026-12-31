@@ -18,9 +18,10 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   releases cut, 512 tokens with 128 shared, pads the last one, and places each token by walking
   the text, asking the tokenizer which characters it drops. With 0.19 to 0.23 the library does
   all of this as before, and nothing changes. Under 0.23.3 and 1.0.0 the benchmarks give the
-  same numbers, 4,032 of 5,255 values masked whole on OpenPII's test part with 256 spans outside
+  same numbers, 4,144 of 5,255 values masked whole on OpenPII's test part with 301 spans outside
   the annotations and 1,502 of 1,557 on KPWr, and over those 5,323 texts FastPDN's 8,035
-  entities have the same place, category and score and the 7,159 masked spans are the same.
+  entities have the same place, category and score, the chunks are the same and so is every
+  masked text.
   With FastPDN's tokenizer alone, the chunks worked out here are those 0.23.3 returns, id for id
   and place for place, on the 13,613 texts of OpenPII's validation split and KPWr's test part,
   on long texts of up to 14 chunks, on texts of every length around the chunks' edges and on
@@ -30,7 +31,16 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   written against one without a space has another id for its last piece. No Latin letter and no
   punctuation mark of a Polish text is among them. The export, `python -m polanon.fastpdn`,
   needs transformers for its one run, and transformers installs the `tokenizers` it asks for,
-  0.23 today; the arbiter reads the export with either.
+  0.23 today; the arbiter reads the export with either. A vocabulary of whole words, where the
+  unknown token is a word and not a character, and one that marks a word's later pieces with a
+  prefix are read with 1.x as well; FastPDN's is neither.
+- **With `tokenizers` 1.x the arbiter's tokenizer remembers words, and nothing turns that off.**
+  Since 0.6.0 the arbiter tells the tokenizer to keep no words, so that the surnames of the
+  texts do not stay in the memory of the process. `tokenizers` 1.0.0 compiles a tokenizer
+  before it reads, the compiled one remembers the words it has read (9,000 words read before
+  take half the time of new ones, and a tokenizer compiled anew reads them as new), and the
+  library has no switch for it. A fresh install of `polanon[arbiter]` gets 1.x.
+  `pip install "tokenizers>=0.21,<1"` keeps the switch, and docs/THREAT_MODEL.md says so.
 
 ## [0.6.0] - 2026-12-28
 

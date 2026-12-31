@@ -133,7 +133,10 @@ tokens reach the provider, and puts the originals back into the answer, also whi
   masked is there as written. spaCy forgets the words of a text once it is read, or once every thread
   reading beside it is done; before spaCy 3.8 it keeps every word, as written, until the process
   ends. The arbiter's tokenizer keeps none, where the `tokenizers` package lets its cache be turned
-  off. Freed memory is not overwritten, so a dump may hold pieces of it for a while.
+  off: from 0.21 to 0.23. Before 0.21, and from 1.0 on, the package has no switch for it and
+  remembers words it has read, surnames among them, until the process ends;
+  `pip install "tokenizers>=0.21,<1"` is the way out. Freed memory is not overwritten, so a dump
+  may hold pieces of it for a while.
 - **How long masking takes.** A text read before is masked some fifteen times faster. In a
   service of your own whose users share one `Anonymizer`, the time tells one user whether another
   sent a text they can guess word for word. Pass `default_guards(cache_texts=0)` there. The gateway
