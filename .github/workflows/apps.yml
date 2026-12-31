@@ -6,9 +6,19 @@ name: Apps
 on:
   push:
     branches: [main]
-    paths: ["apps/**", "polanon/**", "pyproject.toml", ".github/workflows/apps.yml"]
+    paths:
+      - "apps/**"
+      - "polanon/**"
+      - "pyproject.toml"
+      - ".github/workflows/apps.yml"
+      - ".github/workflows/desktop-build.yml"
   pull_request:
-    paths: ["apps/**", "polanon/**", "pyproject.toml", ".github/workflows/apps.yml"]
+    paths:
+      - "apps/**"
+      - "polanon/**"
+      - "pyproject.toml"
+      - ".github/workflows/apps.yml"
+      - ".github/workflows/desktop-build.yml"
   workflow_dispatch:
 
 permissions:
@@ -73,3 +83,8 @@ jobs:
       # The whole suite in one run, as apps/README.md says to start it.
       - name: Test everything, the page in Chromium among it
         run: python -m pytest apps/desktop/tests
+
+  # The installers of a release, built and tried on every system, and published nowhere.
+  installers:
+    name: Installers
+    uses: ./.github/workflows/desktop-build.yml

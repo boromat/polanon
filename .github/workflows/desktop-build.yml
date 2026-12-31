@@ -1,0 +1,60 @@
+name: Build PolAnon Desktop
+
+# The installers of PolAnon Desktop, built and tried on every system they are for. apps.yml calls it
+# for a pull request and desktop-release.yml for a release, so what is released is built the way every
+# change was tested. It publishes nothing: the files are kept as artifacts of the run.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, extra: "[window]" }
+          - { name: macos-arm64, os: macos-latest, extra: "[window]" }
+          - { name: macos-x86_64, os: macos-15-intel, extra: "[window]" }
+          # The oldest Ubuntu there is a runner for: a program runs on the glibc it was built with and
+          # newer ones. Without the extra: its web view would have to bring GTK and WebKit along.
+          - { name: linux-x86_64, os: ubuntu-22.04, extra: "" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            apps/desktop/pyproject.toml
+            apps/desktop/packaging/requirements.txt
+
+      # The engine of this very commit and the app, installed and not linked, as a program holds them.
+      - name: Install
+        run: |
+          pip install ".[ner,docs,ocr]"
+          pip install "./apps/desktop${{ matrix.extra }}" -r apps/desktop/packaging/requirements.txt
+
+      - name: Build the program, try it, and make the files people download
+        run: python apps/desktop/packaging/build.py --package
+
+      - name: Try each of those files as a person would
+        run: python apps/desktop/packaging/smoke.py apps/desktop/dist/PolAnon-Desktop-*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: apps/desktop/dist/PolAnon-Desktop-*
+          if-no-files-found: error
+          compression-level: 0 # they are compressed already
+          retention-days: 7

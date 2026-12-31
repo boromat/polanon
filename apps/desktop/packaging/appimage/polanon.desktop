@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PolAnon
+Comment=Mask personal data on this computer, before an AI sees it
+Comment[pl]=Ukryj dane osobowe na tym komputerze, zanim zobaczy je AI
+Exec=AppRun
+Icon=polanon
+Terminal=true
+Categories=Office;
