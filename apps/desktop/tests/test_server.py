@@ -3,6 +3,8 @@
 import http.client
 import json
 import logging
+import os
+import signal
 import socket
 import subprocess
 import sys
@@ -12,7 +14,7 @@ import time
 import pytest
 from conftest import SECRETS
 
-from polanon_desktop import _connections, _language, window
+from polanon_desktop import _connections, _language, _workspace, window
 from polanon_desktop import server as module
 from polanon_desktop.__main__ import main
 from polanon_desktop.self_test import Client
@@ -24,7 +26,18 @@ from polanon_desktop.server import (
     Server,
 )
 
-JOBS = ("mask", "restore", "terms", "keep", "addFile", "removeFile", "getFile", "open")
+JOBS = (
+    "mask",
+    "restore",
+    "terms",
+    "keep",
+    "settle",
+    "clear",
+    "addFile",
+    "removeFile",
+    "getFile",
+    "open",
+)
 TEXT = json.dumps({"text": "Jan Kowalski"}).encode()
 
 
@@ -342,7 +355,7 @@ def test_the_page_opens_while_the_model_loads(engine, monkeypatch):
             calls.job("open")
         go.set()
         status = calls.open()
-    assert status["features"] == {"keep": True, "ner": True, "ocr": False}
+    assert status["features"] == {"keep": True, "clear": True, "ner": True, "ocr": False}
 
 
 def test_an_engine_that_does_not_load_is_said_to_have_failed():
@@ -366,6 +379,133 @@ def test_closing_deletes_the_files_and_frees_the_port(engine):
         socket.create_connection(("127.0.0.1", server.port), timeout=2).close()
 
 
+def abandoned(folder):
+    """What a run that was killed leaves: its directory, marked, and nobody's lock on it."""
+    left = folder / f"{_workspace.PREFIX}abc"
+    (left / "case").mkdir(parents=True)
+    (left / "case" / "source.txt").write_text("Jan Kowalski", encoding="utf-8")
+    (left / _workspace._LOCK).write_bytes(_workspace._MARKER)
+    return left
+
+
+def test_the_next_start_deletes_what_a_killed_one_left(engine, tmp_path):
+    left = abandoned(tmp_path / "tmp")
+    strange = tmp_path / "tmp" / f"{_workspace.PREFIX}notes"
+    strange.mkdir()
+    (strange / "moje.txt").write_text("x", encoding="utf-8")
+    with Server(load=lambda: engine):
+        assert not left.exists()
+        assert (strange / "moje.txt").exists(), "no mark of this program: not its to delete"
+
+
+def test_a_second_program_leaves_the_files_of_the_first(client, server, engine):
+    client.add_file("f1", "a.txt", b"Jan Kowalski")
+    with Server(load=lambda: engine):
+        assert client.get_file("f1") == b"<OSOBA_1>"
+    assert client.get_file("f1") == b"<OSOBA_1>"
+
+
+def test_closing_during_an_upload_leaves_nothing(engine):
+    server = Server(load=lambda: engine)
+    calls = Client(server)
+    calls.open()
+    folder = server._workspace.folder
+    head = (
+        f"POST /api/addFile HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\n"
+        f"{TOKEN_HEADER}: {server.token}\r\n{CASE_HEADER}: {calls.headers[CASE_HEADER]}\r\n"
+        f"{FILE_ID_HEADER}: f1\r\n{FILE_NAME_HEADER}: a.txt\r\nContent-Length: 999\r\n\r\nJan"
+    )
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as connection:
+        connection.sendall(head.encode())
+        until = time.monotonic() + 10
+        while not list(folder.rglob("upload-*")):
+            assert time.monotonic() < until
+            time.sleep(0.02)
+        started = time.monotonic()
+        server.close()
+        assert time.monotonic() - started < 5
+    assert not folder.exists()
+
+
+def test_after_closing_a_page_still_connected_is_told_so(engine):
+    server = Server(load=lambda: engine)
+    calls = Client(server)
+    calls.open()
+    server._closed = True
+    try:
+        for job in ("mask", "open"):
+            with pytest.raises(RuntimeError, match="closed"):
+                calls.job(job, text="x")
+    finally:
+        server._closed = False
+        server.close()
+
+
+def test_clearing_starts_the_labels_again(client):
+    client.add_file("f1", "a.txt", b"Anna Nowak")
+    client.job("terms", terms=["tulipan"])
+    state = client.job("clear")
+    assert (state["files"], state["terms"], state["kept"]) == ([], [], [])
+    assert client.job("restore", text="<OSOBA_1>") == [["<OSOBA_1>", None]]
+    assert client.job("mask", text="Jan Kowalski")["mapping"] == {"<OSOBA_1>": "Jan Kowalski"}
+
+
+def test_a_text_past_the_limit_gets_a_word_of_its_own(client):
+    with pytest.raises(RuntimeError, match="text_too_long"):
+        client.job("mask", text="x" * 200_001)
+
+
+# ---------- The default browser gets a ticket, not the token ----------
+
+
+def test_a_ticket_opens_the_page_once(server, client):
+    client.headers.clear()
+    url = server.browser_url()
+    assert server.token not in url
+    assert server.key not in url
+    place, _, ticket = url.partition("#")
+    status, _, page = client.request("GET", place.removeprefix(server.address))
+    assert status == 200
+    assert b"start.js" in page
+    assert client.request("GET", "/start/start.js")[0] == 200
+    given = client.job("enter", ticket=ticket)
+    assert given == {"page": f"/{server.key}/", "token": server.token}
+    with pytest.raises(RuntimeError, match="ticket"):
+        client.job("enter", ticket=ticket)
+
+
+def test_a_ticket_that_is_wrong_old_or_was_never_given(server, client, monkeypatch):
+    client.headers.clear()
+    for ticket in ("", "x", None, "ż"):
+        with pytest.raises(RuntimeError, match="ticket"):
+            client.job("enter", ticket=ticket)
+    monkeypatch.setattr(module, "TICKET_SECONDS", 0.0)
+    late = server.browser_url().partition("#")[2]
+    with pytest.raises(RuntimeError, match="ticket"):
+        client.job("enter", ticket=late)
+    foreign = {"Origin": "https://example.com"}
+    assert client.request("POST", "/api/enter", b"{}", foreign)[0] == 403
+    assert client.request("POST", "/api/enter", b"{" * 2000)[0] == 413
+
+
+def test_the_token_is_in_no_argument_of_the_browser(monkeypatch, rules):
+    opened, servers = [], []
+
+    def serve(**options):
+        servers.append(Server(load=lambda: rules, **options))
+        return servers[0]
+
+    monkeypatch.setattr("polanon_desktop.__main__.Server", serve)
+    monkeypatch.setattr("polanon_desktop.__main__._wait_for_a_signal", lambda stop: None)
+    monkeypatch.setattr("polanon_desktop.__main__._when_the_console_ends", lambda *a, **o: None)
+    monkeypatch.setattr("signal.signal", lambda *a: None)
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    assert main(["--browser"]) == 0
+    assert len(opened) == 1
+    assert servers[0].token not in opened[0]
+    assert servers[0].key not in opened[0]
+
+
 @pytest.mark.parametrize(
     ("address", "here"),
     [
@@ -384,13 +524,39 @@ def test_what_counts_as_another_computer(address, here):
     assert _connections._is_here(address) is here
 
 
+@pytest.mark.parametrize(
+    "look_up",
+    [
+        lambda: socket.gethostbyname("192.0.2.1"),
+        lambda: socket.gethostbyname_ex("192.0.2.1"),
+        lambda: socket.getaddrinfo("192.0.2.1", 80),
+    ],
+)
+def test_every_way_to_look_a_name_up_is_counted(look_up):
+    """An address for documentation is looked up without a question to any server."""
+    look_up()
+    assert _connections.count() == 1
+
+
+@pytest.mark.parametrize(
+    ("event", "arguments"),
+    [
+        ("socket.gethostbyaddr", ("192.0.2.1",)),
+        ("socket.getnameinfo", (("192.0.2.1", 80),)),
+        ("socket.sendmsg", (None, ("192.0.2.1", 80))),
+    ],
+)
+def test_the_ways_that_would_ask_a_server_are_watched(event, arguments):
+    _connections._hook(event, arguments)
+    assert _connections.count() == 1
+
+
 def test_the_count_goes_up_for_a_connection_that_leaves(client):
     before = _connections.count()
     assert client.request("GET", "/api/status")[1]["X-PolAnon-Connections"] == str(before)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as one:
         one.connect(("192.0.2.1", 9))  # an address for documentation; nothing is sent
     assert _connections.count() == before + 1
-    _connections._state["count"] = before
 
 
 # ---------- The program ----------
@@ -439,26 +605,51 @@ def test_without_a_window_it_prints_its_address_and_serves():
             program.terminate()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
-def test_a_program_told_to_stop_deletes_its_files(tmp_path):
-    import os
-    import signal
+def started(folder):
+    """The app as a program of its own, with a file in its case and its temporary files in `folder`.
 
-    with subprocess.Popen(
+    On Windows it gets a group of its own, or Ctrl+Break would reach the tests as well.
+    """
+    names = ("TMPDIR", "TEMP", "TMP")
+    program = subprocess.Popen(
         [sys.executable, "-m", "polanon_desktop", "--no-window"],
         stdout=subprocess.PIPE,
         encoding="utf-8",
-        env={**os.environ, "TMPDIR": str(tmp_path)},
-    ) as program:
-        place, _, token = program.stdout.readline().strip().partition("#")
-        calls = Client.__new__(Client)
-        calls.host, calls.headers = place.split("/")[2], {TOKEN_HEADER: token}
-        calls.open()
-        calls.add_file("f1", "a.txt", b"Jan Kowalski")
-        assert list(tmp_path.glob("polanon-desktop-*"))
-        program.send_signal(signal.SIGTERM)
+        env={**os.environ, **dict.fromkeys(names, str(folder))},
+        creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+    )
+    place, _, token = program.stdout.readline().strip().partition("#")
+    calls = Client.__new__(Client)
+    calls.host, calls.headers = place.split("/")[2], {TOKEN_HEADER: token}
+    calls.open()
+    calls.add_file("f1", "a.txt", b"Jan Kowalski")
+    assert [path.name for path in folder.rglob("source.txt")] == ["source.txt"]
+    return program
+
+
+@pytest.mark.parametrize(
+    "name", ["CTRL_BREAK_EVENT"] if sys.platform == "win32" else ["SIGTERM", "SIGINT"]
+)
+def test_a_program_told_to_stop_deletes_its_files(tmp_path, name):
+    folder = tmp_path / "own"
+    folder.mkdir()
+    with started(folder) as program:
+        program.send_signal(getattr(signal, name))
         assert program.wait(30) == 0
-    assert not list(tmp_path.glob("polanon-desktop-*"))
+    assert list(folder.glob("polanon-desktop-*")) == []
+
+
+def test_what_a_killed_program_leaves_the_next_one_deletes(tmp_path):
+    folder = tmp_path / "own"
+    folder.mkdir()
+    with started(folder) as program:
+        _workspace.sweep(folder)
+        assert list(folder.rglob("source.txt")), "it is alive: its files are not to be touched"
+        program.kill()
+        program.wait(30)
+    assert list(folder.rglob("source.txt")), "nobody can clean up after a kill at once"
+    _workspace.sweep(folder)
+    assert list(folder.glob("polanon-desktop-*")) == []
 
 
 @pytest.mark.parametrize(
@@ -478,6 +669,7 @@ def test_a_window_where_there_is_one_and_the_browser_elsewhere(
         "polanon_desktop.__main__.Server", lambda **o: Server(load=lambda: rules, **o)
     )
     monkeypatch.setattr("polanon_desktop.__main__._wait_for_a_signal", lambda stop: None)
+    monkeypatch.setattr("polanon_desktop.__main__._when_the_console_ends", lambda *a, **o: None)
     monkeypatch.setattr("signal.signal", lambda *a: None)
     monkeypatch.setattr(window, "available", lambda: installed)
     monkeypatch.setattr(window, "show", lambda url: shown.append("window") or opens)

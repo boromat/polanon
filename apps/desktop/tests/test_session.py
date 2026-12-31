@@ -2,7 +2,9 @@
 
 import html
 import io
+import random
 import threading
+import time
 import zipfile
 
 import pytest
@@ -87,12 +89,12 @@ def test_a_model_that_does_not_load_is_no_reason_not_to_start(monkeypatch):
 @pytest.mark.parametrize(
     ("name", "out"),
     [
-        ("umowa.docx", "umowa.docx"),
-        ("klienci.xlsx", "klienci.xlsx"),
-        ("pismo.pdf", "pismo.txt"),
-        ("lista.csv", "lista.csv"),
-        ("dane.json", "dane.json"),
-        ("notatka.txt", "notatka.txt"),
+        ("umowa.docx", "umowa (zamaskowany).docx"),
+        ("klienci.xlsx", "klienci (zamaskowany).xlsx"),
+        ("pismo.pdf", "pismo (zamaskowany).txt"),
+        ("lista.csv", "lista (zamaskowany).csv"),
+        ("dane.json", "dane (zamaskowany).json"),
+        ("notatka.txt", "notatka (zamaskowany).txt"),
     ],
 )
 def test_every_kind_of_file_is_masked(session, add, samples, name, out):
@@ -150,7 +152,7 @@ def test_removing_a_file_forgets_it(session, add):
     assert second["preview"] == "<OSOBA_2>"
     folder = session.masked_file(first["id"]).parent
     left = session.remove_file(first["id"])["files"]
-    assert [entry["preview"] for entry in left] == ["<OSOBA_1>"]
+    assert [entry["preview"] for entry in left] == ["<OSOBA_2>"], "the label does not move up"
     assert not folder.exists()
     assert session.masked_file(first["id"]) is None
     assert "Anna Nowak" not in session.mask("x")["mapping"].values()
@@ -186,7 +188,7 @@ def test_a_scan_is_read_where_ocr_is(session, add, monkeypatch):
     monkeypatch.setattr("polanon.docs.ocr.ocr_available", lambda: True)
     monkeypatch.setattr("polanon.docs.ocr.ocr_image", lambda path: "Jan Kowalski, tel. 600 100 200")
     entry = add("skan.jpg", b"a picture")
-    assert (entry["error"], entry["out"]) == ("", "skan.txt")
+    assert (entry["error"], entry["out"]) == ("", "skan (zamaskowany).txt")
     assert entry["preview"] == "<OSOBA_1>, tel. <TELEFON_1>"
 
 
@@ -227,6 +229,221 @@ def test_no_name_leads_out_of_the_directory(session, add, name):
 @pytest.mark.parametrize("name", ["", "..", ".", "...", "///"])
 def test_a_file_without_a_name_gets_one(session, add, name):
     assert add(name, "x")["name"] == "plik"
+
+
+# ---------- One register of labels for the whole case ----------
+
+
+def test_an_answer_to_a_text_copied_earlier_comes_back_right(session, add):
+    copied = session.mask("Klient Jan Kowalski prosi o zwrot.")["masked"]
+    assert copied == "Klient <OSOBA_1> prosi o zwrot."
+    add("a.txt", "Klientka Anna Nowak.")
+    session.mask("Pani Maria Zielińska i Jan Kowalski proszą o zwrot.")
+    assert answer(session, "Zwrot dla <OSOBA_1> zatwierdzony.") == (
+        "Zwrot dla Jan Kowalski zatwierdzony."
+    )
+
+
+PEOPLE = ["Jan Kowalski", "Anna Nowak", "Piotr Wiśniewski", "Maria Zielińska", "Tomasz Wróbel"]
+SENTENCES = [
+    "Klient {} prosi o zwrot.",
+    "Klient: {}, tel. 600 100 20{}.",
+    "Wniosek złożyła osoba: {}.",
+    "Spotkanie w Gdańsku, obecny {}.",
+    "Kod tulipan dla: {}.",
+]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_no_label_ever_changes_its_value(rules, add, seed):
+    """Whatever a person does in a case, in any order."""
+    pick = random.Random(seed)  # noqa: S311 - the test needs the same order again, not a secret
+    promised = {}
+
+    def text():
+        return " ".join(
+            pick.choice(SENTENCES).format(pick.choice(PEOPLE), pick.randrange(10))
+            for _ in range(pick.randrange(4))
+        )
+
+    with Session(rules) as case:
+        ids = []
+        for _ in range(25):
+            step = pick.choice(["type", "type", "edit", "add", "add", "remove", "hide", "keep"])
+            if step == "type":
+                case.mask(text())
+            elif step == "edit":
+                case.mask(case._text[: pick.randrange(len(case._text) + 1)])
+            elif step == "add":
+                ids.append(add(f"{pick.choice(PEOPLE)}.txt", text(), into=case)["id"])
+            elif step == "remove" and ids:
+                case.remove_file(ids.pop(pick.randrange(len(ids))))
+            elif step == "hide":
+                case.set_terms(pick.sample(["tulipan", "zwrot", "Kowalski", "Gdańsku"], 2))
+            elif step == "keep":
+                case.set_kept(pick.sample(["tulipan", "Gdańsk", "Nowak"], 1))
+            result = case.mask(case._text)
+            shown = result["masked"] + "".join(
+                whole(case.masked_file(entry["id"])) + entry["preview"]
+                for entry in case.files()["files"]
+                if not entry["error"]
+            )
+            assert answer(case, result["masked"]) == case._text
+            for match in module._TOKEN.finditer(shown):
+                token = match.group()
+                assert promised.setdefault(token, answer(case, token)) != token
+            for token, value in promised.items():
+                assert answer(case, token) == value, (seed, token)
+
+
+def test_a_value_found_again_gets_its_own_label_back(session):
+    session.set_terms(["tulipan"])
+    first = session.mask("Kod: tulipan.")["masked"]
+    session.set_terms(["wrzos"])
+    assert session.mask("Kod: tulipan, wrzos.")["masked"] != first
+    session.set_terms(["wrzos", "tulipan"])
+    assert session.mask("Kod: tulipan.")["masked"] == first
+
+
+def test_the_beginning_of_a_name_being_typed_is_no_name_to_look_for(rules, add):
+    with Session(rules) as case:
+        add("a.txt", "Podpisano: Nowa umowa.", into=case)
+        for text in ("Anna Nowa", "Anna Nowak", "Anna Nowak dzwoni."):
+            out = case.mask(text)
+        assert list(out["mapping"].values()) == ["Anna Nowak"]
+        assert case.files()["files"][0]["preview"] == "Podpisano: Nowa umowa."
+
+
+def test_a_name_the_text_gives_away_is_masked_in_a_file_added_before(rules, add):
+    with Session(rules) as case:
+        entry = add("a.txt", "Dzwonił Brzęczyszczykiewicz.", into=case)
+        assert not entry["changed"]
+        assert "Brzęcz" in whole(case.masked_file(entry["id"]))
+        assert case.mask("Klient: pan Adam Brzęczyszczykiewicz.")["settle"]
+        after = case.settle()["files"][0]
+        assert "Brzęcz" not in after["preview"]
+        assert after["changed"], "the person has a copy with the name in it"
+        assert "Brzęcz" not in whole(case.masked_file(entry["id"]))
+        assert not case.files()["files"][0]["changed"]
+        assert not case.mask("Klient: pan Adam Brzęczyszczykiewicz.")["settle"]
+        # Typing the next text must not put the name back into the file.
+        case.mask("")
+        assert "Brzęcz" not in whole(case.masked_file(entry["id"]))
+
+
+def test_a_copy_is_brought_up_to_date_before_it_is_given_out(rules, add):
+    with Session(rules) as case:
+        entry = add("a.txt", "Dzwonił Brzęczyszczykiewicz.", into=case)
+        case.mask("Klient: pan Adam Brzęczyszczykiewicz.")
+        assert "Brzęcz" not in whole(case.masked_file(entry["id"]))
+
+
+# ---------- The name of a file ----------
+
+
+@pytest.mark.parametrize(
+    ("name", "out"),
+    [
+        ("Umowa Jan Kowalski 50810112354.txt", "Umowa OSOBA_1 PESEL_1 (zamaskowany).txt"),
+        ("Umowa_Jan_Kowalski.txt", "Umowa OSOBA_1 (zamaskowany).txt"),
+        ("umowa-Jana-Kowalskiego.txt", "umowa OSOBA_1 (zamaskowany).txt"),
+        ("umowa_2024_v2.txt", "umowa_2024_v2 (zamaskowany).txt"),
+        ("Kowalski.txt", "OSOBA_1 (zamaskowany).txt"),
+    ],
+)
+def test_the_name_of_a_file_is_masked_with_the_same_labels(session, add, name, out):
+    entry = add(name, "Zleceniobiorca: Jan Kowalski, PESEL 50810112354.")
+    assert (entry["name"], entry["out"]) == (name, out)
+    assert entry["preview"] == "Zleceniobiorca: <OSOBA_1>, PESEL <PESEL_1>."
+
+
+def test_a_name_known_later_is_masked_in_the_name_of_a_file(rules, add):
+    with Session(rules) as case:
+        entry = add("Brzęczyszczykiewicz.txt", "Pogoda.", into=case)
+        assert "Brzęcz" in entry["out"]
+        case.mask("Klient: pan Adam Brzęczyszczykiewicz.")
+        assert case.files()["files"][0]["out"] == "OSOBA_1 (zamaskowany).txt"
+
+
+def test_the_mark_is_in_the_language_of_the_page(rules, add):
+    with Session(rules, language="en") as case:
+        assert add("note.txt", "x", into=case)["out"] == "note (masked).txt"
+
+
+# ---------- Limits ----------
+
+
+def test_a_text_past_the_limit_is_refused(rules):
+    with Session(rules) as case:
+        case.mask("x" * module.MAX_TEXT_CHARS)
+        with pytest.raises(module.TextTooLongError):
+            case.mask("x" * (module.MAX_TEXT_CHARS + 1))
+
+
+def test_a_file_with_too_much_text_says_so(rules, add, monkeypatch, samples):
+    monkeypatch.setattr(module, "MAX_FILE_CHARS", 100)
+    with Session(rules) as case:
+        assert add("a.txt", "Jan Kowalski. " * 10, into=case)["error"] == "too_much_text"
+        umowa = (samples / "umowa.docx").read_bytes()
+        assert add("umowa.docx", umowa, into=case)["error"] == "too_much_text"
+        assert add("b.txt", "Jan Kowalski", into=case)["error"] == ""
+
+
+def test_words_past_the_limit_are_named(rules):
+    words = [f"słowo{number}" for number in range(module.MAX_TERMS + 1)]
+    with Session(rules) as case:
+        state = case.set_terms(words)
+        assert (len(state["terms"]), state["dropped"]) == (module.MAX_TERMS, [words[-1]])
+        assert case.set_terms(words[:3])["dropped"] == []
+
+
+def test_a_word_past_the_limit_is_not_uncovered_and_says_why(session, monkeypatch):
+    monkeypatch.setattr(module, "MAX_TERMS", 1)
+    session.mask("Spotkanie w Gdańsku, potem w Warszawie.")
+    state = session.set_kept(["Gdańsk", "Warszawa"])
+    assert state["kept"] == ["Gdańsk"]
+    assert state["refused"] == [{"word": "Warszawa", "reason": "too_many"}]
+
+
+# ---------- Closing ----------
+
+
+@pytest.mark.parametrize("job", ["text", "file"])
+def test_closing_does_not_wait_for_a_job(rules, monkeypatch, job):
+    started, go = threading.Event(), threading.Event()
+    real = module.Anonymizer.anonymize_sync
+
+    def slowly(self, *arguments):
+        started.set()
+        go.wait(30)
+        return real(self, *arguments)
+
+    case = Session(rules)
+    ended = []
+
+    def work():
+        try:
+            if job == "text":
+                case.mask("Jan Kowalski")
+            else:
+                upload = case.upload_path()
+                upload.write_bytes(b"Jan Kowalski")
+                case.add_file("f1", "a.txt", upload)
+        except module.SessionClosedError:
+            ended.append("closed")
+
+    monkeypatch.setattr(module.Anonymizer, "anonymize_sync", slowly)
+    thread = threading.Thread(target=work)
+    thread.start()
+    assert started.wait(20)
+    before = time.monotonic()
+    case.close()
+    assert time.monotonic() - before < 8
+    assert not case.folder.exists()
+    go.set()
+    thread.join(30)
+    assert ended == ["closed"]
+    assert not case.folder.exists()
 
 
 def test_an_id_that_is_no_id_is_refused(session):

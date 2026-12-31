@@ -1,6 +1,7 @@
 """An engine and a server for the tests, and invented files to feed them."""
 
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,22 @@ SECRETS = ["Kowalski", "50810112354", "jan.kowalski@example.com", "600 100 200",
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _count_connections():
+def _watch_connections():
     _connections.watch()
+
+
+@pytest.fixture(autouse=True)
+def _own_count():
+    """The count is one for the process: what one test connects to is not the next one's."""
+    _connections._state["count"] = 0
+
+
+@pytest.fixture(autouse=True)
+def _own_temporary_files(tmp_path, monkeypatch):
+    """A test must neither find nor sweep the files of an app that runs on this computer."""
+    folder = tmp_path / "tmp"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
 
 
 @pytest.fixture(scope="session")

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import os
+import platform
 import signal
 import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from polanon_desktop import _connections, _language, window
@@ -50,6 +52,32 @@ def _wait_for_a_signal(stop: threading.Event) -> None:
         pass
 
 
+def _when_the_console_ends(close: Callable[[], None], *, also_ctrl_c: bool) -> None:
+    """On Windows, delete the files when Ctrl+Break is pressed or the console is closed.
+
+    Python's own handlers run between two instructions of the main thread, and a window keeps that
+    thread away from Python until it is closed. Windows calls this one on a thread of its own.
+    """
+    if platform.system() != "Windows":
+        return
+    import ctypes
+
+    library: Any = ctypes  # the parts for Windows are there on Windows alone
+
+    def handler(event: int) -> bool:
+        if event == 0 and not also_ctrl_c:  # CTRL_C_EVENT, which Python hands on
+            return False
+        close()
+        os._exit(0)
+
+    _kept_alive.append(library.WINFUNCTYPE(library.c_int, library.c_ulong)(handler))
+    library.windll.kernel32.SetConsoleCtrlHandler(_kept_alive[-1], True)
+
+
+#: Windows holds no reference to the function it was given.
+_kept_alive: list[Any] = []
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run the app until its window is closed, or until Ctrl+C where there is none."""
     options = _parser().parse_args(arguments)
@@ -68,20 +96,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
     with Server(language=language) as server:
         # However the program ends, the files of the case go with it.
         atexit.register(server.close)
+        windowed = not (options.no_window or options.browser) and window.available()
+        _when_the_console_ends(server.close, also_ctrl_c=windowed)
         if options.no_window:
             signal.signal(signal.SIGINT, on_signal)
             signal.signal(signal.SIGTERM, on_signal)
             _say(server.url)
             _wait_for_a_signal(stop)
             return 0
-        if not options.browser and window.available():
+        if windowed:
             # A signal ends the wait below only; while the window is open, it closes the program.
             signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(0))
             if window.show(server.url):
                 return 0
         signal.signal(signal.SIGINT, on_signal)
         signal.signal(signal.SIGTERM, on_signal)
-        window.show_in_browser(server.url)
+        window.show_in_browser(server.browser_url())
         _say(
             "PolAnon działa w przeglądarce. Ctrl+C kończy pracę i usuwa pliki."
             if language == "pl"

@@ -3,16 +3,26 @@
 // It has the interface tool.js expects, a Web Worker's: the same jobs come in through postMessage
 // and the same messages go out through onmessage. Jobs run one after another, as in a worker.
 //
-// The secret of the run is in the fragment of the address, which a browser never sends anywhere. It
-// goes with every call in a header, so no other page or program can use the server.
+// The secret of the run comes in the fragment of the address, which a browser never sends anywhere, or
+// from the page that let the default browser in. It is taken off the address at once, so that no history
+// keeps it, and stays in the storage of this tab, so that the page can be loaded again. It goes with
+// every call in a header, so no other page or program can use the server.
 (function () {
   "use strict";
 
   var MB = 1024 * 1024;
 
+  function takeToken() {
+    var given = location.hash.slice(1);
+    if (!given) return sessionStorage.getItem("polanon-token") || "";
+    sessionStorage.setItem("polanon-token", given);
+    history.replaceState(null, "", location.pathname);
+    return given;
+  }
+
   function HttpEngine() {
     var self = this;
-    var token = location.hash.slice(1);
+    var token = takeToken();
     var caseId = "";
     var foreign = 0;
     var over = false;
@@ -40,11 +50,16 @@
           redirect: "error", referrerPolicy: "no-referrer"
         });
       } catch (error) {
-        stop("gone");
+        // Before the first answer the program did not start; after it, somebody closed it.
+        stop(caseId ? "closed" : "failed");
         return null;
       }
       // What the program itself counted; the page adds the requests of the browser.
       foreign = Number(answer.headers.get("X-PolAnon-Connections")) || 0;
+      if (answer.status === 503 && (await answer.clone().json()).error === "closed") {
+        stop("closed");
+        return null;
+      }
       if (answer.status === 409 && (await answer.clone().json()).error === "replaced") {
         stop("replaced");
         return null;
@@ -83,6 +98,8 @@
         answer = await post("terms", { terms: job.terms || [] });
       } else if (job.type === "keep") {
         answer = await post("keep", { words: job.words || [] });
+      } else if (job.type === "settle" || job.type === "clear") {
+        answer = await post(job.type, {});
       } else if (job.type === "removeFile" || job.type === "getFile") {
         answer = await post(job.type, { fid: String(job.fid) });
       } else if (job.type === "addFile") {
@@ -126,14 +143,18 @@
     create: function () { return new HttpEngine(); },
     maxFiles: 50,
     maxFileBytes: 100 * MB,
+    maxText: 200000,  // MAX_TEXT_CHARS of session.py
+    typingPause: 350,
     strings: {
       pl: {
+        clear: "Wyczyść wszystko",
         loading: "Uruchamianie PolAnon na tym komputerze…",
         ready: "PolAnon {v} działa na tym komputerze",
         failed: "PolAnon przestał działać. Zamknij to okno i uruchom program jeszcze raz.",
         private: "Działa na tym komputerze · połączenia z innymi serwerami: {n}",
         dropHint: "Word, Excel, PDF z tekstem, CSV, TXT, JSON · do 50 plików po 100 MB",
         dropHintOcr: "Word, Excel, PDF, CSV, TXT, JSON, skany i zdjęcia · do 50 plików po 100 MB",
+        asText: "do pobrania jako „{name}”",
         waiting: "Wynik pojawi się, gdy PolAnon się uruchomi.",
         tableWhere: "· zostaje na tym komputerze i znika po zamknięciu programu",
         errors: {
@@ -144,12 +165,14 @@
         }
       },
       en: {
+        clear: "Clear everything",
         loading: "Starting PolAnon on this computer…",
         ready: "PolAnon {v} is running on this computer",
         failed: "PolAnon has stopped. Close this window and start the program again.",
         private: "Runs on this computer · connections to other servers: {n}",
         dropHint: "Word, Excel, PDF with text, CSV, TXT, JSON · up to 50 files, 100 MB each",
         dropHintOcr: "Word, Excel, PDF, CSV, TXT, JSON, scans and photos · up to 50 files, 100 MB each",
+        asText: "downloads as “{name}”",
         waiting: "The result appears once PolAnon has started.",
         tableWhere: "· stays on this computer and is gone when you close the program",
         errors: {

@@ -41,14 +41,26 @@ Without the spaCy model the app masks with the rules alone and says so. With
 ## What it does with your data
 
 - It connects to no other computer: no updates, no statistics. The page shows a count, measured both in
-  the browser and in the program. The window is the system's own web view, WebView2 on Windows; what
+  the browser and in the program, where it is of what goes through Python's own sockets. The window is the system's own web view, WebView2 on Windows; what
   that component of the system does by itself is outside the program, and outside the count.
-- The table of labels is in memory alone. The files you add lie in a temporary directory, which is
-  deleted when the program ends. A program that is killed, or a computer that loses power, leaves that
-  directory behind: it is called `polanon-desktop-` and something, among the system's temporary files.
-- The page is served on `127.0.0.1` only, under an address with a secret made for that run. Anyone who
-  has that address while the program runs can use it, so do not pass it on.
+- The table of labels is in memory alone. A label shown once stands for the same value until the case
+  ends, so an answer to a text you copied earlier comes back right. "Clear everything" ends the case:
+  the text, the files and the labels are gone, and an old answer cannot be restored any more.
+- A name known from the text or from any file is masked in all of them, and in the names of the files.
+  A copy you downloaded before that is marked as changed. The names of files are read with the rules
+  alone, so look at the name before you send a file.
+- The files you add lie in a temporary directory, which is deleted when the program ends, also in the
+  middle of masking. A program that is killed, or a computer that loses power, cannot do that: the
+  files stay on the disk, as you added them, until PolAnon is started again. The next start deletes
+  them. The directory is called `polanon-desktop-run-` and something, among the system's temporary
+  files.
+- The page is served on `127.0.0.1` only, under an address with a secret made for that run. The default
+  browser gets an address that works once and for a minute; `--no-window` prints the one with the
+  secret, so do not pass that on.
 - One page works at a time. Open a second one, and the first stops and its files are deleted.
+
+A text may have 200 000 characters and a file a million, about 400 pages: with the language model the
+engine reads some 25 000 characters a second, so that is up to about ten seconds and a minute.
 
 ## Tests
 
@@ -58,8 +70,7 @@ python -m playwright install chromium
 python -m pytest apps/desktop/tests
 ```
 
-`test_session.py` and `test_server.py` need no browser; `test_ui.py` drives the page in one. All data in
-them is invented.
+`test_ui.py` drives the page in a browser, and the others need none. All data in them is invented.
 
 ## Licence
 

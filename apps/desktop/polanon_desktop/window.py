@@ -36,5 +36,9 @@ def show(url: str) -> bool:
 
 
 def show_in_browser(url: str) -> bool:
-    """Open the page in the default browser."""
+    """Open the page in the default browser.
+
+    The address becomes an argument of the browser's process, where other programs of this computer
+    can read it: give it :meth:`~polanon_desktop.server.Server.browser_url`, never ``url``.
+    """
     return webbrowser.open(url)
