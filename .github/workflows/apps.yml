@@ -2,13 +2,23 @@ name: Apps
 
 # PolAnon Desktop and the interface in apps/. A workflow of its own and not a job of ci.yml: every
 # job there has to pass before the engine is released, and none may be skipped, so a red test of the
-# app would hold the library back.
+# app would hold the library back. A change of the engine runs it too: the app is built on it.
 on:
   push:
     branches: [main]
-    paths: ["apps/**", ".github/workflows/apps.yml", ".github/workflows/desktop-build.yml"]
+    paths:
+      - "apps/**"
+      - "polanon/**"
+      - "pyproject.toml"
+      - ".github/workflows/apps.yml"
+      - ".github/workflows/desktop-build.yml"
   pull_request:
-    paths: ["apps/**", ".github/workflows/apps.yml", ".github/workflows/desktop-build.yml"]
+    paths:
+      - "apps/**"
+      - "polanon/**"
+      - "pyproject.toml"
+      - ".github/workflows/apps.yml"
+      - ".github/workflows/desktop-build.yml"
   workflow_dispatch:
 
 permissions:
@@ -70,8 +80,9 @@ jobs:
       - name: Type-check
         run: cd apps/desktop && mypy polanon_desktop
 
-      - name: Drive the page against the app's own server
-        run: python -m pytest apps/desktop/tests/test_ui.py --browser chromium
+      # The whole suite in one run, as apps/README.md says to start it.
+      - name: Test everything, the page in Chromium among it
+        run: python -m pytest apps/desktop/tests
 
   # The installers of a release, built and tried on every system, and published nowhere.
   installers:

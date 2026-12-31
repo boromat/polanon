@@ -8,6 +8,8 @@ All data is invented.
 import html
 import json
 import re
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -19,6 +21,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Page, expect
 
 from polanon_desktop.server import Server
+from polanon_desktop.session import Session
 
 
 @pytest.fixture(autouse=True)
@@ -118,6 +121,7 @@ def test_fast_typing_ends_with_the_whole_text_masked(page: Page, server) -> None
     open_tool(page, server)
     page.click("#try-clear")
     page.locator("#try-input").press_sequentially("Anna Nowak, tel. 600 700 800.", delay=5)
+    # "Clear everything" began a new case, so the numbers start again.
     expect(page.locator("#try-masked")).to_have_text("<OSOBA_1>, tel. <TELEFON_1>.")
 
 
@@ -151,6 +155,83 @@ def test_a_text_that_cannot_be_masked_leaves_no_earlier_result(page: Page, serve
     expect(page.locator("#try-table")).to_be_hidden()
 
 
+def test_an_answer_to_a_text_copied_earlier_comes_back_right(
+    page: Page, server, tmp_path: Path
+) -> None:
+    open_tool(page, server)
+    page.click("#try-clear")
+    page.fill("#try-input", "Klient Jan Kowalski prosi o zwrot.")
+    expect(page.locator("#try-masked")).to_have_text("Klient <OSOBA_1> prosi o zwrot.")
+    other = tmp_path / "a.txt"
+    other.write_text("Klientka Anna Nowak.", encoding="utf-8")
+    add_files(page, other)
+    page.fill("#try-input", "Pani Maria Zielińska i Jan Kowalski proszą o zwrot.")
+    expect(page.locator("#try-masked")).to_contain_text("<OSOBA_3>")
+    page.fill("#try-answer", "Zwrot dla <OSOBA_1> zatwierdzony.")
+    expect(page.locator("#try-restored")).to_have_text("Zwrot dla Jan Kowalski zatwierdzony.")
+
+
+def test_nothing_is_handed_over_while_a_job_is_under_way(
+    page: Page, server, samples: Path, monkeypatch
+) -> None:
+    open_tool(page, server)
+    add_files(page, samples / "notatka.txt")
+    page.fill("#try-answer", "Gotowe, <OSOBA_1>.")
+    copy, restored = page.locator("#try-copy"), page.locator("#try-copy-restored")
+    download = page.locator("button[data-download]")
+    for button in (copy, restored, download):
+        expect(button).to_be_enabled()
+
+    go = threading.Event()
+    real = Session.mask
+
+    def slowly(self, text):
+        go.wait(20)
+        return real(self, text)
+
+    monkeypatch.setattr(Session, "mask", slowly)
+    page.fill("#try-input", "Odpisz: Anna Nowak.")
+    # At once, and not when the text is sent: until then the old result stands there.
+    assert [button.is_disabled() for button in (copy, restored, download)] == [True] * 3
+    expect(page.locator("#try-count")).to_contain_text("Maskuję…")
+    expect(page.locator("#try-outputs")).to_have_attribute("aria-busy", "true")
+    page.fill("#try-input", "Odpisz: Piotr Wiśniewski.")
+    go.set()
+    expect(page.locator("#try-masked")).to_contain_text("Odpisz: <OSOBA_")
+    expect(page.locator("#try-table")).to_contain_text("Piotr Wiśniewski")
+    expect(page.locator("#try-table")).not_to_contain_text("Anna Nowak")
+    for button in (copy, restored, download):
+        expect(button).to_be_enabled()
+
+
+def test_a_word_hidden_while_files_are_masked_stays_on_the_list(
+    page: Page, server, samples: Path, monkeypatch
+) -> None:
+    open_tool(page, server)
+    real = Session.add_file
+
+    def slowly(self, *arguments):
+        time.sleep(1)
+        return real(self, *arguments)
+
+    monkeypatch.setattr(Session, "add_file", slowly)
+    page.set_input_files("#try-files", str(samples / "notatka.txt"))
+    for word in ("tulipan", "wrzos"):
+        page.fill("#try-term", word)
+        page.click("#try-hide")
+    expect(page.locator('#try-file-list li[data-state="done"]')).to_have_count(1, timeout=20_000)
+    expect(page.locator("#try-terms li")).to_have_count(2)
+
+
+def test_a_text_past_the_limit_says_so(page: Page, server) -> None:
+    open_tool(page, server)
+    page.fill("#try-input", "x" * 200_001)
+    expect(page.locator("#try-masked")).to_contain_text("ma 200001 znaków, a limit to 200000")
+    expect(page.locator("#try-copy")).to_be_disabled()
+    page.fill("#try-input", "Jan Kowalski")
+    expect(page.locator("#try-masked")).to_have_text("<OSOBA_1>")
+
+
 # ---------- The language model ----------
 
 
@@ -179,12 +260,12 @@ def test_without_the_model_the_page_warns(page: Page, rules) -> None:
 @pytest.mark.parametrize(
     ("name", "saved_as"),
     [
-        ("umowa.docx", "umowa.docx"),
-        ("klienci.xlsx", "klienci.xlsx"),
-        ("pismo.pdf", "pismo.txt"),
-        ("lista.csv", "lista.csv"),
-        ("dane.json", "dane.json"),
-        ("notatka.txt", "notatka.txt"),
+        ("umowa.docx", "umowa (zamaskowany).docx"),
+        ("klienci.xlsx", "klienci (zamaskowany).xlsx"),
+        ("pismo.pdf", "pismo (zamaskowany).txt"),
+        ("lista.csv", "lista (zamaskowany).csv"),
+        ("dane.json", "dane (zamaskowany).json"),
+        ("notatka.txt", "notatka (zamaskowany).txt"),
     ],
 )
 def test_a_file_is_masked_and_downloaded(
@@ -257,6 +338,48 @@ def test_a_file_the_tool_cannot_read_says_why(
     expect(row).to_contain_text(message)
     expect(row.locator("button[data-download]")).to_have_count(0)
     assert "<OSOBA_1" in page.inner_text("#try-masked")
+
+
+def test_a_file_that_changed_after_the_download_says_so(page: Page, server, tmp_path: Path) -> None:
+    note = tmp_path / "notatka.txt"
+    note.write_text("Kod sprawy to tulipan.", encoding="utf-8")
+    open_tool(page, server)
+    add_files(page, note)
+    row = page.locator("#try-file-list li")
+    download(page, "notatka.txt", tmp_path)
+    expect(row).not_to_contain_text("zmienił się po pobraniu")
+    page.fill("#try-term", "tulipan")
+    page.click("#try-hide")
+    expect(row).to_contain_text("Plik zmienił się po pobraniu, pobierz ponownie.")
+    assert "tulipan" not in unpacked(download(page, "notatka.txt", tmp_path))
+    expect(row).not_to_contain_text("zmienił się po pobraniu")
+
+
+def test_a_name_in_the_text_is_masked_in_a_file_added_before(
+    page: Page, rules, tmp_path: Path
+) -> None:
+    note = tmp_path / "a.txt"
+    note.write_text("Dzwonił Brzęczyszczykiewicz.", encoding="utf-8")
+    with Server(load=lambda: rules) as running:
+        open_tool(page, running)
+        add_files(page, note)
+        page.fill("#try-input", "Klient: pan Adam Brzęczyszczykiewicz.")
+        expect(page.locator("#try-previews")).to_contain_text("<OSOBA_")
+        assert "Brzęcz" not in unpacked(download(page, "a.txt", tmp_path))
+
+
+def test_the_list_shows_the_name_the_copy_will_have(page: Page, server, tmp_path: Path) -> None:
+    file = tmp_path / "Umowa Jan Kowalski 50810112354 $& $1.txt"
+    file.write_text("Jan Kowalski, PESEL 50810112354.", encoding="utf-8")
+    open_tool(page, server)
+    add_files(page, file)
+    name = "Umowa OSOBA_1 PESEL_1 $& $1 (zamaskowany).txt"
+    row = page.locator("#try-file-list li")
+    expect(row).to_contain_text(f"do pobrania jako „{name}”")
+    expect(row.locator("button[data-download]")).to_have_attribute(
+        "aria-label", f"Pobierz zamaskowany plik {name}"
+    )
+    assert download(page, "Umowa", tmp_path).name == name
 
 
 def test_a_file_over_the_limit_is_not_sent(page: Page, server, tmp_path: Path) -> None:
@@ -343,6 +466,16 @@ def test_a_label_or_one_letter_is_not_hidden(page: Page, server) -> None:
     expect(page.locator("#try-terms li")).to_have_count(0)
 
 
+def test_the_word_past_the_limit_is_named(page: Page, server, monkeypatch) -> None:
+    monkeypatch.setattr("polanon_desktop.session.MAX_TERMS", 1)
+    open_tool(page, server)
+    for word in ("tulipan", "$&wrzos"):
+        page.fill("#try-term", word)
+        page.click("#try-hide")
+    expect(page.locator("#try-hide-note")).to_contain_text("Nie ukryto: $&wrzos.")
+    expect(page.locator("#try-terms li")).to_have_count(1)
+
+
 # ---------- Uncovering by hand ----------
 
 
@@ -353,18 +486,19 @@ def test_a_name_hidden_by_mistake_is_uncovered(page: Page, server, tmp_path: Pat
     add_files(page, note)
     page.fill("#try-input", "Spotkanie w Gdańsku z Anną Nowak.")
     masked = page.locator("#try-masked")
-    expect(masked).to_have_text("Spotkanie w <MIEJSCE_1> z <OSOBA_1:narzędnik>.")
+    # The first person of the case was in the example.
+    expect(masked).to_have_text("Spotkanie w <MIEJSCE_1> z <OSOBA_2:narzędnik>.")
 
     page.fill("#try-keep", "Gdańsk")
     page.click("#try-keep-btn")
-    expect(masked).to_have_text("Spotkanie w Gdańsku z <OSOBA_1:narzędnik>.")
+    expect(masked).to_have_text("Spotkanie w Gdańsku z <OSOBA_2:narzędnik>.")
     expect(page.locator("#try-kept li")).to_contain_text("Gdańsk")
     expect(page.locator("#try-keep-note")).to_be_hidden()
     assert "Szkolenie w Gdańsku." in unpacked(download(page, "notatka.txt", tmp_path))
 
     page.locator("#try-kept button").click()
     expect(page.locator("#try-kept")).to_be_hidden()
-    expect(masked).to_have_text("Spotkanie w <MIEJSCE_1> z <OSOBA_1:narzędnik>.")
+    expect(masked).to_have_text("Spotkanie w <MIEJSCE_1> z <OSOBA_2:narzędnik>.")
 
 
 def test_the_table_uncovers_a_name_and_offers_it_for_names_alone(page: Page, server) -> None:
@@ -474,12 +608,18 @@ def test_nothing_is_kept_in_the_browser(page: Page, server, samples: Path) -> No
         """async () => ({
             cookies: document.cookie,
             local: localStorage.length,
-            session: sessionStorage.length,
+            session: Object.keys(sessionStorage),
             databases: indexedDB.databases ? (await indexedDB.databases()).length : 0,
             workers: (await navigator.serviceWorker.getRegistrations()).length,
         })"""
     )
-    assert kept == {"cookies": "", "local": 0, "session": 0, "databases": 0, "workers": 0}
+    assert kept == {
+        "cookies": "",
+        "local": 0,
+        "session": ["polanon-token"],
+        "databases": 0,
+        "workers": 0,
+    }
     # A reload forgets the case: the example is back and the files are gone, on the disk too.
     folder = server._session.folder
     page.reload()
@@ -490,6 +630,37 @@ def test_nothing_is_kept_in_the_browser(page: Page, server, samples: Path) -> No
 
 
 @pytest.mark.console_errors
+def test_a_page_left_open_says_that_the_program_was_closed(page: Page, engine) -> None:
+    running = Server(load=lambda: engine)
+    open_tool(page, running)
+    running.close()
+    page.fill("#try-input", "Anna Nowak")
+    expect(page.locator("#try-state")).to_contain_text("PolAnon został zamknięty")
+    for name in ("copy", "copy-restored", "input", "files", "hide", "clear"):
+        expect(page.locator(f"#try-{name}")).to_be_disabled()
+
+
+@pytest.mark.console_errors
+def test_the_default_browser_is_let_in_once(page: Page, server) -> None:
+    url = server.browser_url()
+    page.goto(url)
+    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    assert page.url == f"{server.address}/{server.key}/"
+    # Loaded again it still works, and going back leads to no address with a secret in it.
+    page.reload()
+    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    assert page.evaluate("[document.referrer, location.hash]") == ["", ""]
+    page.goto(url)
+    expect(page.locator("#refused")).to_be_visible()
+    assert page.url == f"{server.address}/start/"
+
+
+def test_the_token_is_taken_off_the_address(page: Page, server) -> None:
+    open_tool(page, server)
+    assert page.url == f"{server.address}/{server.key}/"
+
+
+@pytest.mark.console_errors
 def test_a_second_window_takes_over_and_the_first_says_so(page: Page, server, context) -> None:
     open_tool(page, server)
     second = context.new_page()
@@ -497,7 +668,7 @@ def test_a_second_window_takes_over_and_the_first_says_so(page: Page, server, co
     page.fill("#try-input", "Anna Nowak")
     expect(page.locator("#try-state")).to_contain_text("otwarto w innym oknie")
     second.fill("#try-input", "Anna Nowak")
-    expect(second.locator("#try-masked")).to_have_text("<OSOBA_1>")
+    expect(second.locator("#try-masked")).to_have_text("<OSOBA_2>")
 
 
 # ---------- The page ----------

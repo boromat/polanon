@@ -270,6 +270,9 @@ p, li, dd { text-wrap: pretty; }
 }
 .tool-keep { float: right; min-height: 26px; padding: 2px 12px; }
 .tool-terms li[data-still] { border-radius: 14px; }
+.tool-changed { color: var(--bad); }
+[aria-busy="true"] > .try-text, .try-text[aria-busy="true"] { opacity: .55; }
+[data-ended] textarea, [data-ended] input, [data-ended] button, [data-ended] .tool-drop { opacity: .45; cursor: default; }
 .tool-still { color: var(--bad); font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {

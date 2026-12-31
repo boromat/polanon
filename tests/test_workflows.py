@@ -384,8 +384,13 @@ def test_the_apps_are_tested_apart_from_the_engine():
     events, jobs = _read("apps.yml")
     called = {job["uses"].removeprefix("./") for job in jobs.values() if "uses" in job}
     assert called == {".github/workflows/desktop-build.yml"}
-    expected = {"apps/**", ".github/workflows/apps.yml", *called}
-    assert set(events["pull_request"]["paths"]) == expected
+    assert events["pull_request"]["paths"] == [
+        "apps/**",
+        "polanon/**",  # the app is built on the engine of the same commit
+        "pyproject.toml",
+        ".github/workflows/apps.yml",
+        *called,
+    ]
     assert events["push"]["paths"] == events["pull_request"]["paths"]
     # A job that calls a workflow has no limit of its own: the jobs it calls do.
     timed = [job for job in jobs.values() if "uses" not in job]

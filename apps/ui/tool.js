@@ -7,10 +7,18 @@
 //   create()      returns the engine
 //   maxFiles      files at once, 10 by default
 //   maxFileBytes  bytes in one file, 25 MB by default
+//   maxText       characters in the text field, no limit by default
+//   typingPause   milliseconds without a key before the text is masked, 120 by default
 //   strings       { pl: {...}, en: {...} }, texts that replace the ones below
 //
 // The engine sends { type: "ready", version, features }, and features is optional: "keep" shows
-// "Don't hide this", "ner" says whether the language model is on, "ocr" that scans are read.
+// "Don't hide this", "ner" says whether the language model is on, "ocr" that scans are read,
+// "clear" that the job "clear" starts a new case. Then "Clear" empties everything: the text, the
+// files, the words and the labels. A mask result may say "settle": the text gave away a value that
+// a file may hold, and the job "settle" returns the files masked again.
+//
+// Copy and Download give out only what belongs to what is on the page: while a job that can change it
+// is under way they are off, and the result of a job that a later one replaced is not shown.
 //
 // The text and the files go to the engine and nowhere else: this file sends nothing, stores nothing
 // and sets no cookies.
@@ -25,6 +33,8 @@
   var own = window.PolAnonEngine || null;
   var MAX_FILES = (own && own.maxFiles) || 10;
   var MAX_FILE_BYTES = (own && own.maxFileBytes) || 25 * 1024 * 1024;
+  var MAX_TEXT = (own && own.maxText) || Infinity;
+  var TYPING_PAUSE = (own && own.typingPause) || 120;
   var ACCEPT = ".docx,.xlsx,.xlsm,.pdf,.csv,.tsv,.txt,.md,.json";
   var ACCEPT_OCR = ",.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp";
 
@@ -33,6 +43,12 @@
     starting: "Starting PolAnon…",
     ready: "PolAnon {v} is running in your browser",
     failed: "The tool could not start in this browser. Try a current Chrome, Edge, Firefox or Safari.",
+    closed: "PolAnon has been closed. Its files and labels are gone, so this page no longer works.",
+    working: "Masking…",
+    workingFor: "Masking… {n} s",
+    textTooLong: "This text is too long to mask here: {n} characters, and the limit is {max}. Split it, or add it as a file.",
+    changed: "This file changed after you downloaded it. Download it again.",
+    tooManyTerms: "Not hidden: {list}. You can hide up to 200 words. Remove one to add another.",
     replaced: "PolAnon was opened in another window, and works there. Close this one.",
     nerOn: "The language model is on: places and unusual names are recognised too.",
     nerOff: "Only the rules are working, because the language model is not installed. Places and unusual names may stay, so read the result carefully.",
@@ -65,6 +81,7 @@
       unpacks_too_large: "The file is too large once unpacked. Split it into smaller files.",
       image_too_large: "This is a picture. The browser tool reads only files with text.",
       failed: "This file could not be masked.",
+      too_much_text: "This file has too much text: the limit is a million characters, about 400 pages. Split it.",
       too_big: "The file is larger than 25 MB.",
       too_many: "Up to 10 files at once. Remove one to add another."
     },
@@ -101,6 +118,7 @@
       person: "“{term}” stays hidden: the rules recognised a person, for example by a first name or a form of address. PolAnon never uncovers people it is sure of.",
       part: "“{term}” is only a part of a longer hidden name. Use the whole name, as the table of labels shows it.",
       not_hidden: "“{term}” is not hidden in this text or these files.",
+      too_many: "“{term}” stays hidden: you can uncover up to 200 words. Remove one to add another.",
       still_hidden: "“{term}” stays hidden: PolAnon’s rules recognised it in this text."
     },
     keepFailed: "This could not be checked. Everything stays hidden.",
@@ -120,6 +138,12 @@
     starting: "Uruchamianie PolAnon…",
     ready: "PolAnon {v} działa w Twojej przeglądarce",
     failed: "Narzędzie nie uruchomiło się w tej przeglądarce. Spróbuj w aktualnym Chrome, Edge, Firefox albo Safari.",
+    closed: "PolAnon został zamknięty. Pliki i etykiety są usunięte, więc ta strona już nie działa.",
+    working: "Maskuję…",
+    workingFor: "Maskuję… {n} s",
+    textTooLong: "Ten tekst jest za długi: ma {n} znaków, a limit to {max}. Podziel go albo dodaj jako plik.",
+    changed: "Plik zmienił się po pobraniu, pobierz ponownie.",
+    tooManyTerms: "Nie ukryto: {list}. Możesz ukryć najwyżej 200 słów. Usuń któreś, żeby dodać następne.",
     replaced: "PolAnon otwarto w innym oknie i działa teraz tam. To okno możesz zamknąć.",
     nerOn: "Model językowy działa: rozpoznawane są też miejscowości i nietypowe nazwy.",
     nerOff: "Działają same reguły, bo model językowy nie jest zainstalowany. Miejscowości i nietypowe nazwy mogą zostać, więc uważnie przeczytaj wynik.",
@@ -152,6 +176,7 @@
       unpacks_too_large: "Po rozpakowaniu plik jest za duży. Podziel go na mniejsze.",
       image_too_large: "To obraz. Narzędzie w przeglądarce czyta tylko pliki z tekstem.",
       failed: "Tego pliku nie udało się zamaskować.",
+      too_much_text: "W tym pliku jest za dużo tekstu: limit to milion znaków, około 400 stron. Podziel go.",
       too_big: "Plik ma więcej niż 25 MB.",
       too_many: "Najwyżej 10 plików naraz. Usuń któryś, żeby dodać następny."
     },
@@ -188,6 +213,7 @@
       person: "„{term}” zostaje ukryte: reguły rozpoznały osobę, na przykład po imieniu albo po słowie „pan” lub „pani”. Takich osób PolAnon nigdy nie odkrywa.",
       part: "„{term}” to tylko część dłuższej ukrytej nazwy. Podaj całą nazwę, tak jak w tabeli etykiet.",
       not_hidden: "„{term}” nie jest ukryte w tym tekście ani w plikach.",
+      too_many: "„{term}” zostaje ukryte: możesz odkryć najwyżej 200 słów. Usuń któreś, żeby dodać następne.",
       still_hidden: "„{term}” zostaje ukryte: rozpoznały je w tym tekście reguły PolAnon."
     },
     keepFailed: "Nie udało się tego sprawdzić. Wszystko zostaje ukryte.",
@@ -247,6 +273,12 @@
     ["OSOBA", 2, "Kopię przekażę {t:celownik}."]
   ];
 
+  // What stands in for a placeholder, as it is: in a plain string, "$&" of a file's name would be
+  // read as an instruction to replace().
+  function literal(value) {
+    return function () { return String(value); };
+  }
+
   // ---------- Building the tool (always through textContent: no text ever becomes HTML) ----------
   function h(tag, attrs, children) {
     var el = document.createElement(tag);
@@ -273,7 +305,7 @@
   ]);
   var stateText = state.lastChild;
   var startBtn = h("button", { "class": "btn btn-small", id: "try-start", type: "button", hidden: true, text: T.start });
-  var privateNote = h("p", { "class": "try-private", id: "try-private", text: T.private.replace("{n}", "0") });
+  var privateNote = h("p", { "class": "try-private", id: "try-private", text: T.private.replace("{n}", literal("0")) });
   var modeNote = h("p", { "class": "tool-mode", id: "try-mode", role: "status", hidden: true });
 
   var input = h("textarea", { "class": "try-input", id: "try-input", rows: "4", spellcheck: "false", autocomplete: "off", "aria-describedby": "try-input-hint" });
@@ -298,9 +330,11 @@
   var outputs = h("div", { id: "try-outputs" }, [maskedOut, noneNote, previews]);
   var termInput = h("input", { type: "text", "class": "tool-term", id: "try-term", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: T.hidePlaceholder, "aria-describedby": "try-hide-hint" });
   var hideBtn = h("button", { type: "submit", "class": "btn btn-small", id: "try-hide", text: T.hide });
+  var hideNote = h("p", { "class": "panel-note tool-error", id: "try-hide-note", role: "alert", hidden: true });
   var hideForm = h("form", { "class": "tool-hide", id: "try-hide-form" }, [
     h("label", { "class": "try-subtitle", "for": "try-term", text: T.hideTitle }),
     h("div", { "class": "tool-hide-row" }, [termInput, hideBtn]),
+    hideNote,
     h("p", { "class": "panel-note", id: "try-hide-hint", text: T.hideHint })
   ]);
   var termsTitle = h("h3", { "class": "try-subtitle", id: "try-terms-title", hidden: true, text: T.hidden });
@@ -361,6 +395,9 @@
   var mapping = {}, maskedText = "", restoredText = "", exampleMode = true, answerTouched = false;
   var files = [];        // { id, name, pending, error, out, count, preview, cut }
   var downloads = {};    // a job's id -> the name to save its file under
+  // The jobs whose results the page waits for. Until they are here, what it shows may be old.
+  var typing = false, textJob = 0, answerWaits = false, restoreJob = 0, filesJob = 0, wordsJob = 0;
+  var busySince = 0, busyTimer = null, ended = false;
   var workerForeign = 0, fileSeq = 0;
   var maskTimer = null, restoreTimer = null, announceTimer = null;
 
@@ -383,8 +420,51 @@
         return new URL(entry.name, location.href).origin !== location.origin;
       }).length;
     } catch (e) { foreign = 0; }
-    privateNote.textContent = T.private.replace("{n}", String(foreign + workerForeign));
+    privateNote.textContent = T.private.replace("{n}", literal(String(foreign + workerForeign)));
     privateNote.setAttribute("data-foreign", String(foreign + workerForeign));
+  }
+
+  // ---------- What may be taken off the page ----------
+  function filesBusy() { return filesJob > 0; }
+  function textBusy() { return typing || textJob > 0 || filesBusy(); }
+  function answerBusy() { return textBusy() || answerWaits || restoreJob > 0; }
+
+  // Copy and Download work only on results that belong to what the page holds now.
+  function drawBusy() {
+    var text = textBusy(), restoring = answerBusy();
+    copyBtn.disabled = ended || text || !maskedText;
+    copyRestoredBtn.disabled = ended || restoring || !restoredText;
+    Array.prototype.forEach.call(fileList.querySelectorAll("button[data-download]"), function (b) { b.disabled = ended || text; });
+    outputs.setAttribute("aria-busy", String(isReady && text));
+    restoredOut.setAttribute("aria-busy", String(isReady && restoring));
+    if (isReady && text) {
+      if (!busyTimer) {
+        busySince = Date.now();
+        busyTimer = setInterval(drawCount, 1000);
+      }
+    } else {
+      clearInterval(busyTimer);
+      busyTimer = null;
+    }
+    drawCount();
+  }
+
+  // The number of labels, or that they are being worked out, and for how long when it takes long.
+  function drawCount() {
+    var tokens = Object.keys(mapping).length;
+    if (busyTimer) {
+      var seconds = Math.floor((Date.now() - busySince) / 1000);
+      count.textContent = seconds < 2 ? T.working : T.workingFor.replace("{n}", literal(seconds));
+    } else {
+      count.textContent = tokens ? T.count.replace("{n}", literal(tokens)) : "";
+    }
+  }
+
+  // The program behind the page is gone: nothing here can be brought up to date any more.
+  function switchOff() {
+    ended = true;
+    Array.prototype.forEach.call(root.querySelectorAll("button, input, textarea"), function (el) { el.disabled = true; });
+    root.setAttribute("data-ended", "");
   }
 
   // ---------- Drawing ----------
@@ -416,15 +496,14 @@
       tbody.appendChild(h("tr", {}, [
         h("td", {}, [h("code", { "class": "tok", text: token })]),
         h("td", {}, [mapping[token]].concat(features.keep && UNCOVERABLE.test(token) ? [
-          " ", h("button", { type: "button", "class": "copy tool-keep", "data-keep": mapping[token], "aria-label": T.keepOf.replace("{term}", mapping[token]), text: T.keepColumn })
+          " ", h("button", { type: "button", "class": "copy tool-keep", "data-keep": mapping[token], "aria-label": T.keepOf.replace("{term}", literal(mapping[token])), text: T.keepColumn })
         ] : []))
       ]));
     });
     table.hidden = tokens.length === 0;
     tableTitle.hidden = tokens.length === 0;
     noneNote.hidden = tokens.length > 0 || !input.value.trim();
-    count.textContent = tokens.length ? T.count.replace("{n}", tokens.length) : "";
-    copyBtn.disabled = !maskedText;
+    drawBusy();
     drawPreviews();
   }
 
@@ -437,7 +516,7 @@
       var text = h("div", { "class": "try-text" });
       drawTokens(text, file.preview);
       var details = h("details", { "class": "tool-preview", "data-file": file.id }, [
-        h("summary", { text: T.preview.replace("{name}", file.out) }), text
+        h("summary", { text: T.preview.replace("{name}", literal(file.out)) }), text
       ]);
       if (file.cut) details.appendChild(h("p", { "class": "panel-note", text: T.previewCut }));
       details.open = !!open[file.id];
@@ -456,16 +535,18 @@
         status.textContent = T.errors[file.error] || T.errors.failed;
         status.className += " tool-error";
       } else {
-        status.textContent = file.count ? T.fileDone.replace("{n}", file.count) : T.fileNone;
-        if (file.out !== file.name) status.textContent += " · " + T.asText.replace("{name}", file.out);
-        actions.appendChild(h("button", { type: "button", "class": "copy", "data-download": file.id, "aria-label": T.downloadOf.replace("{name}", file.out), text: T.download }));
+        status.textContent = file.count ? T.fileDone.replace("{n}", literal(file.count)) : T.fileNone;
+        if (file.out !== file.name) status.textContent += " · " + T.asText.replace("{name}", literal(file.out));
+        if (file.changed) status.appendChild(h("span", { "class": "tool-changed", text: " " + T.changed }));
+        actions.appendChild(h("button", { type: "button", "class": "copy", "data-download": file.id, "aria-label": T.downloadOf.replace("{name}", literal(file.out)), text: T.download }));
       }
-      actions.appendChild(h("button", { type: "button", "class": "copy", "data-remove": file.id, "aria-label": T.removeOf.replace("{name}", file.name), text: T.remove }));
+      actions.appendChild(h("button", { type: "button", "class": "copy", "data-remove": file.id, "aria-label": T.removeOf.replace("{name}", literal(file.name)), text: T.remove }));
       fileList.appendChild(h("li", { "data-file": file.id, "data-state": file.pending ? "pending" : file.error ? "error" : "done" }, [
         h("span", { "class": "tool-file-name", text: file.name }), status, actions
       ]));
     });
     fileList.hidden = files.length === 0;
+    drawBusy();
   }
 
   function drawTerms(terms) {
@@ -473,7 +554,7 @@
     terms.forEach(function (term) {
       termList.appendChild(h("li", {}, [
         h("span", { text: term }),
-        h("button", { type: "button", "data-term": term, "aria-label": T.unhide.replace("{term}", term), text: "×" })
+        h("button", { type: "button", "data-term": term, "aria-label": T.unhide.replace("{term}", literal(term)), text: "×" })
       ]));
     });
     termList.hidden = terms.length === 0;
@@ -488,7 +569,7 @@
     words.forEach(function (word) {
       var item = h("li", {}, [
         h("span", { text: word }),
-        h("button", { type: "button", "data-kept": word, "aria-label": T.unkeep.replace("{term}", word), text: "×" })
+        h("button", { type: "button", "data-kept": word, "aria-label": T.unkeep.replace("{term}", literal(word)), text: "×" })
       ]);
       if (reasons[word]) {
         item.setAttribute("data-still", "");
@@ -501,7 +582,7 @@
   }
 
   function refusal(refused) {
-    return (T.refused[refused.reason] || T.refused.still_hidden).replace("{term}", refused.word);
+    return (T.refused[refused.reason] || T.refused.still_hidden).replace("{term}", literal(refused.word));
   }
 
   function drawRestored(segments) {
@@ -512,7 +593,7 @@
       if (s[1]) restoredOut.appendChild(h("mark", { title: s[1], text: s[0] }));
       else restoredOut.appendChild(document.createTextNode(s[0]));
     });
-    copyRestoredBtn.disabled = !restoredText;
+    drawBusy();
   }
 
   function buildAnswer() {
@@ -522,11 +603,11 @@
       if (!Object.prototype.hasOwnProperty.call(mapping, token)) return;
       used[token] = true;
       parts.push(row[2]
-        .replace(/\{t:([^}]+)\}/, "<" + row[0] + "_" + row[1] + ":$1>")
-        .replace("{t}", token));
+        .replace(/\{t:([^}]+)\}/, function (whole, form) { return "<" + row[0] + "_" + row[1] + ":" + form + ">"; })
+        .replace("{t}", literal(token)));
     });
     var rest = Object.keys(mapping).filter(function (t) { return !used[t]; });
-    if (rest.length) parts.push(T.rest.replace("{list}", rest.join(", ")));
+    if (rest.length) parts.push(T.rest.replace("{list}", literal(rest.join(", "))));
     return parts.join(" ");
   }
 
@@ -539,13 +620,40 @@
   }
 
   function requestMask() {
+    clearTimeout(maskTimer);
+    typing = false;
     if (!isReady) return;
-    lastMask = send({ type: "mask", text: input.value });
+    if (input.value.length > MAX_TEXT) {
+      lastMask = textJob = 0;
+      refuseText(T.textTooLong.replace("{n}", literal(input.value.length)).replace("{max}", literal(MAX_TEXT)));
+      return;
+    }
+    lastMask = textJob = send({ type: "mask", text: input.value });
+    drawBusy();
   }
 
   function requestRestore() {
+    clearTimeout(restoreTimer);
+    answerWaits = false;
     if (!isReady) return;
-    lastRestore = send({ type: "restore", text: answer.value });
+    lastRestore = restoreJob = send({ type: "restore", text: answer.value });
+    drawBusy();
+  }
+
+  // In place of a result: the one of an earlier text must not stand there as the result of this one.
+  function refuseText(why) {
+    maskedText = "";
+    mapping = {};
+    drawMasked();
+    noneNote.hidden = true;
+    maskedOut.textContent = why;
+  }
+
+  // A job that can change the files.
+  function sendForFiles(job, transfer) {
+    filesJob = send(job, transfer);
+    drawBusy();
+    return filesJob;
   }
 
   function currentTerms() {
@@ -556,20 +664,24 @@
     return Array.prototype.map.call(keptList.querySelectorAll("button[data-kept]"), function (b) { return b.getAttribute("data-kept"); });
   }
 
-  function applyFiles(data) {
+  function applyFiles(data, id) {
     var known = {};
     data.files.forEach(function (entry) { known[entry.id] = entry; });
     files.forEach(function (file) {
       var entry = known[file.id];
-      if (!entry) return;
+      // A later job, sent already, masks this file again.
+      if (!entry || file.job > id) return;
       file.pending = false;
       file.error = entry.error;
       file.out = entry.out;
       file.count = entry.count;
       file.preview = entry.preview;
       file.cut = entry.cut;
+      file.changed = !!entry.changed;
     });
     drawFiles();
+    // The lists of a job sent before the person changed them would take the change back.
+    if (id < wordsJob) return;
     drawTerms(data.terms);
     if (data.kept) drawKept(data.kept);
   }
@@ -589,10 +701,10 @@
     if (msg.type === "failed") { fail(msg.reason); return; }
     if (msg.type === "ready") {
       isReady = true;
-      setState("ready", T.ready.replace("{v}", msg.version));
+      setState("ready", T.ready.replace("{v}", literal(msg.version)));
       applyFeatures(msg.features || {});
       drawPrivate();
-      if (currentTerms().length) send({ type: "terms", terms: currentTerms() });
+      if (currentTerms().length) sendForFiles({ type: "terms", terms: currentTerms() });
       files.forEach(sendFile);
       requestMask();
       return;
@@ -600,48 +712,59 @@
     if (msg.type !== "result") return;
     workerForeign = msg.foreign || 0;
     drawPrivate();
-    if (msg.kind === "addFile" || msg.kind === "removeFile" || msg.kind === "terms" || msg.kind === "keep") {
+    if (msg.kind === "addFile" || msg.kind === "removeFile" || msg.kind === "terms" || msg.kind === "keep" || msg.kind === "settle" || msg.kind === "clear") {
+      if (msg.id === filesJob) filesJob = 0;
       if (msg.error) {
         files.forEach(function (file) { if (file.job === msg.id) { file.pending = false; file.error = "failed"; } });
         drawFiles();
         if (msg.kind === "keep") showRefusals([T.keepFailed]);
       } else if (msg.id >= lastFiles) {
         lastFiles = msg.id;
-        applyFiles(msg.data);
+        applyFiles(msg.data, msg.id);
+        if (msg.kind === "terms") showNote(hideNote, (msg.data.dropped || []).length ? T.tooManyTerms.replace("{list}", literal(msg.data.dropped.join(", "))) : "");
         if (msg.kind === "keep") showRefusals((msg.data.refused || []).map(refusal));
       }
-      requestMask();
+      // While the next text is being typed, it is asked for when the typing pauses.
+      if (!typing) requestMask();
+      drawBusy();
       return;
     }
     if (msg.kind === "getFile") {
-      var name = downloads[msg.id];
+      var wanted = downloads[msg.id];
       delete downloads[msg.id];
-      if (!msg.error && name) save(name, msg.data.bytes);
-      return;
-    }
-    if (msg.error) {
-      // The result of an earlier text must not stand there as the result of this one.
-      if (msg.kind === "mask" && msg.id === lastMask) {
-        maskedText = "";
-        mapping = {};
-        drawMasked();
-        noneNote.hidden = true;
-        maskedOut.textContent = T.maskFailed;
+      if (!msg.error && wanted) {
+        wanted.changed = false;
+        save(wanted.out, msg.data.bytes);
+        drawFiles();
       }
       return;
     }
-    if (msg.kind === "mask" && msg.id === lastMask) {
+    if (msg.error) {
+      if (msg.kind === "mask" && msg.id === lastMask) {
+        textJob = 0;
+        refuseText(T.maskFailed);
+      } else if (msg.kind === "restore" && msg.id === lastRestore) {
+        restoreJob = 0;
+        drawRestored([]);
+      }
+      return;
+    }
+    // More was typed since: the result is of a text that is gone.
+    if (msg.kind === "mask" && msg.id === lastMask && !typing) {
+      textJob = 0;
       maskedText = msg.data.masked;
       mapping = msg.data.mapping;
       drawMasked();
       if (features.keep) drawKept(currentKept(), msg.data.still);
-      say(T.count.replace("{n}", Object.keys(mapping).length));
+      say(T.count.replace("{n}", literal(Object.keys(mapping).length)));
       if (!answerTouched) {
         answer.value = exampleMode ? buildAnswer() : "";
         answerHint.textContent = exampleMode ? T.answerMock : T.answerHint;
       }
+      if (msg.data.settle) sendForFiles({ type: "settle" });
       requestRestore();
-    } else if (msg.kind === "restore" && msg.id === lastRestore) {
+    } else if (msg.kind === "restore" && msg.id === lastRestore && !answerWaits) {
+      restoreJob = 0;
       drawRestored(msg.data);
     }
   }
@@ -663,7 +786,9 @@
 
   function fail(reason) {
     isReady = false;
-    setState("failed", reason === "replaced" ? T.replaced : T.failed);
+    setState("failed", reason === "replaced" ? T.replaced : reason === "closed" ? T.closed : T.failed);
+    drawBusy();
+    if (own) switchOff();
     if (worker) worker.terminate();
     worker = null;
   }
@@ -686,7 +811,7 @@
     if (!file.bytes) return;
     var bytes = file.bytes;
     file.bytes = null;
-    file.job = send({ type: "addFile", fid: file.id, name: file.name, bytes: bytes }, [bytes]);
+    file.job = sendForFiles({ type: "addFile", fid: file.id, name: file.name, bytes: bytes }, [bytes]);
   }
 
   function addFiles(list) {
@@ -698,7 +823,7 @@
         return;
       }
       fileSeq += 1;
-      var file = { id: "f" + fileSeq, name: picked.name, pending: true, error: "", out: "", count: 0, preview: "", cut: false, bytes: null, job: 0 };
+      var file = { id: "f" + fileSeq, name: picked.name, pending: true, error: "", out: "", count: 0, preview: "", cut: false, changed: false, bytes: null, job: 0 };
       files.push(file);
       if (picked.size > MAX_FILE_BYTES) {
         file.pending = false;
@@ -724,7 +849,7 @@
     files.splice(files.indexOf(file), 1);
     drawFiles();
     drawPreviews();
-    if (isReady && !file.bytes && file.error !== "too_big") send({ type: "removeFile", fid: id });
+    if (isReady && !file.bytes && file.error !== "too_big") sendForFiles({ type: "removeFile", fid: id });
   }
 
   fileInput.addEventListener("change", function () {
@@ -752,17 +877,18 @@
     if (!button) return;
     if (button.hasAttribute("data-remove")) {
       removeFile(button.getAttribute("data-remove"));
-    } else if (button.hasAttribute("data-download") && isReady) {
+    } else if (button.hasAttribute("data-download") && isReady && !textBusy()) {
       var id = button.getAttribute("data-download");
       var file = files.filter(function (f) { return f.id === id; })[0];
-      if (file) downloads[send({ type: "getFile", fid: id })] = file.out;
+      if (file) downloads[send({ type: "getFile", fid: id })] = file;
     }
   });
 
   // ---------- Hiding and uncovering by hand ----------
   // Sends a job that masks every file again. Should it fail, the files it was for say so.
   function sendForAll(job) {
-    var id = isReady ? send(job) : 0;
+    var id = isReady ? sendForFiles(job) : 0;
+    if (id) wordsJob = id;
     files.forEach(function (file) {
       if (file.error || file.bytes) return;
       file.pending = true;
@@ -782,10 +908,12 @@
     sendForAll({ type: "keep", words: words });
   }
 
-  function showRefusals(messages) {
-    keepNote.textContent = messages.join(" ");
-    keepNote.hidden = messages.length === 0;
+  function showNote(note, text) {
+    note.textContent = text;
+    note.hidden = !text;
   }
+
+  function showRefusals(messages) { showNote(keepNote, messages.join(" ")); }
 
   function keepWord(word) {
     word = word.replace(/\s+/g, " ").trim();
@@ -839,13 +967,17 @@
   input.addEventListener("input", function () {
     chips.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
     exampleMode = false;
+    typing = true;
+    drawBusy();
     clearTimeout(maskTimer);
-    maskTimer = setTimeout(requestMask, 120);
+    maskTimer = setTimeout(requestMask, TYPING_PAUSE);
   });
 
   answer.addEventListener("input", function () {
     answerTouched = true;
     answerHint.textContent = T.answerHint;
+    answerWaits = true;
+    drawBusy();
     clearTimeout(restoreTimer);
     restoreTimer = setTimeout(requestRestore, 120);
   });
@@ -865,12 +997,28 @@
     chips.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
     exampleMode = false;
     answerTouched = false;
+    if (features.clear) startAgain();
     requestMask();
     input.focus();
   });
 
+  // A new case. An answer to the old one means nothing here: its labels stand for other values now.
+  function startAgain() {
+    files = [];
+    answer.value = "";
+    drawTerms([]);
+    drawKept([]);
+    showRefusals([]);
+    showNote(hideNote, "");
+    showNote(fileNote, "");
+    wordsJob = sendForFiles({ type: "clear" });
+    lastFiles = wordsJob;
+    drawFiles();
+  }
+
   function copyFrom(button, getText, box) {
     button.addEventListener("click", function () {
+      if (button.disabled) return;
       var label = Array.prototype.slice.call(button.childNodes);
       var fallback = function () {
         var range = document.createRange();

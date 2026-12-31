@@ -4,7 +4,9 @@ It listens on 127.0.0.1 alone, on a free port the system picks. Other programs a
 same computer can reach that address too, so nothing is answered without a secret made for the run:
 
 * the page and its files lie under a random path, and every call needs a random token in a header.
-  The token travels in the fragment of the address, which a browser never sends;
+  The token travels in the fragment of the address, which a browser never sends. The default browser
+  gets no token at all: its address stands among the arguments of a process, which others can read.
+  It gets a ticket that works once and for a minute, and the page exchanges it for the token;
 * a request has to name this very address in ``Host``, so a foreign name pointed at 127.0.0.1 (DNS
   rebinding) gets nowhere, and one that carries another page's ``Origin`` is refused;
 * no answer allows another origin to read it, and the page itself may load and call nothing else;
@@ -13,6 +15,7 @@ same computer can reach that address too, so nothing is answered without a secre
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import logging
@@ -22,6 +25,7 @@ import socket
 import socketserver
 import sys
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,7 +34,14 @@ from typing import Any
 from urllib.parse import unquote
 
 from polanon_desktop import _connections
-from polanon_desktop.session import Engine, Session, TooManyFilesError
+from polanon_desktop._workspace import Workspace
+from polanon_desktop.session import (
+    Engine,
+    Session,
+    SessionClosedError,
+    TextTooLongError,
+    TooManyFilesError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +55,15 @@ CONNECTIONS_HEADER = "X-PolAnon-Connections"
 MAX_FILE_BYTES = 100 * 1024 * 1024
 #: Text and lists of words come as JSON.
 MAX_JSON_BYTES = 20 * 1024 * 1024
+#: A ticket is sent without a token, so nothing longer is read.
+MAX_TICKET_BYTES = 1024
 #: How long one call to /api/status waits for the model before it says "loading".
 STATUS_WAIT = 20.0
 #: How long a silent connection is kept.
 IDLE_SECONDS = 120
+#: How long the address given to the default browser works. A browser that is not running yet can
+#: take half a minute to open on a slow computer.
+TICKET_SECONDS = 60.0
 
 #: The page may use its own files and call its own server, and nothing else. No script or style
 #: stands in the page itself.
@@ -92,6 +108,13 @@ def _pages(language: str) -> dict[str, Path]:
     }
 
 
+#: The page that turns a ticket into a token. It holds no secret, so its address is no secret.
+_ENTRANCE = {
+    "/start/": _STATIC / "start.html",
+    "/start/start.js": _STATIC / "start.js",
+}
+
+
 class _Refused(Exception):  # noqa: N818 - an answer, not a fault
     """A request that is not served, with the status and the one word it gets."""
 
@@ -106,6 +129,32 @@ class _HTTPServer(ThreadingHTTPServer):
     # On Windows this option lets a second program take a port that is already in use.
     allow_reuse_address = sys.platform != "win32"
     app: Server
+
+    def __init__(self, *arguments: Any) -> None:
+        self._open: set[socket.socket] = set()
+        self._open_lock = threading.Lock()
+        super().__init__(*arguments)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        with self._open_lock:
+            self._open.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request: Any) -> None:
+        with self._open_lock:
+            self._open.discard(request)
+        super().shutdown_request(request)
+
+    def hang_up(self) -> None:
+        """End every connection, so that none goes on writing an upload to the disk."""
+        with self._open_lock:
+            for request in self._open:
+                # The other side may have gone already.
+                with contextlib.suppress(OSError):
+                    request.shutdown(socket.SHUT_RDWR)
+                    if sys.platform == "win32":
+                        # There a thread that waits for more goes on waiting until it is closed.
+                        socket.close(request.detach())
 
     def server_bind(self) -> None:
         if sys.platform == "win32":
@@ -132,6 +181,8 @@ class Server:
             port: 0 for a free port the system picks.
         """
         self.pages = _pages(language)
+        self._language = language
+        self._ticket, self._ticket_until = "", 0.0
         self.key = secrets.token_urlsafe(24)
         self.token = secrets.token_urlsafe(32)
         self.engine: Engine | None = None
@@ -143,6 +194,7 @@ class Server:
         self._case = ""
         self._closed = False
         self._http = _HTTPServer(("127.0.0.1", port), _Handler)
+        self._workspace = Workspace()
         self._http.app = self
         self.port: int = self._http.server_port
         self._threads = [
@@ -162,6 +214,22 @@ class Server:
         """The address that opens the page. It holds the secrets of this run: never log it."""
         return f"{self.address}/{self.key}/#{self.token}"
 
+    def browser_url(self) -> str:
+        """An address for the default browser: it opens the page once, within a minute."""
+        with self._lock:
+            self._ticket = secrets.token_urlsafe(32)
+            self._ticket_until = time.monotonic() + TICKET_SECONDS
+            return f"{self.address}/start/#{self._ticket}"
+
+    def enter(self, ticket: str) -> dict[str, str]:
+        """Take a ticket, which is dead from then on, for the secrets of the run."""
+        with self._lock:
+            valid = bool(self._ticket) and time.monotonic() < self._ticket_until
+            if not valid or not _same(ticket, self._ticket):
+                raise _Refused(401, "ticket")
+            self._ticket = ""
+        return {"page": f"/{self.key}/", "token": self.token}
+
     def __enter__(self) -> Server:
         """Return the server itself."""
         return self
@@ -176,17 +244,23 @@ class Server:
         self.close()
 
     def close(self) -> None:
-        """Stop listening and delete the case with its files. A second call does nothing."""
+        """Stop listening and delete the case with its files. A second call does nothing.
+
+        A job that is masking is not waited for. It cannot write any more, and its thread ends with
+        the program.
+        """
         with self._lock:
             if self._closed:
                 return
             self._closed = True
         self._http.shutdown()
         self._http.server_close()
+        self._http.hang_up()
         with self._lock:
             session, self._session = self._session, None
         if session is not None:
             session.close()
+        self._workspace.close()
 
     def _load_engine(self) -> None:
         try:
@@ -204,7 +278,7 @@ class Server:
             return {"state": "failed"}
         if engine is None:
             return {"state": "loading"}
-        features = {"keep": True, "ner": engine.ner, "ocr": engine.ocr}
+        features = {"keep": True, "clear": True, "ner": engine.ner, "ocr": engine.ocr}
         return {"state": "ready", "version": engine.version, "features": features}
 
     def open_case(self) -> dict[str, Any]:
@@ -216,18 +290,34 @@ class Server:
         if self.engine is None:
             raise _Refused(503, "loading")
         with self._lock:
-            if self._closed:
-                raise _Refused(503, "closed")
-            before, self._session = self._session, Session(self.engine)
+            before, self._session = self._session, self._new_session(self.engine)
             self._case = secrets.token_urlsafe(16)
             case = self._case
         if before is not None:
             before.close()
         return {"case": case}
 
+    def _new_session(self, engine: Engine) -> Session:
+        if self._closed:
+            raise _Refused(503, "closed")
+        return Session(engine, self._workspace.folder, self._language)
+
+    def clear_case(self, session: Session) -> dict[str, Any]:
+        """Start the case of a page again: no text, no files, no words, and labels from one."""
+        if self.engine is None:
+            raise _Refused(503, "loading")
+        with self._lock:
+            if self._session is not session:
+                raise _Refused(409, "replaced")
+            self._session = fresh = self._new_session(self.engine)
+        session.close()
+        return fresh.files()
+
     def session(self, case: str) -> Session:
         """The open case, for the page that opened it."""
         with self._lock:
+            if self._closed:
+                raise _Refused(503, "closed")
             if self._session is None or not _same(case, self._case):
                 raise _Refused(409, "replaced")
             return self._session
@@ -342,6 +432,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._check_token()
             self._json(app.status())
             return
+        entrance = _ENTRANCE.get(self.path)
+        if entrance is not None:
+            self._answer(200, _TYPES[entrance.suffix], entrance.read_bytes())
+            return
         # The path is compared, never opened: it can name nothing outside the list of pages.
         _, _, rest = self.path.partition("/")
         key, slash, name = rest.partition("/")
@@ -354,8 +448,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _post(self) -> None:
         if not self.path.startswith("/api/"):
             raise _Refused(404, "not_found")
-        self._check_token()
         app = self.server.app
+        if self.path == "/api/enter":
+            self._json(app.enter(str(self._read_json(MAX_TICKET_BYTES).get("ticket"))))
+            return
+        self._check_token()
         job = self.path.removeprefix("/api/")
         if job == "open":
             self._read_json()
@@ -371,6 +468,12 @@ class _Handler(BaseHTTPRequestHandler):
             raise
         except TooManyFilesError:
             raise _Refused(409, "too_many") from None
+        except TextTooLongError:
+            raise _Refused(413, "text_too_long") from None
+        except SessionClosedError:
+            # Closed under the job: with the program, or by a page that took over.
+            app.session(self.headers.get(CASE_HEADER, ""))
+            raise _Refused(409, "replaced") from None
         except Exception as exc:
             # The message could quote the text or the document.
             logger.warning("a %s job failed (%s)", job, type(exc).__name__)
@@ -389,8 +492,8 @@ class _Handler(BaseHTTPRequestHandler):
             raise _Refused(413, "too_large")
         return int(given)
 
-    def _read_json(self) -> dict[str, Any]:
-        length = self._length(MAX_JSON_BYTES)
+    def _read_json(self, limit: int = MAX_JSON_BYTES) -> dict[str, Any]:
+        length = self._length(limit)
         body = self.rfile.read(length)
         self._body_read = True
         try:
@@ -426,6 +529,14 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _keep(self, session: Session) -> None:
         self._json(session.set_kept(self._words("words")))
+
+    def _settle(self, session: Session) -> None:
+        self._read_json()
+        self._json(session.settle())
+
+    def _clear(self, session: Session) -> None:
+        self._read_json()
+        self._json(self.server.app.clear_case(session))
 
     def _add_file(self, session: Session) -> None:
         length = self._length(MAX_FILE_BYTES)
@@ -465,6 +576,8 @@ _JOBS: dict[str, Callable[[_Handler, Session], None]] = {
     "restore": _Handler._restore,
     "terms": _Handler._terms,
     "keep": _Handler._keep,
+    "settle": _Handler._settle,
+    "clear": _Handler._clear,
     "addFile": _Handler._add_file,
     "removeFile": _Handler._remove_file,
     "getFile": _Handler._get_file,

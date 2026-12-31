@@ -34,6 +34,7 @@ TEXT = {
 NEEDED = (
     "polanon_desktop/static/index.html",
     "polanon_desktop/static/en.html",
+    "polanon_desktop/static/start.html",
     "polanon_desktop/ui/tool.js",
     "polanon_desktop/ui/tool.css",
     "polanon_desktop/ui/engine-http.js",
@@ -156,7 +157,7 @@ def _serve(command: str) -> None:
             while json.loads(_ask(f"{address}/api/status", token))["state"] == "loading":
                 pass
             json.loads(_ask(f"{address}/api/open", token, b"{}"))
-            if not list(Path(own).glob("polanon-desktop-*")):
+            if not _cases(own):
                 raise Failed("the case has no temporary folder where it is looked for")
             if sys.platform != "win32":
                 # A terminal that is closed sends HUP to all in it; a .app has no terminal.
@@ -171,6 +172,11 @@ def _serve(command: str) -> None:
         finally:
             _end(process)
     print("ok: it serves its page and opens a case")
+
+
+def _cases(temporary: str) -> list[Path]:
+    """The folders of the cases that are open, inside the folder of the run."""
+    return list(Path(temporary).glob("polanon-desktop-run-*/polanon-desktop-case-*"))
 
 
 def _show(command: str) -> None:
@@ -188,7 +194,7 @@ def _show(command: str) -> None:
                 start_new_session=True,
             )
         try:
-            while not list(Path(own).glob("polanon-desktop-*")):
+            while not _cases(own):  # the page asks for one when its script has run
                 if process.poll() is not None or time.monotonic() - began > 120:
                     raise Failed(
                         f"no page opened in a window: {said.read_text('utf-8', 'replace')}"
