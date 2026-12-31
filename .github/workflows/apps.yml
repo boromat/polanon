@@ -1,0 +1,74 @@
+name: Apps
+
+# PolAnon Desktop and the interface in apps/. A workflow of its own and not a job of ci.yml: every
+# job there has to pass before the engine is released, and none may be skipped, so a red test of the
+# app would hold the library back.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", ".github/workflows/apps.yml"]
+  pull_request:
+    paths: ["apps/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    name: PolAnon Desktop on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      # The engine of this very commit, then the app on top of it.
+      - name: Install
+        run: |
+          pip install -e ".[ner,docs,ocr]" "setuptools>=77" "pytest>=8"
+          pip install -e apps/desktop
+          python -m spacy download pl_core_news_md
+
+      - name: Test the session, the server and the package
+        run: python -m pytest apps/desktop/tests --ignore=apps/desktop/tests/test_ui.py -rs
+
+      - name: Start the whole app without a window
+        run: python -m polanon_desktop --self-test
+
+  ui:
+    name: The interface in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -e ".[ner,docs,ocr]" "mypy==2.5.0"
+          pip install -e "apps/desktop[dev]"
+          python -m spacy download pl_core_news_md
+          python -m playwright install --with-deps chromium
+
+      - name: Type-check
+        run: cd apps/desktop && mypy polanon_desktop
+
+      - name: Drive the page against the app's own server
+        run: python -m pytest apps/desktop/tests/test_ui.py --browser chromium

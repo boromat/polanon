@@ -33,7 +33,7 @@ def _read(name):
 
 
 CI_EVENTS, CI = _read("ci.yml")
-_, RELEASE = _read("release.yml")
+RELEASE_EVENTS, RELEASE = _read("release.yml")
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 PROJECT = PYPROJECT["project"]
 HOOKS = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"]
@@ -347,6 +347,45 @@ def test_nothing_is_published_before_the_tests_pass():
     assert _needs(RELEASE["pypi"]) == {"check", "tests"}
     for name in set(RELEASE) - {"check", "tests", "pypi"}:
         assert _needs(RELEASE[name]) == {"pypi"}
+
+
+def _starts(tag, patterns):
+    """Whether a pushed tag starts a workflow: as on GitHub, the last pattern that fits wins."""
+    starts = False
+    for pattern in patterns:
+        wanted = re.escape(pattern.removeprefix("!"))
+        wanted = wanted.replace(r"\[0\-9\]\+", "[0-9]+").replace(r"\*", "[^/]*")
+        if re.fullmatch(wanted, tag):
+            starts = not pattern.startswith("!")
+    return starts
+
+
+@pytest.mark.parametrize(
+    ("tag", "starts"),
+    [
+        ("v0.8.0", True),
+        ("v10.20.30", True),
+        ("v1.0.0rc1", True),
+        ("desktop-v1.0.0", False),
+        ("desktop-v0.8.0", False),
+        ("v-desktop", False),
+        ("vdesktop-1.0.0", False),
+    ],
+)
+def test_only_a_tag_of_the_engine_publishes_it(tag, starts):
+    """Pushing the tag is the whole release: one of an app would have put the engine on PyPI."""
+    assert set(RELEASE_EVENTS) == {"push"}
+    assert set(RELEASE_EVENTS["push"]) == {"tags"}
+    assert _starts(tag, RELEASE_EVENTS["push"]["tags"]) is starts
+
+
+def test_the_apps_are_tested_apart_from_the_engine():
+    """A job of theirs in ci.yml would hold the engine's release back when it is red."""
+    events, jobs = _read("apps.yml")
+    assert events["pull_request"]["paths"] == ["apps/**", ".github/workflows/apps.yml"]
+    assert events["push"]["paths"] == events["pull_request"]["paths"]
+    assert all(0 < job["timeout-minutes"] <= 120 for job in jobs.values())
+    assert "apps/" not in "".join(_commands(job) for job in CI.values())
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash there may be the one of WSL")
