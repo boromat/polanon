@@ -1,0 +1,95 @@
+"""Start PolAnon Desktop: ``python -m polanon_desktop``."""
+
+from __future__ import annotations
+
+import argparse
+import atexit
+import signal
+import sys
+import threading
+from collections.abc import Sequence
+from typing import Any
+
+from polanon_desktop import _connections, _language, window
+from polanon_desktop.server import Server
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m polanon_desktop",
+        description="Mask personal data in text and files on this computer, before an AI sees it.",
+    )
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument(
+        "--browser", action="store_true", help="open the default browser instead of a window"
+    )
+    how.add_argument(
+        "--no-window", action="store_true", help="only serve the page, and print its address"
+    )
+    how.add_argument(
+        "--self-test",
+        action="store_true",
+        help="mask an invented text and file, and report",
+    )
+    parser.add_argument(
+        "--lang", choices=("pl", "en"), help="the language of the page; the system's by default"
+    )
+    return parser
+
+
+def _say(text: str) -> None:
+    # A program without a console, as a packaged one on Windows, has nowhere to print.
+    if sys.stdout is not None:
+        encoding = sys.stdout.encoding or "utf-8"
+        print(text.encode(encoding, "replace").decode(encoding), flush=True)
+
+
+def _wait_for_a_signal(stop: threading.Event) -> None:
+    # Windows delivers Ctrl+C between two waits, not during one.
+    while not stop.wait(0.5):
+        pass
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Run the app until its window is closed, or until Ctrl+C where there is none."""
+    options = _parser().parse_args(arguments)
+    _connections.watch()
+    if options.self_test:
+        from polanon_desktop import self_test
+
+        return self_test.run()
+
+    language = options.lang or _language.of_system()
+    stop = threading.Event()
+
+    def on_signal(number: int, frame: Any) -> None:
+        stop.set()
+
+    with Server(language=language) as server:
+        # However the program ends, the files of the case go with it.
+        atexit.register(server.close)
+        if options.no_window:
+            signal.signal(signal.SIGINT, on_signal)
+            signal.signal(signal.SIGTERM, on_signal)
+            _say(server.url)
+            _wait_for_a_signal(stop)
+            return 0
+        if not options.browser and window.available():
+            # A signal ends the wait below only; while the window is open, it closes the program.
+            signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(0))
+            if window.show(server.url):
+                return 0
+        signal.signal(signal.SIGINT, on_signal)
+        signal.signal(signal.SIGTERM, on_signal)
+        window.show_in_browser(server.url)
+        _say(
+            "PolAnon działa w przeglądarce. Ctrl+C kończy pracę i usuwa pliki."
+            if language == "pl"
+            else "PolAnon is open in your browser. Ctrl+C stops it and deletes the files."
+        )
+        _wait_for_a_signal(stop)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
