@@ -382,7 +382,12 @@ def test_only_a_tag_of_the_engine_publishes_it(tag, starts):
 def test_the_apps_are_tested_apart_from_the_engine():
     """A job of theirs in ci.yml would hold the engine's release back when it is red."""
     events, jobs = _read("apps.yml")
-    assert events["pull_request"]["paths"] == ["apps/**", ".github/workflows/apps.yml"]
+    assert events["pull_request"]["paths"] == [
+        "apps/**",
+        "polanon/**",  # the app is built on the engine of the same commit
+        "pyproject.toml",
+        ".github/workflows/apps.yml",
+    ]
     assert events["push"]["paths"] == events["pull_request"]["paths"]
     assert all(0 < job["timeout-minutes"] <= 120 for job in jobs.values())
     assert "apps/" not in "".join(_commands(job) for job in CI.values())
