@@ -194,12 +194,16 @@ def _show(command: str) -> None:
                         f"no page opened in a window: {said.read_text('utf-8', 'replace')}"
                     )
                 time.sleep(0.1)
-            # Where no window can be shown the program says that it went to the browser instead.
+            shown = time.monotonic() - began
+            # Where no window can be shown the program goes to the browser instead, and says so.
+            time.sleep(10)
+            if process.poll() is not None:
+                raise Failed("the program ended by itself with its window open")
             if "browser" in said.read_text("utf-8", "replace"):
                 raise Failed("the page opened in the browser and not in a window")
         finally:
             _end(process)
-    print(f"ok: its window shows the page after {time.monotonic() - began:.1f} s")
+    print(f"ok: its window opened, and was ready after {shown:.1f} s")
 
 
 def _ask(address: str, token: str = "", body: bytes | None = None) -> bytes:

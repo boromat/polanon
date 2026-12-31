@@ -139,10 +139,10 @@ analysis = Analysis(
     ],
 )
 
-#: Left out: sources in C and Cython, tests, and the files pip writes beside a package's metadata,
-#: which name the folder it was installed from. thinc reads its .cu files when it starts, so they stay.
+#: Left out: sources in C and Cython, tests, and the files that name the folder a package was built in
+#: or installed from. thinc reads its .cu files when it starts, so they stay.
 SOURCES = (".pyx", ".pxd", ".pyi", ".c", ".cpp", ".hh", ".h", ".jar", ".py")
-INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "direct_url.json")
+INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "DELVEWHEEL", "direct_url.json")
 
 
 def wanted(entry):
