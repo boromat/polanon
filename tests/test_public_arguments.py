@@ -340,6 +340,8 @@ def test_a_mapping_and_a_text_have_one_name():
     for name, call in calls.items():
         for parameter in inspect.signature(call).parameters.values():
             kind = str(parameter.annotation).replace("collections.abc.", "")
+            if parameter.name == "neutral_names":  # a copy's name -> its original's, no token
+                continue
             if kind.removesuffix(" | None") == "Mapping[str, str]":
                 assert parameter.name == "mapping", name
             if parameter.name == "mapping":

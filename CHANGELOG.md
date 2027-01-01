@@ -21,6 +21,14 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   is never written over another. On the command line `--restore` takes `--out` now:
   `polanon --restore --file odpowiedz.docx --out odpowiedz-przywrocona.docx --mapping mapping.json`,
   or with `--key`; it ends with 4 when tokens are left, and lists them on stderr.
+- **Masked copies can have names that say nothing.** "umowa Anna Nowak.docx" kept its name when it was
+  masked, and the name went out with the copy. `mask_files(..., neutral_names=names)` writes the copies
+  as `dokument-1.docx`, `dokument-2.txt`, numbered in the order given, and fills the dict `names` with
+  the name each original had; `original_name` reads it back. On the command line
+  `--neutral-names nazwy.key` keeps that table in a file, encrypted under the password of the case's
+  key file where there is one, and with `--restore` gives the files their names back. No original name
+  is printed. The table is as sensitive as the mapping. Without the option the names stay as they were,
+  and `mask_files` returns what it did.
 
 ## [0.7.1] - 2026-12-31
 

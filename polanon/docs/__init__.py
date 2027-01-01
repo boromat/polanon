@@ -39,6 +39,7 @@ from polanon.docs.extract import (
     extract_text,
 )
 from polanon.docs.mask import MASKABLE_SUFFIXES, TextFormat, mask_file, mask_files, masked_name
+from polanon.docs.names import original_name
 from polanon.docs.ocr import ocr_available
 from polanon.docs.restore import RESTORABLE_SUFFIXES, RestoredFile, restore_file
 
@@ -62,5 +63,6 @@ __all__ = [
     "masked_name",
     "ocr",
     "ocr_available",
+    "original_name",
     "restore_file",
 ]

@@ -693,6 +693,7 @@ class Anonymizer:
         mapping: Mapping[str, str] | None = None,
         *,
         text_format: "TextFormat" = "txt",
+        neutral_names: dict[str, str] | None = None,
     ) -> dict[str, str]:
         """Mask the files of one case into `out_dir`, with one mapping, and return the mapping.
 
@@ -704,10 +705,14 @@ class Anonymizer:
             out_dir: the directory for the masked copies, made when it does not exist.
             mapping: token -> original value from earlier, to go on with.
             text_format: what a PDF and a picture are written as, "txt" or "docx".
+            neutral_names: a dict, to write the copies as ``dokument-1.docx`` and to get the name
+                of each original in it. Keep it as you keep the mapping.
         """
         from polanon.docs import mask_files
 
-        return mask_files(paths, out_dir, self, mapping, text_format=text_format)
+        return mask_files(
+            paths, out_dir, self, mapping, text_format=text_format, neutral_names=neutral_names
+        )
 
     @staticmethod
     def restore_file(

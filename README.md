@@ -411,6 +411,7 @@ is not recognised, and its `2>` wraps stderr in error records. If you do pipe, r
 | `TEXT` | text to mask; without it and without `--file`, standard input |
 | `--file PATH` | read the text from a file; many times with `--out` |
 | `--out PATH` | write a masked copy of the file in its own format, or with `--restore` the file with its originals; with several `--file`, the directory for them |
+| `--neutral-names PATH` | name the copies `dokument-1.docx`, `dokument-2.txt`, and write the names of the originals to this file; with `--restore`, give them back |
 | `--mapping PATH` | write the mapping to this file, not to stderr; with `--restore`, read it from there |
 | `--restore` | put the originals back into masked text, with `--mapping` or `--key` |
 | `--save-key PATH` | write the mapping to a key file encrypted under a password |
@@ -517,6 +518,31 @@ comments, text boxes, properties and the addresses of links.
 - **What the masking took out does not come back**: authors, macros, embedded files, and the boxes of a
   form that were emptied beside the first. The name of a cell or a table stays `OSOBA_1`, and is
   listed in `unknown_tokens`; the title of a sheet comes back in the nominative.
+
+A file is often named after the person it is about, and its name goes wherever the copy goes. Given a
+dict to fill, `mask_files` writes the copies under names that say nothing, numbered in the order of
+the files, and `original_name` reads the dict back:
+
+```python
+from polanon.docs import mask_files, original_name
+
+names = {}
+mapping = mask_files(["umowa Anna Nowak.docx"], "kopie", anonymizer, neutral_names=names)
+names  # {"dokument-1.docx": "umowa Anna Nowak.docx"}
+original_name("dokument-1.docx", names)  # "umowa Anna Nowak.docx"
+```
+
+**Keep this table as you keep the mapping**: it holds the names the copies no longer show. Passed
+again with the next files of the case, it is gone on with, and a copy that is there already is never
+written over. On the command line `--neutral-names` names the file for it, encrypted under the same
+password when the command uses a key file, and otherwise plain JSON. `--out` is then always a
+directory. With `--restore` a file under its neutral name gets the original's back, and the name is
+not printed: stdout says only which directory the file went to.
+
+```bash
+polanon --file "umowa Anna Nowak.docx" --out kopie --save-key sprawa.key --neutral-names nazwy.key
+polanon --restore --file kopie/dokument-1.docx --out gotowe --key sprawa.key --neutral-names nazwy.key
+```
 
 From the command line, `--restore` with `--out` does the same. Where the file goes is printed on
 stdout, and how many tokens were restored and which are left on stderr:

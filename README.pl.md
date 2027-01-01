@@ -424,6 +424,7 @@ opakowuje stderr w rekordy błędów. Jeśli mimo to używasz potoku, najpierw w
 | `TEXT` | tekst do zamaskowania; bez niego i bez `--file` standardowe wejście |
 | `--file PATH` | czyta tekst z pliku; wiele razy z `--out` |
 | `--out PATH` | zapisuje zamaskowaną kopię pliku w jego formacie albo, z `--restore`, plik z oryginałami; przy kilku `--file` to katalog na nie |
+| `--neutral-names PATH` | nazywa kopie `dokument-1.docx`, `dokument-2.txt`, a nazwy oryginałów zapisuje w tym pliku; z `--restore` przywraca je |
 | `--mapping PATH` | zapisuje mapowanie do tego pliku zamiast na stderr; z `--restore` czyta je stamtąd |
 | `--restore` | wstawia oryginały do zamaskowanego tekstu, z `--mapping` albo `--key` |
 | `--save-key PATH` | zapisuje mapowanie w pliku klucza zaszyfrowanym hasłem |
@@ -531,6 +532,31 @@ linków.
 - **To, co maskowanie usunęło, nie wraca**: autorzy, makra, osadzone pliki i kratki formularza opróżnione
   obok pierwszej. Nazwa komórki albo tabeli zostaje jako `OSOBA_1` i jest w `unknown_tokens`, a tytuł
   arkusza wraca w mianowniku.
+
+Plik często nazywa się tak jak osoba, której dotyczy, a nazwa trafia wszędzie tam, gdzie kopia. Gdy
+`mask_files` dostanie słownik do wypełnienia, zapisuje kopie pod nazwami, które nic nie mówią,
+numerowanymi w kolejności plików, a `original_name` odczytuje ten słownik:
+
+```python
+from polanon.docs import mask_files, original_name
+
+names = {}
+mapping = mask_files(["umowa Anna Nowak.docx"], "kopie", anonymizer, neutral_names=names)
+names  # {"dokument-1.docx": "umowa Anna Nowak.docx"}
+original_name("dokument-1.docx", names)  # "umowa Anna Nowak.docx"
+```
+
+**Przechowuj tę tabelę tak jak mapowanie**: są w niej nazwy, których kopie już nie pokazują. Podana
+ponownie z kolejnymi plikami sprawy jest kontynuowana, a kopia, która już istnieje, nigdy nie zostaje
+nadpisana. W wierszu poleceń `--neutral-names` wskazuje plik na tę tabelę: zaszyfrowany tym samym
+hasłem, gdy polecenie używa pliku klucza, a w innym razie zwykły JSON. `--out` jest wtedy zawsze
+katalogiem. Z `--restore` plik o neutralnej nazwie odzyskuje nazwę oryginału, która nie jest
+wypisywana: stdout podaje tylko katalog, do którego plik trafił.
+
+```bash
+polanon --file "umowa Anna Nowak.docx" --out kopie --save-key sprawa.key --neutral-names nazwy.key
+polanon --restore --file kopie/dokument-1.docx --out gotowe --key sprawa.key --neutral-names nazwy.key
+```
 
 W wierszu poleceń to samo robi `--restore` z `--out`. Na stdout trafia miejsce zapisu pliku, a na
 stderr to, ile tokenów przywrócono i które zostały:

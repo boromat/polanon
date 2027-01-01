@@ -194,6 +194,7 @@ def folder(tmp_path, monkeypatch):
         document = Document()
         document.add_paragraph(TEXT)
         document.save("umowa.docx")
+        document.save("umowa Anna Nowak.docx")  # a name neutral names hide
         answer = Document()
         answer.add_paragraph("Dla <OSOBA_1:dopełniacz>.")
         for name in ("answer.docx", "odpowiedz.docx"):

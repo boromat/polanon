@@ -16,6 +16,7 @@ tokens reach the provider, and puts the originals back into the answer, also whi
 | Your process | the original text, the mapping, restored answers | yes |
 | The mapping, wherever you keep it | token to original value | yes, and as sensitive as the documents |
 | A file from `restore_file` | the originals, back in the document | yes, and as sensitive as the original document |
+| The table of neutral file names | the name each original had, often a person's | yes, and as sensitive as the mapping |
 | A replacement report from `polanon.report` | every token with the original it replaced | yes, and as sensitive as the mapping |
 | A key file from `polanon.keyfile` | the mapping, encrypted under a password | as safe as its password: whoever has the file can guess passwords offline |
 | The LLM provider | masked text only | **no**, this is the boundary the library exists for |
@@ -388,7 +389,8 @@ What stays in the clear, or may:
   Word keeps no text there; a file made to hide some can. The name of a font is let through on
   purpose: many are named after people, as Garamond is, and a masked one would change how the whole
   copy looks. One that holds nine digits or an e-mail address is read all the same.
-- **File names**, and the names of the XML parts inside the archive.
+- **File names**, unless the copies get neutral ones, `neutral_names` or `--neutral-names`, and the
+  names of the XML parts inside the archive.
 - **Short numbers in the code of a formula, and a date nothing says is a birth date**: a
   `=DATE(1985,3,12)` with no label in its row or column, and a rule for a date no cell holds.
 - **A value the code of a formula makes in another way**, with `MID`, `REPLACE` or `REPT`, and a

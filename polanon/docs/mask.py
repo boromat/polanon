@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from polanon.docs import _docx, _json, _xlsx
+from polanon.docs import names as _names
 from polanon.docs._cells import NEARBY, Labels, boxes_in
 from polanon.docs._segments import Run, Segment, mask_segments, mask_text, single
 from polanon.docs.extract import (
@@ -137,6 +138,7 @@ def mask_files(
     mapping: Mapping[str, str] | None = None,
     *,
     text_format: TextFormat = "txt",
+    neutral_names: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Mask the files of one case into `out_dir`, with one mapping for all of them.
 
@@ -153,6 +155,13 @@ def mask_files(
         anonymizer: masks the text; see :func:`mask_file`.
         mapping: token -> original value from earlier, to go on with.
         text_format: what a PDF and a picture are written as, "txt" or "docx".
+        neutral_names: a dict to write the copies under names that say nothing,
+            ``dokument-1.docx``, ``dokument-2.txt``, in the order of `paths`, and to fill with the
+            name each original had: ``{"dokument-1.docx": "umowa Anna Nowak.docx"}``. Pass ``{}``,
+            or the dict of the case's earlier files: the numbers go on from it. It is filled once
+            every copy is written; when one fails, it stays as it was and none of the copies is
+            left. **It holds the originals' names: keep it as you keep the mapping.**
+            :func:`~polanon.docs.original_name` reads it back. None, the default, keeps the names.
 
     Returns:
         The case's whole mapping, token -> original value, the one given included. Keep it the way
@@ -161,10 +170,14 @@ def mask_files(
     Raises:
         ValueError: for two files that would be written under one name, a file that would be
             written over one of the originals, and an unknown `text_format`.
+        FileExistsError: when `out_dir` holds a file of a neutral name already: it may be another
+            case's, and its table would then name the wrong original.
         UnsupportedFileError, ModuleNotFoundError, MaskingUnavailableError, OSError: as
             :func:`mask_file` raises them. Every file is checked before the first one is written.
     """
-    return _mask_case(paths, out_dir, anonymizer, mapping, text_format=text_format)[0]
+    return _mask_case(
+        paths, out_dir, anonymizer, mapping, text_format=text_format, neutral_names=neutral_names
+    )[0]
 
 
 def _mask_case(
@@ -174,6 +187,7 @@ def _mask_case(
     mapping: Mapping[str, str] | None = None,
     *,
     text_format: TextFormat = "txt",
+    neutral_names: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], list[AnonymizationResult]]:
     """Do what :func:`mask_files` does, and return each file's last result with the mapping.
 
@@ -190,7 +204,13 @@ def _mask_case(
     directory = as_path("out_dir", out_dir)
     if out_dir == "":  # a setting that was not there put the copies where the program ran
         raise ValueError("out_dir is empty: name a directory, '.' for the current one")
-    targets = [directory / masked_name(source, text_format) for source in sources]
+    copies = [masked_name(source, text_format) for source in sources]
+    named: dict[str, str] = {}
+    if neutral_names is not None:
+        _names.check_names(neutral_names)
+        copies = _names.neutral(copies, neutral_names)
+        named = {copy: source.name for copy, source in zip(copies, sources, strict=True)}
+    targets = [directory / copy for copy in copies]
     # Files are named after people, so these messages count them instead.
     seen: dict[str, int] = {}
     for number, target in enumerate(targets, 1):
@@ -208,6 +228,15 @@ def _mask_case(
                 f"the copy of file {number} of the list would be written over one of the files to "
                 "mask: choose another directory"
             )
+    if neutral_names is not None:
+        for target in targets:
+            if os.path.lexists(target):
+                raise FileExistsError(
+                    errno.EEXIST,
+                    "a file of that name is there already, maybe a copy of another case: choose "
+                    "another directory, or go on with that case's table of names",
+                    str(target),
+                )
     maskers = []
     for index, (source, target) in enumerate(zip(sources, targets, strict=True)):
         with _counting(index, sources):
@@ -224,7 +253,16 @@ def _mask_case(
         whole.update(result.mapping)
         results[index] = result  # the last masking of a file is the copy written
 
-    settled(list(range(len(sources))), mask, lambda: len(whole))
+    try:
+        settled(list(range(len(sources))), mask, lambda: len(whole))
+    except BaseException:
+        if neutral_names is not None:  # nobody could tell whose copies these are
+            for target in targets:
+                with contextlib.suppress(OSError):
+                    target.unlink()
+        raise
+    if neutral_names is not None:
+        neutral_names.update(named)
     return whole, [results[index] for index in range(len(sources))]
 
 
