@@ -1,5 +1,6 @@
 """The local server: who it answers, what it refuses, and what it never says."""
 
+import contextlib
 import http.client
 import json
 import logging
@@ -219,6 +220,36 @@ def test_other_methods_are_refused(server, client, method):
 
 
 # ---------- Bodies ----------
+
+
+def test_a_refusal_arrives_though_its_body_was_not_read(server):
+    """The connection was reset with the body unread, and on Windows that lost the answer."""
+    host = f"127.0.0.1:{server.port}"
+    for _ in range(50):
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as connection:
+            head = f"POST /api/mask HTTP/1.1\r\nHost: {host}\r\nContent-Length: 4\r\n\r\n"
+            connection.sendall(head.encode())
+            time.sleep(0.01)
+            # It comes after the refusal, and a closed connection answers it with a reset.
+            connection.sendall(b"{}{}")
+            time.sleep(0.01)
+            answer = b""
+            while piece := connection.recv(4096):
+                answer += piece
+        assert answer.startswith(b"HTTP/1.1 401")
+
+
+def test_a_refused_sender_that_never_ends_is_hung_up_on(server):
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as connection:
+        head = f"POST /api/mask HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\n"
+        connection.sendall(f"{head}Content-Length: 99999999\r\n\r\n".encode())
+        began = time.monotonic()
+        # A reset or an abort, as the system has it.
+        with contextlib.suppress(OSError):
+            while time.monotonic() - began < 8:
+                connection.sendall(b"x" * 1024)
+                time.sleep(0.01)
+        assert time.monotonic() - began < 5
 
 
 @pytest.mark.parametrize(

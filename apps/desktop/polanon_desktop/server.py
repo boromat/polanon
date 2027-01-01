@@ -65,6 +65,8 @@ MAX_TICKET_BYTES = 1024
 STATUS_WAIT = 20.0
 #: How long a silent connection is kept.
 IDLE_SECONDS = 120
+#: How long what is left of a refused request is thrown away, so that the answer arrives.
+LINGER_SECONDS = 1.0
 #: How long the address given to the default browser works. A browser that is not running yet can
 #: take half a minute to open on a slow computer.
 TICKET_SECONDS = 60.0
@@ -456,6 +458,21 @@ class _Handler(BaseHTTPRequestHandler):
             more = {"Allow": "GET, POST"} if refused.status == 405 else None
             body = json.dumps({"error": refused.word}).encode()
             self._answer(refused.status, "application/json", body, more)
+            if self.close_connection and not self._body_read and self._announces_a_body():
+                self._linger()
+
+    def _linger(self) -> None:
+        """Let the other side read the answer before a connection with an unread body is closed.
+
+        Closed at once it would be reset, and Windows then drops an answer nobody has read yet.
+        """
+        until = time.monotonic() + LINGER_SECONDS
+        with contextlib.suppress(OSError):
+            self.connection.shutdown(socket.SHUT_WR)
+            while (left := until - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                if not self.connection.recv(64 * 1024):
+                    return
 
     def _announces_a_body(self) -> bool:
         return "Transfer-Encoding" in self.headers or self.headers.get("Content-Length", "0") != "0"
