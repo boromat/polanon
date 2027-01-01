@@ -21,6 +21,11 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   go out as "J.`<OSOBA_1>`", with one token for every "K." of the text. Initials alone name nobody
   and stay readable whole; `mode="paranoid"` masks the whole run. "J. Kowalski" and "Jan K." are
   masked as before, and initials in front of a name are taken into it.
+- **A list of people with the surname first gives each person one token.** Without the model,
+  "KOWALSKI Jan, NOWAK Anna Maria" went out with "KOWALSKI" in the clear and "NOWAK" and "Anna
+  Maria" as two people, and with it each surname and first name were two. Each
+  person is one value now, also on lines of their own, under numbers, without commas and where only
+  the capitals tell the surname, "ŻÓŁW Jan, LIS Piotr". A heading, "FAKTURA Jan", is no surname.
 
 ## [0.7.1] - 2026-12-31
 
