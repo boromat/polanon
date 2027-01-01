@@ -10,9 +10,12 @@ import signal
 import sys
 import threading
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
-from polanon_desktop import _connections, _language, window
+from polanon_desktop import _connections, _language, storage, window
+from polanon_desktop.chat import ChatError
+from polanon_desktop.chat_api import ChatApi
 from polanon_desktop.server import Server
 
 
@@ -31,7 +34,18 @@ def _parser() -> argparse.ArgumentParser:
     how.add_argument(
         "--self-test",
         action="store_true",
-        help="mask an invented text and file, and report",
+        help="mask an invented text and file, chat with an invented AI, and report",
+    )
+    how.add_argument(
+        "--delete-data",
+        action="store_true",
+        help="delete the conversations, the settings and the keys kept on this computer",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        metavar="FOLDER",
+        help="keep the conversations and the settings there; its keys are separate too",
     )
     parser.add_argument(
         "--lang", choices=("pl", "en"), help="the language of the page; the system's by default"
@@ -78,6 +92,17 @@ def _when_the_console_ends(close: Callable[[], None], *, also_ctrl_c: bool) -> N
 _kept_alive: list[Any] = []
 
 
+def _delete_data(folder: Path) -> int:
+    """Delete everything the program keeps. The uninstaller asks for it, when the person agrees."""
+    try:
+        ChatApi.forget_data(folder, storage.vault_for(folder))
+    except ChatError as exc:
+        _say(f"The data could not be deleted ({exc.word}). Close PolAnon and try again.")
+        return 1
+    _say("The conversations, the settings and the keys of PolAnon were deleted.")
+    return 0
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run the app until its window is closed, or until Ctrl+C where there is none."""
     options = _parser().parse_args(arguments)
@@ -87,13 +112,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
         return self_test.run()
 
-    language = options.lang or _language.of_system()
+    folder = (options.data_dir or storage.usual_folder()).absolute()
+    if options.delete_data:
+        return _delete_data(folder)
+
+    language = options.lang or storage.Settings(folder).get("language", "")
+    if language not in ("pl", "en"):
+        language = _language.of_system()
     stop = threading.Event()
 
     def on_signal(number: int, frame: Any) -> None:
         stop.set()
 
-    with Server(language=language) as server:
+    with Server(language=language, data=folder, vault=storage.vault_for(folder)) as server:
         # However the program ends, the files of the case go with it.
         atexit.register(server.close)
         windowed = not (options.no_window or options.browser) and window.available()

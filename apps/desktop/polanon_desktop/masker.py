@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from polanon import (
     Allowlist,
@@ -61,6 +61,23 @@ class Register:
         self._retired: set[str] = set()
         #: Goes up with each change of what is masked.
         self.version = 0
+
+    def saved(self) -> dict[str, Any]:
+        """Everything in it, to be written down."""
+        return {"values": dict(self.values), "retired": sorted(self._retired)}
+
+    @classmethod
+    def from_saved(cls, saved: Any) -> Register:
+        """The register :meth:`saved` gave."""
+        register = cls()
+        register.values = {str(token): str(value) for token, value in saved["values"].items()}
+        register._retired = {str(token) for token in saved["retired"]}
+        return register
+
+    def reserve(self, tokens: Iterable[str]) -> None:
+        """Give these labels to nobody: a model made them up, and an old answer would change."""
+        for token in tokens:
+            self.values.setdefault(token, token)
 
     def active(self, allowed: Allowlist | None, back: Iterable[str] = ()) -> dict[str, str]:
         """The mapping to mask with, without the names `allowed` leaves, except those in `back`."""

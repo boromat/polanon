@@ -171,9 +171,12 @@ def test_the_page_itself_is_let_in_under_both_names(server, client):
 
 def test_it_listens_on_this_computer_alone(server):
     assert server._http.server_address[0] == "127.0.0.1"
-    own = {entry[4][0] for entry in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    name = socket.gethostname()
+    with _connections.expected(name, 0):
+        own = {entry[4][0] for entry in socket.getaddrinfo(name, None, socket.AF_INET)}
     for address in own - {"127.0.0.1"}:
-        with pytest.raises(OSError):  # noqa: PT011 - refused or timed out, by the system
+        refused = pytest.raises((ConnectionError, TimeoutError))  # by the system, not by our hook
+        with _connections.expected(address, server.port), refused:
             socket.create_connection((address, server.port), timeout=1).close()
 
 
@@ -532,9 +535,9 @@ def test_what_counts_as_another_computer(address, here):
         lambda: socket.getaddrinfo("192.0.2.1", 80),
     ],
 )
-def test_every_way_to_look_a_name_up_is_counted(look_up):
-    """An address for documentation is looked up without a question to any server."""
-    look_up()
+def test_every_way_to_look_a_name_up_is_refused_and_counted(look_up):
+    with pytest.raises(PermissionError):
+        look_up()
     assert _connections.count() == 1
 
 
@@ -546,15 +549,17 @@ def test_every_way_to_look_a_name_up_is_counted(look_up):
         ("socket.sendmsg", (None, ("192.0.2.1", 80))),
     ],
 )
-def test_the_ways_that_would_ask_a_server_are_watched(event, arguments):
-    _connections._hook(event, arguments)
+def test_the_ways_that_would_ask_a_server_are_refused(event, arguments):
+    with pytest.raises(PermissionError):
+        _connections._hook(event, arguments)
     assert _connections.count() == 1
 
 
-def test_the_count_goes_up_for_a_connection_that_leaves(client):
+def test_a_connection_that_leaves_is_refused_and_counted(client):
     before = _connections.count()
     assert client.request("GET", "/api/status")[1]["X-PolAnon-Connections"] == str(before)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as one:
+    one = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    with one, pytest.raises(PermissionError):
         one.connect(("192.0.2.1", 9))  # an address for documentation; nothing is sent
     assert _connections.count() == before + 1
 
@@ -586,9 +591,18 @@ def test_the_self_test_fails_without_the_model(rules, monkeypatch, capsys):
     assert "FAILED: the language model is not active" in capsys.readouterr().out
 
 
-def test_without_a_window_it_prints_its_address_and_serves():
+def test_without_a_window_it_prints_its_address_and_serves(tmp_path):
     with subprocess.Popen(
-        [sys.executable, "-m", "polanon_desktop", "--no-window", "--lang", "en"],
+        [
+            sys.executable,
+            "-m",
+            "polanon_desktop",
+            "--no-window",
+            "--lang",
+            "en",
+            "--data-dir",
+            str(tmp_path),
+        ],
         stdout=subprocess.PIPE,
         encoding="utf-8",
     ) as program:
@@ -612,7 +626,14 @@ def started(folder):
     """
     names = ("TMPDIR", "TEMP", "TMP")
     program = subprocess.Popen(
-        [sys.executable, "-m", "polanon_desktop", "--no-window"],
+        [
+            sys.executable,
+            "-m",
+            "polanon_desktop",
+            "--no-window",
+            "--data-dir",
+            str(folder / "data"),
+        ],
         stdout=subprocess.PIPE,
         encoding="utf-8",
         env={**os.environ, **dict.fromkeys(names, str(folder))},
@@ -648,7 +669,11 @@ def test_what_a_killed_program_leaves_the_next_one_deletes(tmp_path):
         program.kill()
         program.wait(30)
     assert list(folder.rglob("source.txt")), "nobody can clean up after a kill at once"
-    _workspace.sweep(folder)
+    # Windows lets go of the lock of a killed program in its own time.
+    until = time.monotonic() + 10
+    while list(folder.glob("polanon-desktop-*")) and time.monotonic() < until:
+        _workspace.sweep(folder)
+        time.sleep(0.05)
     assert list(folder.glob("polanon-desktop-*")) == []
 
 

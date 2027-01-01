@@ -6,8 +6,12 @@ import http.client
 import io
 import json
 import sys
+import tempfile
+import threading
 import zipfile
-from typing import Any
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, ClassVar
 from urllib.parse import quote, urlsplit
 
 from polanon_desktop import _connections
@@ -18,6 +22,8 @@ from polanon_desktop.server import (
     TOKEN_HEADER,
     Server,
 )
+from polanon_desktop.storage import History
+from polanon_desktop.vault import Vault, system_store
 
 #: The town proves that the model reads: after "spotkanie w" no rule takes it for a place.
 _TEXT = "Jan Kowalski, PESEL 50810112354. Spotkanie w Gdańsku."
@@ -100,6 +106,96 @@ def _docx() -> bytes:
     return held.getvalue()
 
 
+class _InventedAI(BaseHTTPRequestHandler):
+    """Answers with the text it was sent, and remembers that."""
+
+    received: ClassVar[list[str]] = []
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Log nothing."""
+
+    def _answer(self, kind: str, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        """List one model."""
+        self._answer("application/json", b'{"data": [{"id": "invented"}]}')
+
+    def do_POST(self) -> None:
+        """Stream the last message back, a few characters at a time."""
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.received.append(body)
+        text = json.loads(body)["messages"][-1]["content"]
+        events: list[dict[str, Any]] = [
+            {"delta": {"content": text[i : i + 3]}} for i in range(0, len(text), 3)
+        ]
+        events.append({"delta": {}, "finish_reason": "stop"})
+        lines = "".join(f"data: {json.dumps({'choices': [event]})}\n\n" for event in events)
+        self._answer("text/event-stream", lines.encode())
+
+
+def _chat_problems(client: Client) -> list[str]:
+    """Connect an invented AI on this computer, and talk to it."""
+    found = []
+    with ThreadingHTTPServer(("127.0.0.1", 0), _InventedAI) as provider:
+        threading.Thread(target=provider.serve_forever, args=(0.05,), daemon=True).start()
+        base = f"http://127.0.0.1:{provider.server_port}/v1"
+        account = {"provider": "custom", "key": "", "base": base}
+        client.job("chat/check", **account)
+        client.job("chat/save", model="invented", **account)
+        to = {"provider": "custom", "model": "invented", "id": client.job("chat/new")["id"]}
+        ready = client.job("chat/prepare", text=_TEXT, **to)
+        fields = json.dumps({**to, "prepared": ready["prepared"]}).encode()
+        answer = client.request("POST", "/api/chat/send", fields)[2]
+        provider.shutdown()
+    events = [json.loads(line) for line in answer.splitlines()]
+    if not _InventedAI.received or any(s in _InventedAI.received[-1] for s in _SECRETS):
+        found.append("the AI did not get a masked message")
+    if "".join(p[0] for e in events for p in e.get("segments", [])) != _TEXT:
+        found.append("the answer of the AI did not come back with the real data")
+    return found
+
+
+class _Kept:
+    """A credential store for the test, in memory."""
+
+    def __init__(self) -> None:
+        self.secrets: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.secrets.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.secrets[service, username] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        del self.secrets[service, username]
+
+
+def _history_problems() -> list[str]:
+    """Write a conversation, encrypted, and read it back."""
+    vault = Vault("self-test", _Kept())
+    with tempfile.TemporaryDirectory() as made:
+        history = History(Path(made) / "data", vault)
+        history.save("a", {"title": _TEXT}, {"text": _TEXT})
+        history.close()
+        written = (Path(made) / "data" / "history.sqlite3").read_bytes()
+        again = History(Path(made) / "data", vault)
+        back = again.body("a")
+        again.close()
+    found = [] if back == {"text": _TEXT} else ["a saved conversation did not come back"]
+    if any(secret.encode() in written for secret in _SECRETS):
+        found.append("a saved conversation is not encrypted")
+    # Linux may have none; a program for Windows or macOS without it was built wrong.
+    if sys.platform in ("win32", "darwin") and system_store() is None:
+        found.append("the credential store of the system was not found")
+    return found
+
+
 def _problems(server: Server) -> list[str]:
     client = Client(server)
     status = client.open()
@@ -122,6 +218,8 @@ def _problems(server: Server) -> list[str]:
     back = "".join(piece for piece, _ in client.job("restore", text=masked))
     if back != _TEXT:
         found.append("the text did not come back")
+    found += _chat_problems(client)
+    found += _history_problems()
     if _connections.count():
         found.append("the program connected to another computer")
     return found
