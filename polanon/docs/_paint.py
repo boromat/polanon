@@ -17,15 +17,19 @@ from polanon.docs._pages import Box
 
 
 def paint(image: Any, width: float, height: float, boxes: Iterable[Box]) -> None:
-    """Make every pixel under the boxes black; they are in points of a page of this size."""
+    """Make every pixel under the boxes black; they are in points of a page of this size.
+
+    One more pixel is painted on every side: PDFium moves a letter to whole pixels when it draws it,
+    so the letter can begin up to a pixel before its place.
+    """
     from PIL import ImageDraw
 
     draw = ImageDraw.Draw(image)
     across, down = image.width / width, image.height / height
     black = 0 if image.mode == "L" else (0, 0, 0)
     for box in boxes:
-        left, top = math.floor(box.left * across), math.floor(box.top * down)
-        right, bottom = math.ceil(box.right * across), math.ceil(box.bottom * down)
+        left, top = math.floor(box.left * across) - 1, math.floor(box.top * down) - 1
+        right, bottom = math.ceil(box.right * across) + 1, math.ceil(box.bottom * down) + 1
         draw.rectangle((left, top, max(left, right), max(top, bottom)), fill=black)
 
 

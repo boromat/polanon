@@ -361,7 +361,7 @@ class PdfPages:
                     page.other = other
             pictures = list(_pictures(drawn, place, seen))
             if _pdf.draws_by_pattern(source):
-                pictures.append(page.whole)
+                pictures.append((page.whole, page.whole))
             if pictures or lost:
                 self._read_pictures(drawn, page, pictures, lost)
             return page
@@ -369,13 +369,17 @@ class PdfPages:
             drawn.close()
 
     def _read_pictures(
-        self, drawn: Any, page: Page, pictures: list[Box], lost: list[tuple[Box | None, int]]
+        self,
+        drawn: Any,
+        page: Page,
+        found: list[tuple[Box, Box]],
+        lost: list[tuple[Box | None, int]],
     ) -> None:
         """Read by OCR what the text of a page leaves out, or cover it where there is no OCR."""
         area = page.width * page.height
         dpi = max(self._dpi, min(_OCR_DPI, 72 * math.sqrt(ocr.MAX_OCR_PIXELS / area) - 1))
         image = self._draw(drawn, dpi)
-        pictures = [box for box in pictures if not _is_plain_at(image, page, box)]
+        pictures = [room for box, room in found if not _is_plain_at(image, page, box)]
         if not pictures and not lost:
             return
         words: list[Box] = []
@@ -509,7 +513,11 @@ def _characters(drawn: Any, place: _Places) -> tuple[list[Char], _Lost, list[Box
 
 
 def _place_of(text: Any, index: int, place: _Places) -> Box | None:
-    """The place of a character: as high as its font, and as wide as what is drawn of it."""
+    """The place of a character: as high as its font, and as wide as what is drawn of it.
+
+    A font that is not in the file is drawn with another one, which PDFium slants itself for an
+    italic. The places it gives are those of the upright letters, so the slant is added here.
+    """
     import pypdfium2.raw as pdfium
 
     corners = []
@@ -523,9 +531,33 @@ def _place_of(text: Any, index: int, place: _Places) -> Box | None:
         return None
     if len({x for x, _ in corners}) == 1 or len({y for _, y in corners}) == 1:
         return None
+    matrix = pdfium.FS_MATRIX()
+    if not pdfium.FPDFText_GetMatrix(text, index, matrix):
+        return None
+    em = pdfium.FPDFText_GetFontSize(text, index)
+    slant = _slant(pdfium.FPDFTextObj_GetFont(pdfium.FPDFText_GetTextObject(text, index)))
+    above, below = 0.8 * slant * em, -0.25 * slant * em
+    corners += [
+        (x + reach * matrix.a, y + reach * matrix.b) for x, y in corners for reach in (above, below)
+    ]
+    if not all(math.isfinite(side) for corner in corners for side in corner):
+        return None
     box = place(corners)
     size = max(box.right - box.left, box.bottom - box.top)
     return box.padded(0.1 * size, 0.05 * size)
+
+
+def _slant(font: Any) -> float:
+    """How far to the right a letter of a font may lean for each point of its height.
+
+    PDFium leans by the angle the file states and by no more than 30 degrees, which is also what is
+    taken where the angle is not known.
+    """
+    import pypdfium2.raw as pdfium
+
+    angle = ctypes.c_int()
+    known = font and pdfium.FPDFFont_GetItalicAngle(font, angle)
+    return math.tan(math.radians(min(abs(angle.value), 30) if known else 30))
 
 
 # --- what a page draws that is no text ---
@@ -544,8 +576,11 @@ _LARGE_FRAME = 150
 _MANY_POINTS = 100_000
 
 
-def _pictures(drawn: Any, place: _Places, seen: list[Box]) -> Iterator[Box]:
+def _pictures(drawn: Any, place: _Places, seen: list[Box]) -> Iterator[tuple[Box, Box]]:
     """The places of the pictures of a page, and of the drawings that may be letters.
+
+    Each comes with what to cover for it, which has room for what is drawn past the place PDFium
+    gives: the width of a line, and the slant of a letter.
 
     Text is one of them where none of its characters is among those `seen`: it is drawn, and the
     text of the page leaves it out.
@@ -565,15 +600,20 @@ def _pictures(drawn: Any, place: _Places, seen: list[Box]) -> Iterator[Box]:
                 return True
         return False
 
-    def inside(count: int, item: Callable[[int], Any], outer: list[_Matrix]) -> Iterator[Box]:
+    def inside(
+        count: int, item: Callable[[int], Any], outer: list[_Matrix]
+    ) -> Iterator[tuple[Box, Box]]:
         for index in range(count):
             thing = item(index)
             kind = pdfium.FPDFPageObj_GetType(thing)
             if kind == pdfium.FPDF_PAGEOBJ_PATH:
+                wide = ctypes.c_float()
+                pdfium.FPDFPageObj_GetStrokeWidth(thing, wide)
+                line = wide.value * _scale([_matrix(thing), *outer])
                 for points in _letters_in(thing, outer):
                     box = place(points)
-                    room = min(box.bottom - box.top, 20)
-                    yield Box(box.left - room, box.top - 2, box.right + room, box.bottom + 2)
+                    box = box.padded(min(box.bottom - box.top, 20), 2)
+                    yield box, box.padded(line, line)
                 continue
             if kind == pdfium.FPDF_PAGEOBJ_FORM and len(outer) < _DEEPEST:
                 yield from inside(
@@ -592,8 +632,14 @@ def _pictures(drawn: Any, place: _Places, seen: list[Box]) -> Iterator[Box]:
             left, low, right, high = (side.value for side in sides)
             corners = [(left, low), (left, high), (right, low), (right, high)]
             box = place(_through(outer, corner) for corner in corners)
-            if kind != pdfium.FPDF_PAGEOBJ_TEXT or not among(box):
-                yield box
+            if kind != pdfium.FPDF_PAGEOBJ_TEXT:
+                yield box, box
+            elif not among(box):
+                em = ctypes.c_float()
+                if not pdfium.FPDFTextObj_GetFontSize(thing, em):
+                    raise ValueError("a text on the page cannot be measured")
+                room = 0.6 * abs(em.value) * _scale([_matrix(thing), *outer])
+                yield box, box.padded(room, room)
 
     yield from inside(
         pdfium.FPDFPage_CountObjects(drawn),
@@ -609,6 +655,15 @@ def _matrix(thing: Any) -> _Matrix:
     if not pdfium.FPDFPageObj_GetMatrix(thing, matrix):
         raise ValueError("a drawing on the page cannot be found")
     return (matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f)
+
+
+def _scale(matrices: list[_Matrix]) -> float:
+    """How many times larger the matrices make a drawing, in the direction they do so most."""
+    scale = 1.0
+    for a, b, c, d, _, _ in matrices:
+        both, across = a * a + b * b + c * c + d * d, a * d - b * c
+        scale *= math.sqrt((both + math.sqrt(max(both * both - 4 * across * across, 0))) / 2)
+    return scale
 
 
 def _through(matrices: list[_Matrix], point: tuple[float, float]) -> tuple[float, float]:

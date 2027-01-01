@@ -34,7 +34,7 @@ pytest.importorskip("PIL")
 from PIL import Image, ImageChops, ImageDraw  # noqa: E402
 
 from polanon.docs import _pages, blackout  # noqa: E402
-from polanon.docs._paint import PictureFile  # noqa: E402
+from polanon.docs._paint import PictureFile, paint  # noqa: E402
 
 PESEL = "50810112354"
 DPI = 200
@@ -292,6 +292,84 @@ def test_slanted_and_upright_text_is_covered(tmp_path, anonymizer):
     assert blackout_file(source, copy, anonymizer).entity_counts == {"PERSON": 1, "PESEL": 1}
 
     assert uncovered(drawn(copy), drawn(values)) is None
+
+
+def in_a_font_not_in_the_file(path, angle):
+    """Give the text of a page a font no computer has, so PDFium draws the same one everywhere."""
+    writer = pypdf.PdfWriter(clone_from=str(path))
+    name, number = pypdf.generic.NameObject, pypdf.generic.NumberObject
+    descriptor = pypdf.generic.DictionaryObject(
+        {
+            name("/Type"): name("/FontDescriptor"),
+            name("/FontName"): name("/Wymyslona"),
+            name("/Flags"): number(32 | (64 if angle else 0)),
+            name("/ItalicAngle"): number(-angle),
+            name("/StemV"): number(80),
+            name("/Ascent"): number(900),
+            name("/Descent"): number(-200),
+            name("/CapHeight"): number(700),
+            name("/FontBBox"): pypdf.generic.ArrayObject(map(number, (-200, -250, 1200, 950))),
+        }
+    )
+    writer.pages[0]["/Resources"]["/Font"][name("/F1")] = pypdf.generic.DictionaryObject(
+        {
+            name("/Type"): name("/Font"),
+            name("/Subtype"): name("/TrueType"),
+            name("/BaseFont"): name("/Wymyslona"),
+            name("/Encoding"): name("/WinAnsiEncoding"),
+            name("/FirstChar"): number(32),
+            name("/LastChar"): number(255),
+            name("/Widths"): pypdf.generic.ArrayObject([number(500)] * 224),
+            name("/FontDescriptor"): writer._add_object(descriptor),
+        }
+    )
+    writer.write(str(path))
+
+
+#: "Jan Wolf" in many sizes, each at another part of a pixel, upright, lying, slanting and mirrored.
+#: The "f" at its end leans out the furthest.
+SCATTERED = "\n".join(
+    f"BT /F1 {size} Tf {turn} {x + size * 0.37:.2f} {y + size * 0.23:.2f} Tm (Jan Wolf) Tj ET"
+    for turn, x, y in (
+        ("1 0 0 1", 50, 500),
+        ("0 1 -1 0", 200, 480),
+        ("0.8 0.6 -0.6 0.8", 260, 480),
+        ("-1 0 0 1", 560, 500),
+        ("1 0 0 -1", 50, 300),
+    )
+    for size, x, y in ((5, x, y), (9, x, y + 60), (14, x, y + 130), (23, x, y + 220))
+)
+
+
+@pytest.mark.parametrize("dpi", [72, 200, 300])
+@pytest.mark.parametrize("angle", [0, 12, 30, 45])
+def test_no_ink_of_a_value_reaches_past_its_box(tmp_path, anonymizer, angle, dpi):
+    """PDFium slants a font it lacks, and moves letters to whole pixels, and tells of neither."""
+    source, copy = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    pdf_of(source, SCATTERED)
+    in_a_font_not_in_the_file(source, angle)
+    result = blackout_file(source, copy, anonymizer, {"<OSOBA_1>": "Jan Wolf"}, dpi=dpi)
+    assert result.entity_counts == {"PERSON": 20}
+    assert result.widened == ()
+    with pdfium.PdfDocument(str(source)) as before, pdfium.PdfDocument(str(copy)) as after:
+        ink, left = (pdf[0].render(scale=dpi / 72).to_pil().convert("L") for pdf in (before, after))
+    assert ink.getextrema()[0] < 50
+    assert uncovered(left, ink) is None
+
+
+@pytest.mark.parametrize("angle", [0, 12, 30])
+def test_no_ink_of_a_text_taken_for_a_picture_reaches_past_its_box(tmp_path, angle):
+    source = tmp_path / "a.pdf"
+    pdf_of(source, SCATTERED)
+    in_a_font_not_in_the_file(source, angle)
+    with pdfium.PdfDocument(str(source)) as pdf:
+        page = _pages.Page(*pdf[0].get_size())
+        found = list(_pages._pictures(pdf[0], _pages._Places(pdf[0], page), []))
+    assert len(found) == 20
+    ink = drawn(source)
+    left = ink.copy()
+    paint(left, page.width, page.height, [room for _, room in found])
+    assert uncovered(left, ink) is None
 
 
 def test_a_filled_field_and_a_note_on_the_page_are_drawn_and_covered(tmp_path, anonymizer):
