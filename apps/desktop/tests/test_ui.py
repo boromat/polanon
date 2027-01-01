@@ -43,6 +43,16 @@ def _nothing_leaves(page: Page, request):
         assert errors == []
 
 
+def wait_for_tool(page: Page) -> None:
+    """Go from the chat, which the page opens with, to the tool."""
+    page.wait_for_selector("body[data-started]")
+    menu = page.locator(".menu-button:visible")
+    if menu.count():  # in a narrow window the way there is behind a button
+        menu.click()
+    page.click("#open-tool")
+    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+
+
 def open_tool(page: Page, server: Server) -> None:
     """Open the page and wait until PolAnon has masked the example.
 
@@ -50,7 +60,7 @@ def open_tool(page: Page, server: Server) -> None:
     a script, which is how a browser would otherwise be polled.
     """
     page.goto(server.url)
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     expect(page.locator("#try-masked code.tok").first).to_be_visible(timeout=60_000)
 
 
@@ -580,7 +590,10 @@ def test_the_page_talks_to_its_own_server_and_keeps_secrets_out_of_addresses(
         assert [url for url in urls if secret in url.partition("#")[0]] == []
     note = page.locator("#try-private")
     expect(note).to_have_attribute("data-foreign", "0")
-    expect(note).to_have_text("Działa na tym komputerze · połączenia z innymi serwerami: 0")
+    expect(note).to_have_text(
+        "Działa na tym komputerze i niczego nie wysyła"
+        " · zablokowane próby połączenia poza Twoim AI: 0"
+    )
 
 
 @pytest.mark.console_errors
@@ -623,7 +636,7 @@ def test_nothing_is_kept_in_the_browser(page: Page, server, samples: Path) -> No
     # A reload forgets the case: the example is back and the files are gone, on the disk too.
     folder = server._session.folder
     page.reload()
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     expect(page.locator("#try-file-list")).to_be_hidden()
     expect(page.locator("#try-table tbody tr", has_text="Jan Kowalski")).to_have_count(1)
     assert not folder.exists()
@@ -644,11 +657,11 @@ def test_a_page_left_open_says_that_the_program_was_closed(page: Page, engine) -
 def test_the_default_browser_is_let_in_once(page: Page, server) -> None:
     url = server.browser_url()
     page.goto(url)
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     assert page.url == f"{server.address}/{server.key}/"
     # Loaded again it still works, and going back leads to no address with a secret in it.
     page.reload()
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     assert page.evaluate("[document.referrer, location.hash]") == ["", ""]
     page.goto(url)
     expect(page.locator("#refused")).to_be_visible()

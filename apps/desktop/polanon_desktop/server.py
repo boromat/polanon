@@ -241,6 +241,10 @@ class Server:
         self._language = language
         self.pages = _pages(language)
 
+    def page_opened(self) -> None:
+        """Leave a mark that the page's script has run: packaging/smoke.py waits for it."""
+        (self._workspace.folder / "page-opened").touch()
+
     def upload_path(self) -> Path:
         """A new place in the run's directory to write a file of a conversation to."""
         return self._workspace.folder / f"chat-{secrets.token_hex(8)}"
@@ -536,6 +540,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self._attached(api))
                 return
             result = api.run(job, self._read_json())
+            if job == "state":
+                self.server.app.page_opened()
             if isinstance(result, dict):
                 self._json(result)
             else:

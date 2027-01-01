@@ -8,14 +8,23 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="tool.css">
   <link rel="stylesheet" href="app.css">
-  <script src="engine-http.js" defer></script>
-  <script src="tool.js" defer></script>
+  <link rel="stylesheet" href="chat.css">
+  <script src="chat-text.js" defer></script>
+  <script src="markdown.js" defer></script>
+  <script src="chat.js" defer></script>
 </head>
 <body>
-<main class="app">
+<div class="shell">
+<aside class="side" id="side"></aside>
+<div class="scrim" id="scrim"></div>
+<main class="stage" id="stage">
+<section class="chat" id="chat"></section>
+<section id="settings" hidden></section>
+<div class="app" id="tool-page" hidden>
+  <button type="button" class="round menu-button tool-menu" id="tool-menu" aria-label="List of chats">☰</button>
   <header class="wrap app-head">
     <h1 class="app-title"><img src="icon.svg" alt="">PolAnon</h1>
-    <p class="app-lead">Paste a text or add a file. The AI gets labels instead of personal data, and you get its answer with the real data.</p>
+    <p class="app-lead">This mode connects to no AI. Paste a text or add a file, then copy the result into your own chat. The AI gets labels instead of personal data, and you get its answer with the real data.</p>
   </header>
 
   <div class="wrap try-wrap" id="tool"></div>
@@ -24,7 +33,7 @@
     <div class="panel">
       <h2>What happens to your data</h2>
       <ul class="tool-points">
-        <li><h3>It stays on this computer</h3><p>This program processes the text and the files. It does not connect to the internet, and the counter at the top shows the measurement.</p></li>
+        <li><h3>It stays on this computer</h3><p>This program processes the text and the files. This mode sends nothing. The counter at the top shows attempts to reach anything but the AI you connect in the settings; the program blocks them.</p></li>
         <li><h3>It is gone when you close it</h3><p>The files you add lie in a temporary directory, which the program deletes at the end. The table of labels is in memory alone: once closed, the data in an answer cannot be brought back.</p></li>
         <li><h3>This is pseudonymisation, not anonymisation</h3><p>Whoever has the table of labels can bring the data back, so a text with labels is still personal data.</p></li>
         <li><h3>Read it before you send it</h3><p>PolAnon can miss something. Hide such a word with “Hide this too”.</p></li>
@@ -35,6 +44,10 @@
       <li>The program is open source under GPL-3.0: github.com/boromat/polanon</li>
     </ul>
   </div>
+</div>
 </main>
+</div>
+<p class="sr-only" role="status" id="said"></p>
+<p class="ended" role="alert" id="ended" hidden></p>
 </body>
 </html>
