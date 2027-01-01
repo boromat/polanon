@@ -437,6 +437,16 @@ BESIDE_A_WORD: tuple[Rule, ...] = (
         r"(?<![\w-])(?P<value>[A-Z]{2}\d[A-Z]-\d{8}-\d)(?![\w-])",
         lambda value: _has_its_check_digit(value),
     ),
+    # A record of birth, marriage or death as the civil registry numbers it: the office's seven
+    # digits, "00", the kind of record, the year and the record. No order or case is written so,
+    # and a copy of the record prints it with no label: the shape says enough, the words are in it.
+    _rule(
+        "DOCUMENT_NUMBER",
+        "au am az",
+        r"(?<![\w/.-])(?P<value>\d{7} ?/ ?00 ?/ ?(?i:AU|AM|AZ) ?/ ?(?:1[89]|20)\d{2} ?/ ?\d{1,6})"
+        r"(?![\w/-]|[.,]\d)",
+        shape=r"\d{7} ?/ ?00 ?/",
+    ),
 )
 
 

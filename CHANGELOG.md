@@ -5,6 +5,16 @@ All notable changes to this project are recorded here. The format follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html); until 1.0, the second number goes up
 only for a change that breaks something, as CONTRIBUTING.md describes.
 
+## [Unreleased]
+
+### Added
+
+- **The number of an entry in the civil registry is a document's number.** "Akt urodzenia nr
+  1465011/00/AU/2015/123456" went out as written. It is `<NR_DOKUMENTU_1>` now, of the type
+  `DOCUMENT_NUMBER`, for births (AU), marriages (AM) and deaths (AZ), with words before it and
+  without: seven digits, "00", the kind, a year and a number in this order are nothing else. An
+  older and shorter number, "akt urodzenia nr 12/1987", stays readable.
+
 ## [0.7.1] - 2026-12-31
 
 One fix, for a text that is sent again.

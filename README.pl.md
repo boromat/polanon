@@ -1279,7 +1279,8 @@ repertorium A, znaki spraw urzędów („GK.6730.123.2024.AB”), po polskiej, a
 numery umów i polis `<NR_UMOWY_1>`, klientów, pacjentów, studentów i szkód `<NR_KLIENTA_1>` oraz
 dokumentów: kart pobytu, dowodów rejestracyjnych, legitymacji, prawa wykonywania zawodu (PWZ), recept,
 orzeczeń o niepełnosprawności, dyplomów, uprawnień zawodowych, IMEI telefonu,
-zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery kart bibliotecznych i lojalnościowych,
+zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery aktów stanu cywilnego, ze słowami przed
+numerem i bez nich („1465011/00/AU/2015/123456”), numery kart bibliotecznych i lojalnościowych,
 pracowników i liczników `<NR_KLIENTA_1>`, osobiste numery podatkowe i ubezpieczenia z USA, Kanady,
 Wielkiej Brytanii, Irlandii, Niemiec, Francji, Hiszpanii, Włoch, Holandii, Belgii, Szwajcarii,
 Szwecji, Danii, Czech, Finlandii, Portugalii, Rumunii, Bułgarii, Chorwacji, Grecji, Węgier i Ukrainy, adresy w dużej części Europy, Stanach Zjednoczonych i Kanadzie

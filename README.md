@@ -1250,7 +1250,8 @@ references (znak sprawy, "GK.6730.123.2024.AB"), after their labels in Polish, E
 the numbers of contracts and insurance policies `<NR_UMOWY_1>`, of customers, patients, students and
 claims `<NR_KLIENTA_1>`, and of documents: residence cards, vehicle registration certificates,
 student and professional cards, prescriptions, disability certificates, diplomas, professional
-licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the numbers of library and
+licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the number of an
+entry in the civil registry, with words before it or without ("1465011/00/AU/2015/123456"), the numbers of library and
 loyalty cards, employees and meters `<NR_KLIENTA_1>`, the personal tax and insurance numbers of the
 US, Canada, the UK, Ireland, Germany, France, Spain, Italy, the Netherlands, Belgium, Switzerland,
 Sweden, Denmark, Czechia, Finland, Portugal, Romania, Bulgaria, Croatia, Greece, Hungary and Ukraine, addresses in much of Europe, the United States and Canada
