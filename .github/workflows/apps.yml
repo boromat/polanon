@@ -75,7 +75,7 @@ jobs:
           pip install -e ".[ner,docs,ocr]" "mypy==2.5.0"
           pip install -e "apps/desktop[dev]"
           python -m spacy download pl_core_news_md
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium firefox webkit
 
       - name: Type-check
         run: cd apps/desktop && mypy polanon_desktop
@@ -83,6 +83,10 @@ jobs:
       # The whole suite in one run, as apps/README.md says to start it.
       - name: Test everything, the page in Chromium among it
         run: python -m pytest apps/desktop/tests
+
+      # macOS shows the page with WebKit, and on Linux the default browser is often Firefox.
+      - name: Test the chat in Firefox and WebKit
+        run: python -m pytest apps/desktop/tests/test_chat_ui.py --browser firefox --browser webkit
 
   # The installers of a release, built and tried on every system, and published nowhere.
   installers:
