@@ -6,6 +6,10 @@
 ; It installs for the person who runs it alone, so Windows asks for no administrator. It writes to
 ; its own folder, one entry of the Start menu, a shortcut on the desktop if that was ticked, and its
 ; line in the list of installed apps. The uninstaller takes all of that away.
+;
+; The conversations, the settings and the keys a person saved are not among those files: they are in
+; %LOCALAPPDATA%\PolAnon and in Windows Credential Manager. The uninstaller asks whether to delete
+; them. Without anybody to ask, as in a silent run, it keeps them.
 
 [Setup]
 AppId={{E1B6C7F4-3D0A-4C52-9B7E-5A2F80D6A914}
@@ -39,6 +43,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 polish.StillRunning=PolAnon jest uruchomiony. Zamknij jego okno i spróbuj ponownie.
 english.StillRunning=PolAnon is running. Close its window and try again.
+polish.DeleteData=Czy usunąć też zapisane czaty, ustawienia i klucze API?%n%nTak: znikną z tego komputera i nie da się ich odzyskać.%nNie: zostaną w folderze %1 i w Menedżerze poświadczeń, na wypadek gdyby PolAnon został zainstalowany ponownie.
+english.DeleteData=Delete the saved chats, the settings and the API keys too?%n%nYes: they will be gone from this computer for good.%nNo: they stay in the folder %1 and in Credential Manager, in case PolAnon is installed again.
+polish.NotDeleted=Nie udało się usunąć wszystkich danych. Zostały w folderze %1.
+english.NotDeleted=Not all of the data could be deleted. It is still in the folder %1.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -85,4 +93,22 @@ begin
       Exit;
     end;
   Result := True;
+end;
+
+{ The program deletes its data itself, for it alone knows the names of its keys. So it is asked before
+  its files go. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Data: String;
+  Code: Integer;
+begin
+  Data := ExpandConstant('{localappdata}\PolAnon');
+  if (CurUninstallStep <> usUninstall) or not DirExists(Data) then
+    Exit;
+  if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), [Data]), mbConfirmation,
+      MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then
+    Exit;
+  if not Exec(ExpandConstant('{app}\PolAnon.exe'), '--delete-data', '', SW_HIDE, ewWaitUntilTerminated, Code)
+      or (Code <> 0) then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('NotDeleted'), [Data]), mbError, MB_OK, IDOK);
 end;
