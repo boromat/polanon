@@ -211,7 +211,8 @@ def base_token(match: re.Match[str]) -> str:
 def surname_holder(token: str) -> str | None:
     """Return the token of the person whose surname `token` stands for, or None for any other.
 
-    ``<OSOBA_1>`` for ``<OSOBA_1:nazwisko>`` and for ``<OSOBA_1:nazwisko:celownik>``.
+    ``<OSOBA_1>`` for ``<OSOBA_1:nazwisko>`` and for ``<OSOBA_1:nazwisko:celownik>``, and the
+    company's for a company's bare name, ``<FIRMA_1>`` for ``<FIRMA_1:nazwa>``.
     """
     match = CASED_TOKEN_RE.fullmatch(token)
     if match is None or match["part"] is None:
@@ -224,7 +225,8 @@ def held_type(token: str) -> str | None:
 
     A mapping holds tokens without a case, and a person's surname written alone under the
     person's token with "nazwisko" after it, and the surname's case if it has one:
-    ``<OSOBA_1:nazwisko:celownik>`` holds "Kowalskiemu", a ``PERSON``.
+    ``<OSOBA_1:nazwisko:celownik>`` holds "Kowalskiemu", a ``PERSON``. A company's bare name is
+    held so too: ``<FIRMA_1:nazwa>`` holds "Zielony Dom", an ``ORG``.
     """
     holder = surname_holder(token)
     return type_of(token if holder is None else holder)
@@ -560,6 +562,7 @@ def forget() -> None:
     stay in memory no longer than the call does.
     """
     from polanon._canonical import forget as forget_canonical  # they read values through this one
+    from polanon._company_names import forget as forget_companies
     from polanon._inflection import forget as forget_surnames
     from polanon._known_parts import forget as forget_parts
     from polanon._places import forget as forget_towns
@@ -574,6 +577,7 @@ def forget() -> None:
     _token_keys.cache_clear()
     forget_answers()
     forget_canonical()
+    forget_companies()
     forget_known()
     forget_parts()
     forget_respelled()

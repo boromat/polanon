@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from html import unescape
 
-from polanon.policy import SURNAME
+from polanon.policy import COMPANY_NAME, SURNAME
 from polanon.types import Span
 
 #: Spaces that Word, PDFs and web pages put between the groups of a number or between words. Polish
@@ -108,7 +108,7 @@ _LOW_SURROGATES = range(0xDC00, 0xE000)
 #: before the guards read it, and there the surname went out on every request. A surname's token
 #: has the word after a second colon: "<OSOBA_1:nazwisko:celownik>", "<OSOBA_1:nazwisko:Nowak>".
 _WORD_AFTER_THE_COLON = (
-    rf"(?:<|(?P<bracket>\[))[A-Z_]+_\d+(?::(?i:{SURNAME}))?"
+    rf"(?:<|(?P<bracket>\[))[A-Z_]+_\d+(?::(?i:{SURNAME}|{COMPANY_NAME}))?"
     r"(?P<colon>:)(?P<word>[^\W\d_]+)(?(bracket)\]|>)"
 )
 #: A text containing none of these is read by the guards exactly as written, which is nearly always.
@@ -428,10 +428,10 @@ def _from_bytes(text: str, index: int) -> tuple[str, int] | None:
 
 
 def _is_the_tokens_own(word: str) -> bool:
-    """Return whether the word after a token's colon is the token's own: a case, or "nazwisko"."""
+    """Return whether the word after a colon is the token's: a case, "nazwisko" or "nazwa"."""
     from polanon._inflection import case_of  # it reads names through this module
 
-    return case_of(word) is not None or word.lower() == SURNAME
+    return case_of(word) is not None or word.lower() in (SURNAME, COMPANY_NAME)
 
 
 #: How far a key or a code is looked for on either side of a zero-width space.

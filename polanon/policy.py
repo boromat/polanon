@@ -75,15 +75,19 @@ TOKEN_PATTERN = r"<(?P<label>[A-Z_]+)_(?P<n>\d+)>"  # noqa: S105 - a regex, not 
 
 #: The word after a person's token that makes it the surname alone: ``<OSOBA_1:nazwisko>``.
 SURNAME = "nazwisko"
+#: The word after a company's token that makes it the name without the legal form:
+#: ``<FIRMA_1:nazwa>`` is "Zielony Dom" where ``<FIRMA_1>`` is "Zielony Dom sp. z o.o.".
+COMPANY_NAME = "nazwa"
 
 #: Matches a token with or without a grammatical case after a colon, ``<OSOBA_1:celownik>``, and
 #: captures the case too. Masked text holds such a token where a person is named in another case
 #: than the form the mapping keeps, and a model may write one in its answer. A person's surname
 #: written alone takes the person's token with :data:`SURNAME` in `part`, and its case after it if
-#: it needs one: ``<OSOBA_1:nazwisko>``, ``<OSOBA_1:nazwisko:celownik>``.
+#: it needs one: ``<OSOBA_1:nazwisko>``, ``<OSOBA_1:nazwisko:celownik>``. A company's bare name
+#: takes the company's token with :data:`COMPANY_NAME` there.
 CASED_TOKEN_PATTERN = (
     r"<(?P<label>[A-Z_]+)_(?P<n>\d+)"
-    rf"(?::(?P<part>(?i:{SURNAME})))?"
+    rf"(?::(?P<part>(?i:{SURNAME}|{COMPANY_NAME})))?"
     r"(?::(?P<case>[^\W\d_]+))?>"
 )
 

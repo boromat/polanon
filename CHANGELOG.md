@@ -7,6 +7,10 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+More is masked: a company named again without its legal form, a name written letter by letter or
+with a scan's digits in it, a list of people with the surname first, and the number of an entry in
+the civil registry. Less is masked where the model read a half of somebody's initials.
+
 ### Added
 
 - **The number of an entry in the civil registry is a document's number.** "Akt urodzenia nr
@@ -14,6 +18,23 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   `DOCUMENT_NUMBER`, for births (AU), marriages (AM) and deaths (AZ), with words before it and
   without: seven digits, "00", the kind, a year and a number in this order are nothing else. An
   older and shorter number, "akt urodzenia nr 12/1987", stays readable.
+
+### Changed
+
+- **A company's name without its legal form takes the company's token.** After "Zielony Dom sp. z
+  o.o. zawarła umowę" the "Zielony Dom zapłaci karę" of the next sentence went out in the clear. It
+  is `<FIRMA_1:nazwa>` now, one company to the model, and the mapping holds "Zielony Dom" under that
+  token, so restoring gives the text back letter for letter. It is found before the whole name and
+  in later messages as well, `mask_known_values` and `leaked_tokens` look for it, and
+  `token_instructions()` tells the model what the word means. A name of two words or more counts with
+  the capitals the company has or all in capitals, never as "zielony dom". One of a single word,
+  "Budex", counts only where its capital tells a name and with a case ending glued on, "Budexu";
+  a common word, a first name and a name everybody knows never do, so "Dom sp. z o.o." and "Bank
+  S.A." leave every "Dom" and "Bank" as it was. Where two companies go by one name, in another
+  letter case and with an ending the name takes a token of its own, and so it does with stable
+  tokens. Left as they were: a longer name in another case, "Zielonego Domu", a name whose legal
+  form stands in front, "Fundacja Zielony Dom", and "Kasztan" at the start of a sentence. Code that
+  reads tokens with a pattern of its own needs the new form; `CASED_TOKEN_PATTERN` has it.
 
 ### Fixed
 
