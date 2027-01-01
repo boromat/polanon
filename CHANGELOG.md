@@ -5,6 +5,28 @@ All notable changes to this project are recorded here. The format follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html); until 1.0, the second number goes up
 only for a change that breaks something, as CONTRIBUTING.md describes.
 
+## [Unreleased]
+
+### Added
+
+- **A PDF, a scan or a photo with its values blacked out for good.** `blackout_file("umowa.pdf",
+  "umowa-zaczerniona.pdf", anonymizer)` in `polanon.docs`, the same method on `Anonymizer`, and
+  `--blackout` with `--file` and `--out` write a copy to show to somebody else. Until now every copy
+  was made to be restored, and a PDF came back as text without its layout. Here each page is drawn as
+  a picture, the values are painted black in its pixels, and a new PDF is written from those pictures
+  alone: it has no text, fonts, fields, notes, attachments or properties, so nothing in it gives a
+  covered value back. The file is read as one text, so a surname alone on page 3 is covered when
+  page 1 names the person in full. What is shown and cannot be read, such as a logo without OCR or a
+  word OCR is unsure of, is covered too, and a scan without OCR is refused. The result counts what was
+  covered by type and by page and names every place where more was covered; it holds no originals
+  unless `with_mapping=True` asks for them. A value that was not found stays visible, so read the copy
+  before you show it. It needs the new `blackout` extra, `pip install "polanon[blackout]"`: pypdfium2,
+  pypdf and Pillow.
+
+### Changed
+
+- The hint of the reason `image_too_large` speaks of a page as well as of a picture.
+
 ## [0.7.1] - 2026-12-31
 
 One fix, for a text that is sent again.

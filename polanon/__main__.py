@@ -37,6 +37,12 @@ take for all of them:
 
     polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json
     polanon --file umowa.docx --file aneks.pdf --out zamaskowane --save-key sprawa.key
+
+With --blackout the copy is for somebody who must never have the values: a PDF made of pictures of
+the pages, the values painted black, with no text in it and no mapping to undo it. What was covered
+goes to stderr, as counts. It takes a PDF, or a picture with OCR, and the blackout extra:
+
+    polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout
 """
 
 import argparse
@@ -46,7 +52,7 @@ import json
 import os
 import sys
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TextIO
 
@@ -54,10 +60,14 @@ from polanon import Anonymizer, __version__, _masked_by_default, default_guards
 from polanon._options import parsed
 from polanon._private_file import write_private
 from polanon.docs import (
+    BLACKOUT_SUFFIXES,
     MASKABLE_SUFFIXES,
     OCR_UNAVAILABLE,
     UNSUPPORTED,
+    WIDENED_BECAUSE,
+    BlackoutResult,
     UnsupportedFileError,
+    blackout_file,
     extract_text,
     mask_file,
     masked_name,
@@ -82,7 +92,8 @@ DESCRIPTION = (
 )
 
 #: Exit status when something asked for is not installed: the language model for --ner, the
-#: cryptography package for --save-key, the docs extra for a PDF, DOCX or XLSX file, OCR for a scan.
+#: cryptography package for --save-key, the docs extra for a PDF, DOCX or XLSX file, the blackout
+#: extra for --blackout, OCR for a scan.
 MISSING_MODEL = 3
 
 #: The spaCy model --ner loads unless --spacy-model names another.
@@ -127,9 +138,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         0 on success, 2 when there was no text, it could not be read or decoded, or it was the name
         of a file given without --file, the mapping, the key file or the report could not be
         written, the mapping could not be read, the key file of --key could not be read or opened,
-        there was no password for --key or --save-key, or a file could not be masked, 3 when --ner
-        is given without spaCy, --key or --save-key without the cryptography package, or a file
-        needs the docs extra or OCR that is not installed.
+        there was no password for --key or --save-key, or a file could not be masked or blacked
+        out, 3 when --ner is given without spaCy, --key or --save-key without the cryptography
+        package, or a file needs the docs or the blackout extra or OCR that is not installed.
     """
     parser = argparse.ArgumentParser(prog="polanon", description=DESCRIPTION)
     parser.add_argument("--version", action="version", version=f"polanon {__version__}")
@@ -154,6 +165,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write a masked copy of the --file there, in its own format (a PDF or a scan as "
         ".txt or .docx), and print where; with several --file, the directory for their copies, "
         "all masked with one mapping",
+    )
+    parser.add_argument(
+        "--blackout",
+        action="store_true",
+        help="make the --out copy of a PDF or a picture one that cannot be undone: a PDF of "
+        "pictures of its pages, every value found painted black, with no text in it and no mapping "
+        "kept; what was covered goes to stderr, as counts. A value that was not found stays "
+        'visible: read the copy before you show it. Needs pip install "polanon[blackout]"',
     )
     parser.add_argument(
         "--mapping",
@@ -276,12 +295,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--out writes masked copies of files: name them with --file")
     if len(files) > 1 and args.out is None:
         parser.error("several --file need --out: the directory to write their masked copies to")
+    if args.blackout:
+        problem = _no_blackout(args, files)
+        if problem is not None:
+            parser.error(problem)
     clash = _clash(args, files)
     if clash is not None:
         parser.error(clash)
 
     _write_utf8(sys.stdout)
     _write_utf8(sys.stderr)
+    if args.blackout:
+        return _blackout(files[0], args)
     if args.out is not None:
         return _mask_files(files, args)
     source = files[0] if files else None
@@ -472,23 +497,14 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
         else:
             result = mask_file(sources[0], copies[0], anonymizer, case)
             mapping, results = result.mapping, [result]
-    except ModuleNotFoundError as exc:
-        print(f"polanon: {exc}", file=sys.stderr)
-        return MISSING_MODEL
-    except UnsupportedFileError as exc:
-        return _file_problem(exc, "mask")
-    except OSError as exc:
-        name = str(exc.filename or args.out)
-        doing = "read" if name in {str(source) for source in sources} else "write"
-        print(f"polanon: cannot {doing} {name}: {_reason(exc)}", file=sys.stderr)
-        return 2
-    except MaskingUnavailableError as exc:
-        which = f"cannot mask {exc.filename}: " if exc.filename else ""
-        print(f"polanon: {which}{exc}", file=sys.stderr)
-        return 2
-    except ValueError as exc:
-        print(f"polanon: {exc}", file=sys.stderr)
-        return 2
+    except (
+        ModuleNotFoundError,
+        UnsupportedFileError,
+        OSError,
+        MaskingUnavailableError,
+        ValueError,
+    ) as exc:
+        return _copy_problem(exc, files, args.out, "mask")
     # Every copy's tokens are counted: a token several copies hold, in all of them.
     report = replacement_report(mapping, "\n".join(result.anonymized for result in results))
     if not _kept(args, mapping, report, password):
@@ -503,6 +519,79 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
         return 0
     print(_object({"files": names}) if args.json else "\n".join(names))
     return 0
+
+
+def _copy_problem(exc: Exception, files: Sequence[str], out: str, doing: str) -> int:
+    """Say why the copy of a file was not written, and return the exit status."""
+    if isinstance(exc, UnsupportedFileError):
+        return _file_problem(exc, doing)
+    told = str(exc)
+    if isinstance(exc, MaskingUnavailableError) and not isinstance(exc, ModuleNotFoundError):
+        told = f"cannot {doing} {exc.filename}: {exc}" if exc.filename else told
+    elif isinstance(exc, OSError):
+        name = str(exc.filename or out)
+        verb = "read" if name in {str(Path(file)) for file in files} else "write"
+        told = f"cannot {verb} {name}: {_reason(exc)}"
+    print(f"polanon: {told}", file=sys.stderr)
+    return MISSING_MODEL if isinstance(exc, ModuleNotFoundError) else 2
+
+
+def _no_blackout(args: argparse.Namespace, files: Sequence[str]) -> str | None:
+    """Say why the other options leave --blackout nothing to do, or None where they do not."""
+    if args.out is None or len(files) != 1:
+        return "--blackout makes a copy of one file: name it with --file, and the copy with --out"
+    for option in ("restore", "mapping", "key", "save_key", "report"):
+        if getattr(args, option):
+            return (
+                f"--blackout cannot be undone and keeps no originals, so it takes no "
+                f"--{option.replace('_', '-')}"
+            )
+    return None
+
+
+def _blackout(name: str, args: argparse.Namespace) -> int:
+    """Write the blacked-out copy of a file, print where it is, and say what was covered."""
+    anonymizer = _anonymizer(args)
+    if anonymizer is None:
+        return MISSING_MODEL
+    try:
+        result = blackout_file(name, args.out, anonymizer)
+    except (
+        ModuleNotFoundError,
+        UnsupportedFileError,
+        OSError,
+        MaskingUnavailableError,
+        ValueError,
+    ) as exc:
+        return _copy_problem(exc, [name], args.out, "black out")
+    if args.json:
+        fields = {
+            "files": [args.out],
+            "pages": result.pages,
+            "entity_counts": result.entity_counts,
+            "page_counts": result.page_counts,
+            "widened": [vars(one) for one in result.widened],
+            "ocr_pages": result.ocr_pages,
+        }
+        print(_object(fields))
+        return 0
+    print(args.out, flush=True)
+    print("\n".join(_told(result)), file=sys.stderr)
+    return 0
+
+
+def _told(result: BlackoutResult) -> Iterator[str]:
+    """What a blackout covered, in lines for a person."""
+    for page, counts in result.page_counts.items():
+        yield f"page {page}: " + ", ".join(f"{kind} {count}" for kind, count in counts.items())
+    if not result.entity_counts:
+        yield "no value was found"
+    for one in result.widened:
+        what = "covered whole" if one.whole_page else "also covered"
+        yield f"page {one.page}: {what}: {WIDENED_BECAUSE[one.reason]}"
+    if result.ocr_pages:
+        yield f"read by OCR, which misreads: page {', '.join(map(str, result.ocr_pages))}"
+    yield "a value that was not found is still visible: read the copy before you show it"
 
 
 def _into_directory(files: Sequence[str], out: str) -> bool:
@@ -556,6 +645,8 @@ def _file_problem(exc: UnsupportedFileError, doing: str) -> int:
     """Say why a file could not be read or masked; OCR that is not installed is a missing piece."""
     which = exc.filename or "the file"
     problem = _FILE_PROBLEMS.get(exc.reason) or exc.hint or exc.reason
+    if doing == "black out" and exc.reason == UNSUPPORTED:
+        problem = f"polanon blacks out {', '.join(sorted(BLACKOUT_SUFFIXES))} files"
     print(f"polanon: cannot {doing} {which}: {problem}", file=sys.stderr)
     return MISSING_MODEL if exc.reason == OCR_UNAVAILABLE else 2
 
