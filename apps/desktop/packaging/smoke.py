@@ -318,8 +318,13 @@ def _show(command: str) -> None:
         try:
             while not list(Path(own).glob("polanon-desktop-run-*/page-opened")):
                 if process.poll() is not None or time.monotonic() - began > 120:
+                    code = process.poll()
+                    how = "still running" if code is None else f"ended with {code}"
+                    left = [f.name for f in Path(own).glob("polanon-desktop-run-*/*")]
                     raise Failed(
-                        f"no page opened in a window: {said.read_text('utf-8', 'replace')}"
+                        f"no page opened in a window in {time.monotonic() - began:.0f} s, "
+                        f"the program {how}, its folder holds {left}: "
+                        f"{said.read_text('utf-8', 'replace')}"
                     )
                 time.sleep(0.1)
             shown = time.monotonic() - began

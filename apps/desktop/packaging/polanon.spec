@@ -148,7 +148,7 @@ analysis = Analysis(
 )
 
 #: Left out: sources in C and Cython, tests, and the files that name the folder a package was built in
-#: or installed from. thinc reads its .cu files when it starts, so they stay.
+#: or installed from, as the lists of parts ("sboms") in wheels made with Rust do. thinc reads its .cu files when it starts, so they stay.
 SOURCES = (".pyx", ".pxd", ".pyi", ".c", ".cpp", ".hh", ".h", ".jar", ".py")
 INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "DELVEWHEEL", "direct_url.json")
 
@@ -156,7 +156,7 @@ INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "DELVEWHEEL", "direct_url.json"
 def wanted(entry):
     path = Path(entry[0])
     return not (
-        path.suffix in SOURCES or path.name in INSTALLED or {"tests", "__pycache__"} & {*path.parts}
+        path.suffix in SOURCES or path.name in INSTALLED or {"tests", "__pycache__", "sboms"} & {*path.parts}
     )
 
 
