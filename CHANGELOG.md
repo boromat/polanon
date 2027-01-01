@@ -5,6 +5,25 @@ All notable changes to this project are recorded here. The format follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html); until 1.0, the second number goes up
 only for a change that breaks something, as CONTRIBUTING.md describes.
 
+## [0.7.2] - 2027-01-01
+
+One fix, for the gateway and for everyone who runs the last check on a request with the note
+about tokens in it.
+
+### Fixed
+
+- **A person whose name is a word of the note about tokens no longer stops the call.** The gateway
+  adds the note of `token_instructions` to the system message and then searches the whole request
+  for every value of the mapping. The note was searched with the rest, so a conversation about
+  "Jan Token" or "Anna Dane", or in English about "Jan Treat", was refused with
+  `leak_prevented` and status 500 for a word of the gateway's own text, "Token z przypadkiem" or
+  "Dane osobowe", and so was every later call of that conversation, since the name stays in its
+  history. A lowercase word the language model took for a name did the same with more of the
+  note's words. `leaked_tokens` now leaves the note out wherever it stands in the payload, word
+  for word, in Polish and in English; what is written before and after it is searched as before,
+  apart, so nothing is put together across it. A text that only resembles the note is searched
+  like any other. Masking is unchanged.
+
 ## [0.7.1] - 2026-12-31
 
 One fix, for a text that is sent again.

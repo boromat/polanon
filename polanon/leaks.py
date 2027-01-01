@@ -15,6 +15,7 @@ from typing import Any
 
 from polanon._json import RepeatedKeys, json_container
 from polanon._matching import SHORT_NUMBER, type_of
+from polanon._note import NOTES
 from polanon.guards._fields import kind_of
 from polanon.guards.names_pl import reads_as_a_name
 from polanon.pipeline import known_values_in, tokens_of_whole_values_in
@@ -115,6 +116,10 @@ def leaked_tokens(
     and is searched. A number is compared whole with the values that are numbers. A `name` that
     reads as a first name or a surname, ``{"name": "Kowalski"}``, is searched all the same.
 
+    The note of :func:`~polanon.token_instructions` is the library's own text, so it is searched
+    nowhere it stands, word for word, in the payload: a person called Token or Dane does not make
+    a request with the note a leak. What the caller wrote before and after it is searched.
+
     Bytes are read as text, and sets as lists. An object of a JSON text with a key written twice
     has both values searched. An object of any other type, a date, a `Decimal` or a client's own
     message class, goes through `default` first, as in :meth:`MaskedTurn.mask_data`, and is refused
@@ -168,11 +173,27 @@ def _leaked(
             if digits in numbers:
                 leaked.add(numbers[digits][0])
             continue
-        found = known_values_in(held, searched) if held else []
-        if found:
-            leaked.update(token for _, _, token in found)
-            leaked.update(tokens_of_whole_values_in(held, searched))
+        for text in _without_the_note(held):
+            found = known_values_in(text, searched) if text else []
+            if found:
+                leaked.update(token for _, _, token in found)
+                leaked.update(tokens_of_whole_values_in(text, searched))
     return sorted(leaked)
+
+
+def _without_the_note(text: str) -> list[str]:
+    """The text in the pieces around the note about tokens, which is searched in none of them.
+
+    The note is the library's, word for word, and says nothing of anybody; a mapping may still
+    hold a person called Token or Dane, and a request with the note was then refused for a word
+    of it. What stands before the note and after it is searched apart, so nothing is put together
+    across it.
+    """
+    pieces = [text]
+    for note in NOTES.values():
+        if note in text:
+            pieces = [part for piece in pieces for part in piece.split(note)]
+    return pieces
 
 
 def _read(value: Any, field: Any, default: Callable[[Any], Any] | None) -> Iterator[str | float]:

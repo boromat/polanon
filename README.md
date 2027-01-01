@@ -997,7 +997,8 @@ What it does with a call:
   is refused if one is still there. Names from code the masking leaves as they are, such as field
   names, ids and tools' names, are not searched.
 - A note telling the model what the tokens are joins the system message: `--instructions en`, or
-  `none` to leave it out.
+  `none` to leave it out. The note is the gateway's own text, so the search above leaves it out:
+  a client whose name is a word of it, Token or Dane, gets an answer like anyone else.
 - `--paranoid` masks every name the spaCy model finds, as `mode="paranoid"` does. By default
   what it finds in English prose, code and identifiers is left out, since an agent's prompt,
   tools and logs are full of English words the Polish model takes for names.
