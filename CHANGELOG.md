@@ -17,6 +17,19 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ### Fixed
 
+- **A name written letter by letter is masked whole.** "P O Z W A N Y:  J A N   K O W A L S K I" had
+  the name in the clear, and with the spaCy model a token on the "P O Z". Five letters or more
+  with a space between each, in capitals or with a capital in front of each word, are read as the
+  words they spell, and what is found is masked as written: "P O Z W A N Y:  `<OSOBA_1>`". Where a
+  copy lost the wider gap, "J A N K O W A L S K I", a listed first name and a surname that agrees
+  with it tell the two apart. Headings, "U M O W A", and lists of letters, "grupy A B C D", stay.
+- **A name with digits a scan put in for letters is masked.** "Pozwany J0AN K0WALSKI nie stawił się"
+  went out as written. In a word of capitals, 0 is read as O or as nothing, 1 as I or L, 5 as S and
+  8 as B, but only where the word so read is a first name of the lists or a surname beside the
+  other of the two, or, for zeros alone, has the ending of a surname, "pan K0WALSKI". The mapping
+  holds the name as written. Serial numbers, postcodes, registrations, file names and what follows
+  "hasło" stay as they were, and so does a word with more than three digits. "J0AN K0WALSKI" and a
+  spaced name keep a token apart from "Jan Kowalski", so that each comes back as it was written.
 - **The model no longer masks a half of somebody's initials.** "Powód J.K. oraz pozwana A.N." could
   go out as "J.`<OSOBA_1>`", with one token for every "K." of the text. Initials alone name nobody
   and stay readable whole; `mode="paranoid"` masks the whole run. "J. Kowalski" and "Jan K." are

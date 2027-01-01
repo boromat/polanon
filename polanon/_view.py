@@ -134,6 +134,13 @@ _NEEDS_VIEW = re.compile(
 _NEEDS_VIEW_OF_LETTERS = re.compile(rf"(?P<lookalikes>{_LOOKS_LATIN})|{_NEEDS_VIEW.pattern}")
 _ANY_LOOKALIKE = re.compile(_LOOKALIKE)
 
+#: What a text holds that :mod:`polanon._respelled` may read otherwise: three letters in a row with
+#: a space between each, or a digit drawn like a letter beside a capital.
+_LETTER_BY_LETTER = re.compile(r" [^\W\d_] [^\W\d_](?![^\W_])")
+_DIGIT_FOR_A_LETTER = re.compile(
+    r"[0158](?=[A-ZĄĆĘŁŃÓŚŹŻ]{2})|(?<=[A-ZĄĆĘŁŃÓŚŹŻ]{2})[0158]|(?<=[A-ZĄĆĘŁŃÓŚŹŻ])[0158](?=[A-ZĄĆĘŁŃÓŚŹŻ])"
+)
+
 #: Markdown around a label and around the value after it: "**Hasło:** Zima2026!", "**PIN**: 4321",
 #: "Data urodzenia: `12.03.1985`", "hasło to **Zima2026!**". Every rule that reads a label looks for
 #: the value right after its colon, so the marks between the two hid the one from the other. Only
@@ -213,7 +220,41 @@ def detection_view(text: str) -> View | None:
     letter inside a Latin word is read as the Latin one it is drawn as.
 
     The marks of Markdown between a label and its value, "**Hasło:** Zima2026!", are read as spaces.
+
+    A name written letter by letter, "J A N   K O W A L S K I", or with digits for letters, "J0AN
+    K0WALSKI", is read as the name; see :mod:`polanon._respelled`.
     """
+    view = _view_of_characters(text)
+    read = _as_names(text if view is None else view.text)
+    if read is None:
+        return view
+    seen, places = read
+    if view is None:
+        return View(seen, _positions(places), _positions(at + 1 for at in places))
+    return View(
+        seen,
+        _positions(view.starts[at] for at in places),
+        _positions(view.ends[at] for at in places),
+    )
+
+
+def _as_names(text: str) -> tuple[str, list[int]] | None:
+    """Return a text with the names of :mod:`polanon._respelled` read, or None without one."""
+    if _LETTER_BY_LETTER.search(text) is None and _DIGIT_FOR_A_LETTER.search(text) is None:
+        return None
+    from polanon._respelled import respelled  # it reads names, and names read through this module
+
+    return respelled(text)
+
+
+def is_respelled(text: str) -> bool:
+    """Return whether `text` has a name written letter by letter or with digits for letters."""
+    view = _view_of_characters(text)
+    return _as_names(text if view is None else view.text) is not None
+
+
+def _view_of_characters(text: str) -> View | None:
+    """Do what :func:`detection_view` does, character by character: all but reading names."""
     written = text
     text = _without_marks(text)
     letters = _ANY_LOOKALIKE.search(text) is not None

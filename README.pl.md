@@ -1308,7 +1308,9 @@ zostaje po „Michał Góra”. Na początku zdania, gdzie wielką literę ma ka
 w przypadku, od którego zdanie może się zacząć, zapisany tak, jak odmienia się nazwisko: „Kozła nie
 było” i „Dudzie wysłałem ofertę” są maskowane, tak samo „Zimą jest zimno” po „Jan Zima”, a „Kocie
 oczy” po „Jan Kot” zostają.
-Same inicjały, „powód J.K.”, zostają czytelne, chyba że model czyta w trybie paranoid.
+Nazwisko rozstrzelone, „J A N   K O W A L S K I”, i takie, w którym skan wstawił cyfry zamiast liter,
+„J0AN K0WALSKI”, są czytane jak nazwisko i wracają tak, jak były zapisane. Same inicjały, „powód
+J.K.”, zostają czytelne, chyba że model czyta w trybie paranoid.
 Z dodatkiem `ner` model spaCy dokłada
 miejsca poza adresem i polem formularza oraz nazwy, których nie wykrywa nic innego. Opcjonalny
 drugi etap pozwala małemu lokalnemu modelowi przejrzeć *zamaskowany* tekst pod kątem tego, co
