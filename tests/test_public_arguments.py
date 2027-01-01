@@ -356,6 +356,7 @@ def test_a_mapping_and_a_text_have_one_name():
         (Anonymizer.mask_file, mask_file),
         (Anonymizer.mask_files, mask_files),
         (Anonymizer.restore, polanon.restore),
+        (Anonymizer.restore_file, docs.restore_file),
         (Anonymizer.stream_restorer, StreamRestorer.__init__),
         (Anonymizer.sweep, sweep),
         (Anonymizer.index_chunks, polanon.index.index_chunks),

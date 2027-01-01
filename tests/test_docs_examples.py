@@ -194,12 +194,18 @@ def folder(tmp_path, monkeypatch):
         document = Document()
         document.add_paragraph(TEXT)
         document.save("umowa.docx")
+        answer = Document()
+        answer.add_paragraph("Dla <OSOBA_1:dopełniacz>.")
+        for name in ("answer.docx", "odpowiedz.docx"):
+            answer.save(name)
     if importlib.util.find_spec("openpyxl"):
         from openpyxl import Workbook
 
         book = Workbook()
         book.active.append(["PESEL", "50810112354"])
         book.save("klienci.xlsx")
+        book.active.append(["<OSOBA_1>"])
+        book.save("odpowiedz.xlsx")
     monkeypatch.setenv("POLANON_KEY", os.urandom(32).hex())
     monkeypatch.setenv("POLANON_KEY_PASSWORD", "zmyślone hasło do testu")
     return tmp_path
@@ -411,6 +417,18 @@ def polanon_command(words, monkeypatch, capfd):
     return out, err
 
 
+def kept_mappings(code):
+    """The mapping a block that only restores goes on from, as an earlier command kept it."""
+    if "--restore --file odpowiedz." not in code:
+        return
+    pytest.importorskip("cryptography")
+    from polanon.keyfile import save_mapping
+
+    mapping = {"<OSOBA_1>": "Jan Kowalski"}
+    Path("mapping.json").write_text(json.dumps(mapping), encoding="utf-8")
+    save_mapping(mapping, "sprawa.key", "zmyślone hasło do testu")
+
+
 def gateway_command(words, monkeypatch, capsys):
     """Start the gateway as the command does, up to the point where it would listen."""
     pytest.importorskip("uvicorn")
@@ -440,6 +458,7 @@ def check_pip(words):
 
 @pytest.mark.parametrize(("page", "code"), examples("bash", "console"))
 def test_a_command_runs_and_prints_what_it_shows(page, code, folder, monkeypatch, capfd):
+    kept_mappings(code)
     for words in commands(code):
         if words[0] in ("polanon", "cat"):
             out, err = polanon_command(words, monkeypatch, capfd)

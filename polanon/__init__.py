@@ -91,7 +91,7 @@ from polanon.types import (
 )
 
 if TYPE_CHECKING:
-    from polanon.docs import TextFormat
+    from polanon.docs import RestoredFile, TextFormat
 
 __all__ = [
     "CASED_TOKEN_PATTERN",
@@ -708,6 +708,25 @@ class Anonymizer:
         from polanon.docs import mask_files
 
         return mask_files(paths, out_dir, self, mapping, text_format=text_format)
+
+    @staticmethod
+    def restore_file(
+        path: str | Path, out_path: str | Path, mapping: Mapping[str, str]
+    ) -> "RestoredFile":
+        """Put the originals back into a masked copy of a file, such as one a model edited.
+
+        ``Anonymizer.restore_file(path, out_path, mapping)`` is
+        ``polanon.docs.restore_file(path, out_path, mapping)``; see
+        :func:`polanon.docs.restore_file` for the formats and the errors.
+
+        Args:
+            path: the file with tokens; its suffix tells its format.
+            out_path: where to write the restored file. No file may be there yet.
+            mapping: token -> original value.
+        """
+        from polanon.docs import restore_file
+
+        return restore_file(path, out_path, mapping)
 
     def turn(
         self,

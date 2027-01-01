@@ -420,6 +420,13 @@ def _mask_table(
             cells[-1].end = "\n"
         segments.extend(cells)
     result = mask_segments(anonymizer, segments, mapping)
+    out = _table_text(rows, dialect, raw)
+    _write_atomically(target, lambda path: path.write_bytes(out.encode("utf-8")))
+    return result
+
+
+def _table_text(rows: list[list[str]], dialect: type[csv.Dialect], raw: str) -> str:
+    """Write rows as the CSV text `raw` they were read from is written."""
     line_end = "\r\n" if "\r\n" in raw else "\n"
     buffer = io.StringIO(newline="")
     writer = csv.writer(
@@ -433,8 +440,7 @@ def _mask_table(
     out = buffer.getvalue()
     if not raw.endswith(("\n", "\r")):
         out = out.removesuffix(line_end)
-    _write_atomically(target, lambda path: path.write_bytes(out.encode("utf-8")))
-    return result
+    return out
 
 
 def _mask_as_text(

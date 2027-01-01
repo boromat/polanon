@@ -906,7 +906,7 @@ def test_one_file_goes_into_a_directory_that_exists(tmp_path, capsys):
     [
         (["--file", "a.docx", "--file", "b.docx"], "several --file need --out"),
         (["--out", "zamaskowane", "Jan Kowalski"], "--out writes masked copies"),
-        (["--restore", "--mapping", "m.json", "--file", "a.txt", "--out", "b.txt"], "--restore"),
+        (["--restore", "--mapping", "m.json", "<OSOBA_1>", "--out", "b.txt"], "name them with"),
     ],
 )
 def test_options_that_do_not_go_together_are_refused(capsys, args, message):

@@ -37,6 +37,11 @@ take for all of them:
 
     polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json
     polanon --file umowa.docx --file aneks.pdf --out zamaskowane --save-key sprawa.key
+
+With --restore, --out writes the file itself with the originals back in it, also one a model has
+edited:
+
+    polanon --restore --file answer.docx --out answer-restored.docx --mapping mapping.json
 """
 
 import argparse
@@ -56,6 +61,7 @@ from polanon._private_file import write_private
 from polanon.docs import (
     MASKABLE_SUFFIXES,
     OCR_UNAVAILABLE,
+    RESTORABLE_SUFFIXES,
     UNSUPPORTED,
     UnsupportedFileError,
     extract_text,
@@ -64,6 +70,7 @@ from polanon.docs import (
 )
 from polanon.docs.extract import IMAGE_SUFFIXES
 from polanon.docs.mask import _mask_case
+from polanon.docs.restore import _restore_file
 from polanon.institutions import INSTITUTION_MODES
 from polanon.keyfile import (
     KeyFileError,
@@ -84,6 +91,10 @@ DESCRIPTION = (
 #: Exit status when something asked for is not installed: the language model for --ner, the
 #: cryptography package for --save-key, the docs extra for a PDF, DOCX or XLSX file, OCR for a scan.
 MISSING_MODEL = 3
+
+#: Exit status when --restore wrote the file --out names, and tokens are left in it: ones the model
+#: made up or wrote so that they are no token. stderr lists them.
+TOKENS_LEFT = 4
 
 #: The spaCy model --ner loads unless --spacy-model names another.
 _SPACY_MODEL = "pl_core_news_md"
@@ -129,7 +140,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         written, the mapping could not be read, the key file of --key could not be read or opened,
         there was no password for --key or --save-key, or a file could not be masked, 3 when --ner
         is given without spaCy, --key or --save-key without the cryptography package, or a file
-        needs the docs extra or OCR that is not installed.
+        needs the docs extra or OCR that is not installed, 4 when --restore wrote a file with --out
+        and tokens are left in it.
     """
     parser = argparse.ArgumentParser(prog="polanon", description=DESCRIPTION)
     parser.add_argument("--version", action="version", version=f"polanon {__version__}")
@@ -153,7 +165,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help="write a masked copy of the --file there, in its own format (a PDF or a scan as "
         ".txt or .docx), and print where; with several --file, the directory for their copies, "
-        "all masked with one mapping",
+        "all masked with one mapping. With --restore, the --file with the originals back in it, "
+        "in its own format; no file may be there yet",
     )
     parser.add_argument(
         "--mapping",
@@ -268,8 +281,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--key needs --save-key or --mapping when masking: the file to keep the grown mapping "
             "in, since the mapping of a key file is never printed"
         )
-    if args.restore and args.out is not None:
-        parser.error("--restore writes the text to stdout, so it takes no --out")
     if args.report_without_originals and args.report is None:
         parser.error("--report-without-originals needs --report")
     if args.out is not None and not files:
@@ -283,7 +294,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     _write_utf8(sys.stdout)
     _write_utf8(sys.stderr)
     if args.out is not None:
-        return _mask_files(files, args)
+        return _restore_files(files, args) if args.restore else _mask_files(files, args)
     source = files[0] if files else None
     try:
         text = _read_input(source, args.text)
@@ -533,7 +544,8 @@ def _clash(args: argparse.Namespace, files: Sequence[str]) -> str | None:
         args.save_key is not None and _same(args.save_key) == _same(args.key)
     ):
         taken.setdefault(_same(args.key), f"--key {args.key}")
-    written = [(str(copy), f"the masked copy {copy}") for copy in _copies(files, args.out)]
+    what = "the restored file" if args.restore else "the masked copy"
+    written = [(str(copy), f"{what} {copy}") for copy in _copies(files, args.out)]
     if not args.restore and args.mapping is not None:
         written.append((args.mapping, f"--mapping {args.mapping}"))
     for option, path in (("--save-key", args.save_key), ("--report", args.report)):
@@ -558,6 +570,68 @@ def _file_problem(exc: UnsupportedFileError, doing: str) -> int:
     problem = _FILE_PROBLEMS.get(exc.reason) or exc.hint or exc.reason
     print(f"polanon: cannot {doing} {which}: {problem}", file=sys.stderr)
     return MISSING_MODEL if exc.reason == OCR_UNAVAILABLE else 2
+
+
+def _restore_files(files: Sequence[str], args: argparse.Namespace) -> int:
+    """Write the files --out names with the originals back in them, and say what is left.
+
+    All of them are written or none.
+    """
+    status, mapping = _restoring_mapping(args)
+    if status:
+        return status
+    targets = _copies(files, args.out)
+    done: list[Path] = []
+    left: list[str] = []
+    texts: list[str] = []
+    count = 0
+    for name, target in zip(files, targets, strict=True):
+        try:
+            if _into_directory(files, args.out):
+                Path(args.out).mkdir(parents=True, exist_ok=True)
+            result, text = _restore_file(name, target, mapping)
+        except (ModuleNotFoundError, OSError, MaskingUnavailableError, ValueError) as exc:
+            for written in done:
+                written.unlink(missing_ok=True)
+            return _restoring_problem(exc, name, target)
+        done.append(target)
+        texts.append(text)
+        count += result.restored
+        left += [token for token in result.unknown_tokens if token not in left]
+        print(f"polanon: {name}: tokens restored: {result.restored}", file=sys.stderr)
+        if result.unknown_tokens:
+            print(
+                f"polanon: {name}: tokens left, which the mapping does not hold as they are "
+                f"written: {', '.join(result.unknown_tokens)}",
+                file=sys.stderr,
+            )
+    if not _reported(args, replacement_report(mapping, "\n".join(texts))):
+        return 2
+    places = [str(target) for target in targets]
+    if args.json:
+        print(_object({"files": places, "restored": count, "unknown_tokens": left}))
+    else:
+        print("\n".join(places))
+    return TOKENS_LEFT if left else 0
+
+
+def _restoring_problem(exc: Exception, name: str, target: Path) -> int:
+    """Say why a file could not be restored."""
+    if isinstance(exc, ModuleNotFoundError):
+        print(f"polanon: {exc}", file=sys.stderr)
+        return MISSING_MODEL
+    if isinstance(exc, UnsupportedFileError):
+        if exc.reason != UNSUPPORTED:
+            return _file_problem(exc, "restore")
+        kinds = ", ".join(sorted(RESTORABLE_SUFFIXES))
+        print(f"polanon: cannot restore {name}: polanon restores {kinds} files", file=sys.stderr)
+    elif isinstance(exc, OSError):
+        reading = exc.filename is not None and Path(exc.filename) == Path(name)
+        doing = f"read {name}" if reading else f"write {target}"
+        print(f"polanon: cannot {doing}: {_reason(exc)}", file=sys.stderr)
+    else:
+        print(f"polanon: cannot restore {name}: {exc}", file=sys.stderr)
+    return 2
 
 
 def _restore(text: str, args: argparse.Namespace) -> int:

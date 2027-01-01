@@ -5,6 +5,23 @@ All notable changes to this project are recorded here. The format follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html); until 1.0, the second number goes up
 only for a change that breaks something, as CONTRIBUTING.md describes.
 
+## [Unreleased]
+
+### Added
+
+- **`restore_file` puts the originals back into a masked file, also one a model has edited.** Until
+  now they came back into text only, and a DOCX full of tokens had nothing to restore it with.
+  `restore_file("odpowiedz.docx", "odpowiedz-przywrocona.docx", mapping)` from `polanon.docs`, or
+  `Anonymizer.restore_file`, takes DOCX, XLSX, XLSM, TXT, MD, LOG, JSON, CSV and TSV, and restores a
+  token as a text does: `<OSOBA_1:narzędnik>` gives "Janem Kowalskim". In a DOCX a token split across
+  runs is found and its value takes the formatting of the first, in every part the masking reads. In a
+  workbook a value is never a formula, whatever it starts with, and a JSON file stays valid. The
+  result counts what was restored and names the tokens left, `unknown_tokens`: ones the mapping does
+  not know and ones a model bent. The file is readable by its owner only where the system allows, and
+  is never written over another. On the command line `--restore` takes `--out` now:
+  `polanon --restore --file odpowiedz.docx --out odpowiedz-przywrocona.docx --mapping mapping.json`,
+  or with `--key`; it ends with 4 when tokens are left, and lists them on stderr.
+
 ## [0.7.1] - 2026-12-31
 
 One fix, for a text that is sent again.

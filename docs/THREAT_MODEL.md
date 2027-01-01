@@ -15,6 +15,7 @@ tokens reach the provider, and puts the originals back into the answer, also whi
 |---|---|---|
 | Your process | the original text, the mapping, restored answers | yes |
 | The mapping, wherever you keep it | token to original value | yes, and as sensitive as the documents |
+| A file from `restore_file` | the originals, back in the document | yes, and as sensitive as the original document |
 | A replacement report from `polanon.report` | every token with the original it replaced | yes, and as sensitive as the mapping |
 | A key file from `polanon.keyfile` | the mapping, encrypted under a password | as safe as its password: whoever has the file can guess passwords offline |
 | The LLM provider | masked text only | **no**, this is the boundary the library exists for |
@@ -392,6 +393,22 @@ What stays in the clear, or may:
   `=DATE(1985,3,12)` with no label in its row or column, and a rule for a date no cell holds.
 - **A value the code of a formula makes in another way**, with `MID`, `REPLACE` or `REPT`, and a
   surname cut in two that neither its ending nor a list tells, `"Jan Wich"&"ura"`.
+
+### A copy with its originals back
+
+`restore_file` writes a file as sensitive as the original document: readable by its owner only where
+the operating system allows, and never over a file that is there. It reads every text and attribute of
+the parts that are XML, with the limits on size and the refusal of a DTD and of `altChunk` that masking
+has. Since a model or a person may have put something into the copy on purpose, nothing is cleared or
+left out of a DOCX: embedded files and SVG pictures are copied unread, so a token inside one stays and
+is not reported. A workbook is written by openpyxl, without the macros, shapes and text boxes somebody
+added to the copy, and a warning in the log says so.
+
+A file that came back from outside may ask for values where nobody expects them: a model, or whoever
+can change the file, can write a known token into the address of a link, and the value stands there
+once the file is restored. Look at the links of a file you do not trust before you follow one. A
+restored value is never a formula in a workbook; in a CSV file, which cannot say that a cell is text,
+a spreadsheet may read one as a formula, and a warning in the log says when.
 
 ## The gateway
 

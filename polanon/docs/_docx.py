@@ -122,8 +122,14 @@ _SEPARATORS = {_W + "tab": "\t", _W + "ptab": "\t", _W + "cr": "\n", _W + "noBre
 class Package:
     """A DOCX file, with its XML parts parsed and its pictures and fonts left in the archive."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, restoring: bool = False) -> None:
         """Read the archive's directory and parse every part that is not a picture or a font.
+
+        Args:
+            path: the file.
+            restoring: the file is a masked copy that gets its originals back, so nothing is left
+                out of it: what a masked copy would lose is copied unread. A file that Word shows
+                as text, ``altChunk``, is refused all the same, as its tokens would stay unseen.
 
         Raises:
             zipfile.BadZipFile, lxml.etree.XMLSyntaxError and the like: for a damaged file. The
@@ -155,6 +161,14 @@ class Package:
             fates = {
                 name: fate_of(name.lower(), types[name.lower()], links[name]) for name in names
             }
+            if restoring:
+                fates = {
+                    name: fate
+                    if fate is Fate.READ or links[name] & REFUSED_LINKS.keys()
+                    # An embedded file, a signature: whoever worked on the copy put it there.
+                    else Fate.COPY
+                    for name, fate in fates.items()
+                }
             for name, fate in fates.items():
                 if fate is Fate.REFUSE:
                     known = [REFUSED_LINKS[link] for link in links[name] if link in REFUSED_LINKS]
@@ -167,7 +181,8 @@ class Package:
             for name in sorted(names - self.dropped, key=_reading_order(types)):
                 if fates[name] is Fate.READ and name not in self.trees:
                     self.trees[name] = self._parsed(archive.read(name))
-        self._forget_dropped()
+        if not restoring:
+            self._forget_dropped()
         self._refuse_unread_stories()
 
     def _parsed(self, data: bytes) -> Any:

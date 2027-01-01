@@ -374,6 +374,7 @@ cat umowa.txt | polanon --ner > masked.txt 2> mapping.json
 polanon --restore --mapping mapping.json --file answer.txt  # przywrócona odpowiedź modelu
 polanon --json "Jan Kowalski, PESEL 50810112354"  # {"text": "...", "mapping": {...}}
 polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json  # zamaskowana kopia
+polanon --restore --file answer.docx --out answer-restored.docx --mapping mapping.json  # przywrócony plik
 polanon --ner --institutions masked --file pismo.txt  # sądy i urzędy także zamaskowane
 polanon --skip GPS --skip KW --file pismo.txt  # współrzędne GPS i księgi wieczyste zostają jawne
 ```
@@ -385,7 +386,8 @@ a nie to, co jest w pliku.
 
 `--restore` wstawia oryginały z powrotem do zamaskowanego tekstu, na przykład odpowiedzi modelu,
 z mapowaniem zapisanym przez `--mapping`, także osobę w innym przypadku; token, którego mapowanie
-nie zna, zostaje bez zmian. `--json` wypisuje zamiast tego jeden obiekt JSON na stdout, dla
+nie zna, zostaje bez zmian. Z `--out` zapisuje zamiast tego
+[przywrócony plik](#dokumenty-pdf-docx-xlsx-i-skany) w jego własnym formacie. `--json` wypisuje zamiast tego jeden obiekt JSON na stdout, dla
 skryptów: tekst, a także mapowanie, chyba że trafia do pliku z `--mapping` albo `--save-key`.
 `--save-key` zapisuje mapowanie w pliku zaszyfrowanym hasłem, `--key` odczytuje je z takiego
 pliku, żeby nim przywracać albo zamaskować kolejny dokument tej samej sprawy tymi samymi tokenami,
@@ -421,7 +423,7 @@ opakowuje stderr w rekordy błędów. Jeśli mimo to używasz potoku, najpierw w
 |---|---|
 | `TEXT` | tekst do zamaskowania; bez niego i bez `--file` standardowe wejście |
 | `--file PATH` | czyta tekst z pliku; wiele razy z `--out` |
-| `--out PATH` | zapisuje zamaskowaną kopię pliku w jego formacie; przy kilku `--file` to katalog na kopie |
+| `--out PATH` | zapisuje zamaskowaną kopię pliku w jego formacie albo, z `--restore`, plik z oryginałami; przy kilku `--file` to katalog na nie |
 | `--mapping PATH` | zapisuje mapowanie do tego pliku zamiast na stderr; z `--restore` czyta je stamtąd |
 | `--restore` | wstawia oryginały do zamaskowanego tekstu, z `--mapping` albo `--key` |
 | `--save-key PATH` | zapisuje mapowanie w pliku klucza zaszyfrowanym hasłem |
@@ -438,7 +440,8 @@ opakowuje stderr w rekordy błędów. Jeśli mimo to używasz potoku, najpierw w
 | `--help` | wypisuje opcje |
 
 Kod wyjścia to 0, gdy wszystko się udało, 2 przy złej opcji albo pliku, którego nie da się odczytać,
-i 3, gdy brakuje czegoś, o co poproszono; stderr mówi czego i co zrobić. `--save-key` i `--key` biorą
+i 3, gdy brakuje czegoś, o co poproszono; stderr mówi czego i co zrobić. Kod 4 oznacza, że
+`--restore` zapisał plik z `--out`, ale zostały w nim tokeny, które wypisuje stderr. `--save-key` i `--key` biorą
 hasło z `POLANON_KEY_PASSWORD` albo o nie pytają.
 
 ## Dokumenty: PDF, DOCX, XLSX i skany
@@ -496,6 +499,46 @@ skoroszytu traci ścieżkę i zachowane z niego komórki. Obrazy w dokumencie zo
 zmian; obraz nazwany czyimś nazwiskiem dostaje w kopii pliku DOCX inną nazwę. Wszystko inne jest maskowane, pomijane albo powoduje odrzucenie pliku, a nigdy nie jest
 kopiowane bez czytania: co dzieje się z którą częścią, mówi
 [model zagrożeń](https://github.com/boromat/polanon/blob/main/docs/THREAT_MODEL.md#masked-copies-of-office-files).
+
+`restore_file` wstawia oryginały z powrotem do zamaskowanej kopii, także po tym, jak pracował na niej
+model albo człowiek, i mówi, które tokeny w niej zostały:
+
+```python
+from polanon.docs import restore_file
+
+done = restore_file("odpowiedz.docx", "odpowiedz-przywrocona.docx", result.mapping)
+done.restored  # ile tokenów odzyskało wartość
+done.unknown_tokens  # tokeny, które zostały: wymyślone przez model albo przez niego zniekształcone
+```
+
+Przyjmuje to, co `mask_file` zapisuje we własnym formacie: DOCX, XLSX, XLSM, TXT, MD, LOG, JSON, CSV
+i TSV, ale nie PDF. Token jest przywracany tak jak w tekście: `<OSOBA_1:narzędnik>` to „Janem
+Kowalskim”, a `<OSOBA_1:nazwisko>` to „Kowalski”. W pliku DOCX token jest znajdowany także wtedy, gdy
+jest podzielony między fragmenty (runy), a wartość dostaje formatowanie pierwszego z nich: w treści,
+tabelach, nagłówkach, stopkach, przypisach, komentarzach, polach tekstowych, właściwościach i adresach
+linków.
+
+- **Przywrócony plik zawiera oryginały.** Tam, gdzie system na to pozwala, czyta go tylko właściciel.
+  Nigdy nie jest zapisywany w miejsce istniejącego pliku, bo mógłby to być oryginał: podaj nową nazwę.
+- **Skoroszyt dostaje każdą wartość jako tekst.** Wartość zaczynająca się od `=`, `+`, `-` albo `@` nie
+  jest w nim formułą, a Excel zostawia ją tekstem także po edycji komórki. PESEL, który był liczbą,
+  wraca jako tekst. Wyniki formuł, które czytają przywróconą komórkę, Excel liczy od nowa po otwarciu.
+- **CSV dostaje każdą wartość taką, jaka była**, bo nie umie zapisać, że komórka jest tekstem. Komórka,
+  która zaczyna się jak formuła, a nie jest liczbą taką jak „+48 601 234 567”, daje ostrzeżenie w
+  logu: zaimportuj wtedy plik jako tekst, zamiast otwierać go w arkuszu.
+- **W JSON `"<PESEL_1>"` wraca jako tekst**, także gdy oryginał był liczbą: mapowanie ich nie odróżnia,
+  a liczba straciłaby zero na początku. Plik zostaje poprawnym JSON-em.
+- **To, co maskowanie usunęło, nie wraca**: autorzy, makra, osadzone pliki i kratki formularza opróżnione
+  obok pierwszej. Nazwa komórki albo tabeli zostaje jako `OSOBA_1` i jest w `unknown_tokens`, a tytuł
+  arkusza wraca w mianowniku.
+
+W wierszu poleceń to samo robi `--restore` z `--out`. Na stdout trafia miejsce zapisu pliku, a na
+stderr to, ile tokenów przywrócono i które zostały:
+
+```bash
+polanon --restore --file odpowiedz.docx --out odpowiedz-przywrocona.docx --mapping mapping.json
+polanon --restore --file odpowiedz.xlsx --out odpowiedz-przywrocona.xlsx --key sprawa.key
+```
 
 `extract_text` podaje DOCX w jego własnej kolejności: tabele tam, gdzie stoją, pola tekstowe,
 kontrolki i tekst wstawiony przy śledzeniu zmian, a nagłówki, stopki i przypisy na końcu.
@@ -1566,6 +1609,9 @@ polanon --file umowa.txt --save-key sprawa.key --report umowa.csv > masked.txt
 polanon --file aneks.txt --key sprawa.key --save-key sprawa.key > aneks-masked.txt
 polanon --restore --key sprawa.key --file answer.txt  # przywrócone tokeny z obu dokumentów
 ```
+
+Odpowiedź, która jest plikiem, na przykład DOCX zmieniony przez model, przywraca się do pliku z `--out`,
+tak jak opisują [Dokumenty](#dokumenty-pdf-docx-xlsx-i-skany).
 
 Hasło pochodzi ze zmiennej środowiskowej `POLANON_KEY_PASSWORD` albo jest pytane w terminalu: dwa
 razy dla samego `--save-key`, a raz z `--key`, bo plik klucza sam rozpoznaje błędne hasło;
