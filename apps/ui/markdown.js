@@ -84,6 +84,14 @@
   var PAIRS = [["**", "strong"], ["__", "strong"], ["~~", "del"], ["*", "em"], ["_", "em"]];
   var SPECIAL = /[\\`!\[*_~h]/g;
 
+  // Without the characters of `marks` at its end. A pattern such as /x+$/ would try every run of them
+  // again from each of its characters, and an answer may hold very long runs.
+  function withoutEnd(text, marks) {
+    var end = text.length;
+    while (end && marks.indexOf(text[end - 1]) >= 0) end -= 1;
+    return text.slice(0, end);
+  }
+
   function isWord(c) { return !!c && /[\p{L}\p{N}]/u.test(c); }
 
   // Bold, italic, code and links in one stretch of text. Each mark that finds no partner is text.
@@ -129,8 +137,8 @@
       if (c === "h") {
         var bare = isWord(text[at - 1]) || depth >= MAX_DEPTH ? null : /^https?:\/\/[^\s<>"`\[\]*]{1,2000}/.exec(text.slice(at, at + 2010));
         if (bare) {
-          var address = bare[0].replace(/[.,;:!?'_~]+$/, "");
-          if (address.indexOf("(") < 0) address = address.replace(/\)+[.,;:!?]*$/, "");
+          var address = withoutEnd(bare[0], ".,;:!?'_~");
+          if (address.indexOf("(") < 0) address = withoutEnd(address, ").,;:!?");
           flush();
           this.link(into, address, address, MAX_DEPTH - 1);
           at += address.length; continue;
@@ -181,8 +189,16 @@
   var FENCE = /^ {0,3}(```+|~~~+)\s*([^`\s]*)/;
   var ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:\s+(.*)|)$/;
   var RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-  var HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-  var ROW_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  var HEADING = /^ {0,3}(#{1,6})\s+(.*)$/;
+
+  // Whether a line stands between the head of a table and its rows: |---|:-:|
+  function isRowRule(line) {
+    line = line.trim();
+    if (!/^[|:\-\s]+$/.test(line)) return false;
+    if (line[0] === "|") line = line.slice(1);
+    if (line[line.length - 1] === "|") line = line.slice(0, -1);
+    return line.split("|").every(function (cell) { return /^:?-+:?$/.test(cell.trim()); });
+  }
 
   function cells(line) {
     return line.trim().replace(/\\\|/g, "\ue002").replace(/^\|/, "").replace(/\|$/, "").split("|")
@@ -278,7 +294,9 @@
       if ((found = HEADING.exec(line))) {
         // The page has headings of its own above these.
         var heading = el("h" + Math.min(6, found[1].length + 2));
-        this.inline(heading, found[2], 0);
+        // "## Title ##" ends in marks as well, and "C#" does not.
+        var heard = found[2].trim(), cut = withoutEnd(heard, "#");
+        this.inline(heading, !cut || /\s/.test(cut[cut.length - 1]) ? cut.trim() : heard, 0);
         into.appendChild(heading);
         at += 1; continue;
       }
@@ -292,7 +310,7 @@
         continue;
       }
       if (ITEM.test(line)) { at = this.list(into, lines, at, depth); continue; }
-      if (line.indexOf("|") >= 0 && ROW_RULE.test(lines[at + 1] || "") && lines[at + 1].indexOf("|") >= 0) {
+      if (line.indexOf("|") >= 0 && (lines[at + 1] || "").indexOf("|") >= 0 && isRowRule(lines[at + 1])) {
         held = [];
         for (; at < lines.length && lines[at].indexOf("|") >= 0; at += 1) held.push(lines[at]);
         this.table(into, held);
