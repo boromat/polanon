@@ -5,10 +5,7 @@ All notable changes to this project are recorded here. The format follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html); until 1.0, the second number goes up
 only for a change that breaks something, as CONTRIBUTING.md describes.
 
-## [0.7.2] - 2027-01-01
-
-One fix, for the gateway and for everyone who runs the last check on a request with the note
-about tokens in it.
+## [Unreleased]
 
 ### Fixed
 

@@ -144,7 +144,7 @@ __all__ = [
     "tokens_in",
 ]
 
-__version__ = "0.7.2"
+__version__ = "0.7.1"
 
 #: The modules to import from besides this one; the names of the others may change.
 _PUBLIC_MODULES = ("docs", "gateway", "integrations", "judge", "keyfile", "policy", "report")
