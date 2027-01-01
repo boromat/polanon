@@ -143,7 +143,7 @@
   var wanted = "";
 
   function blank() {
-    return { id: "", title: "", messages: [], attached: [], pending: [], wrong: [], hidden: [], kept: [], table: [], choice: {}, draft: "", busy: "", answer: null, error: null };
+    return { still: [], id: "", title: "", messages: [], attached: [], pending: [], wrong: [], hidden: [], kept: [], table: [], choice: {}, draft: "", busy: "", answer: null, error: null };
   }
   function connected() { return state.ai.providers.filter(function (one) { return one.connected; }); }
 
@@ -381,7 +381,7 @@
     working(chat, view);
   }
   function working(chat, view) {
-    ["attached", "hidden", "kept", "table"].forEach(function (name) { chat[name] = view[name]; });
+    ["attached", "hidden", "kept", "still", "table"].forEach(function (name) { chat[name] = view[name]; });
   }
 
   // ---------- One conversation ----------
@@ -450,12 +450,32 @@
     }
   }
 
+  // The AI knows a file as "plik 1.txt" alone. In an answer it stands under its real name again, marked
+  // as the restored values are.
+  function withNames(chat, segments) {
+    var real = {};
+    chat.messages.forEach(function (message) {
+      message.files.forEach(function (file) { if (file.label) real[file.label.toLowerCase()] = file.name; });
+    });
+    var told = Object.keys(real);
+    if (!told.length) return segments;
+    var pattern = new RegExp("(?<![\\p{L}\\p{N}_])(" + told.map(function (name) { return name.replace(/\./g, "\\."); }).join("|") + ")(?![\\p{L}\\p{N}_])", "iu");
+    var named = [];
+    segments.forEach(function (piece) {
+      if (piece[1] !== null) { named.push(piece); return; }
+      piece[0].split(pattern).forEach(function (part, number) {
+        if (part) named.push(number % 2 ? [real[part.toLowerCase()], part] : [part, null]);
+      });
+    });
+    return named;
+  }
+
   function textOf(message) {
-    return message.role === "user" ? message.text : message.segments.map(function (piece) { return piece[0]; }).join("");
+    return message.role === "user" ? message.text : withNames(current, message.segments).map(function (piece) { return piece[0]; }).join("");
   }
 
   function draw(into, segments) {
-    window.PolAnonMarkdown.draw(into, segments, { onLink: openLink, copyButton: copyButton });
+    window.PolAnonMarkdown.draw(into, withNames(current, segments), { onLink: openLink, copyButton: copyButton });
   }
 
   function copyButton(text) {
@@ -482,12 +502,14 @@
         var found = await job("seen", { id: current.id, message: message.id });
         seen.replaceChildren(h("p", { text: mine ? T.seenSent : T.seenAnswer }), labelled(found.sent));
         if (found.again) add(seen, [h("p", { text: T.seenAgain }), labelled(found.again)]);
+        if (mine) add(seen, h("p", { class: "fine", text: found.instructions ? T.seenAlongTold : T.seenAlong }));
+        if (found.instructions) add(seen, h("pre", { class: "labelled", "data-instructions": "", tabIndex: 0, text: found.instructions }));
         seen.hidden = false;
         toggle.setAttribute("aria-expanded", "true");
       });
     }, { "aria-expanded": "false" });
     var files = message.files.map(function (file) {
-      return h("li", {}, h("span", { class: "file-name", text: file.name }), h("span", { class: "fine", text: fill(T.fileCount, { n: file.count }) }));
+      return h("li", {}, h("span", { class: "file-name", text: file.name }), h("span", { class: "fine", text: fill(T.fileCount, { n: file.count }) + " · " + fill(T.fileTold, { name: file.label }) }));
     });
     var actions = h("div", { class: "msg-actions" }, toggle, copyButton(textOf(message)));
     if (last) actions.appendChild(button(mine ? T.retry : T.again, "copy", function () { stream(current, "again", {}); }, { id: "again" }));
@@ -577,6 +599,7 @@
   }
 
   function happened(chat, event) {
+    if (event.type === "start") chat.begun = true;
     if (event.type === "start" && event.message) {
       chat.messages.push(event.message);
       if (chat === current) { drawMessages(); messages.scrollTop = messages.scrollHeight; }
@@ -677,8 +700,13 @@
     chat.attached = [];
     chat.wrong = [];
     if (chat === current) input.value = "";
+    chat.begun = false;
     await stream(chat, "send", { prepared: ready.prepared });
-    if (chat === current && chat.error && chat.error.word === "changed") { input.value = chat.draft = text; refreshComposer(); }
+    if (chat.begun) return;
+    // It was refused, so what the person wrote is theirs to change or to send again.
+    if (chat === current) chat.draft = input.value;
+    chat.draft = chat.draft ? text + "\n" + chat.draft : text;
+    if (chat === current) { input.value = chat.draft; grow(); refreshComposer(); }
   }
 
   async function prepare(chat, text) {
@@ -731,7 +759,7 @@
         onRemove ? button("×", "round small", onRemove, { "aria-label": fill(T.fileRemove, { name: name }) }) : null));
     }
     chat.attached.forEach(function (file) {
-      chip(file.name, file.error ? T.fileErrors[file.error] || T.fileErrors.other : fill(T.fileCount, { n: file.count }), file.error, function () {
+      chip(file.name, file.error ? T.fileErrors[file.error] || T.fileErrors.other : fill(T.fileCount, { n: file.count }) + " · " + fill(T.fileTold, { name: file.label }), file.error, function () {
         tried(async function () {
           working(chat, await job("detach", { id: chat.id, file: file.id }));
           if (chat === current) { drawAttached(); drawHead(); refreshComposer(); }
@@ -824,6 +852,7 @@
       lists.replaceChildren();
       add(lists, pills(T.hidden, chat.hidden, T.unhide, function (rest) { change(rest, chat.kept); }) || []);
       add(lists, pills(T.kept, chat.kept, T.unkeep, function (rest) { change(chat.hidden, rest); }) || []);
+      chat.still.forEach(function (word) { add(lists, h("p", { class: "note", "data-still": "", text: fill(T.stillHidden, { term: word }) })); });
       add(lists, h("h3", { text: T.table }));
       if (!chat.table.length) { add(lists, h("p", { class: "fine", text: T.tableEmpty })); return; }
       add(lists, h("table", { class: "labels" },
@@ -912,7 +941,7 @@
       why ? h("p", { class: "callout", id: "history-state", text: why }) : null,
       h("p", { class: "fine", text: fill(T.historyFolder, { folder: state.folder }) }),
       button(T.clearAll, "copy is-danger", async function () {
-        if (await dialog(T.clearAll, [h("p", { text: T.clearAllText })], T.remove, true)) { live = {}; current = blank(); await saved(function () { return job("clear"); }); }
+        if (await dialog(T.clearAll, [h("p", { text: T.clearAllText })], T.remove, true)) { if (await saved(function () { return job("clear"); })) { live = {}; current = blank(); } }
       }, { id: "clear-all" }));
   }
 
@@ -929,9 +958,10 @@
     return h("section", { class: "panel" }, h("h2", { text: T.about }), h("p", { text: T.aboutText }), h("p", { text: T.pseudonym }),
       button(T.forgetAll, "copy is-danger", async function () {
         if (!await dialog(T.forgetAll, [h("p", { text: T.forgetAllText })], T.remove, true)) return;
+        if (!await saved(function () { return job("forgetEverything"); })) return;
         live = {};
         current = blank();
-        if (await saved(function () { return job("forgetEverything"); })) show("connect");
+        show("connect");
       }, { id: "forget-all" }));
   }
 

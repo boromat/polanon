@@ -200,7 +200,7 @@ def test_a_message_goes_masked_and_the_answer_comes_back_real(
     # Exactly what was sent, and exactly what came.
     mine = page.locator(".msg.is-mine")
     mine.get_by_text("Co widzi AI").click()
-    expect(mine.locator(".labelled")).to_have_text(sent(fake))
+    expect(mine.locator(".labelled").first).to_have_text(sent(fake))
     answer.get_by_text("Co widzi AI").click()
     expect(answer.locator(".labelled")).to_have_text(f"Rozumiem: {sent(fake)}")
     # The second message needs no look any more.
@@ -624,7 +624,7 @@ def test_english(page: Page, start) -> None:
     expect(page.locator("#settings h1")).to_have_text("Connect your AI")
     expect(page.locator("#subscription")).to_contain_text("cannot be connected")
     connect(page)
-    expect(page.locator("#footer")).to_contain_text("masked text only")
+    expect(page.locator("#footer")).to_contain_text("may have missed something")
     write(page, "Jan Kowalski", review=True)
     answered(page)
     polish = re.compile(r"[ąćęłńóśźż]", re.I)
@@ -709,3 +709,155 @@ def test_a_closed_program_is_said_to_be(page: Page, start) -> None:
     write(page, "Cześć")
     expect(page.locator("#ended")).to_contain_text("PolAnon został zamknięty")
     expect(page.locator("#input")).to_be_disabled()
+
+
+# ---------- Long runs of anything ----------
+
+RUN = 20_000
+LONG_RUNS = {
+    "a heading of spaces": "# a" + " " * RUN + "b",
+    "a heading of marks": "# a" + " #" * RUN + " b",
+    "a heading of hashes": "# " + "#" * RUN + "b",
+    "the rule of a table": "a|b\n|" + " " * RUN + "x",
+    "a table of spaces": "a|b\n" + "|   :---:   " * (RUN // 10) + "x",
+    "a wide table": "|".join("a" * (RUN // 10)) + "\n" + "|".join(["-"] * (RUN // 10)),
+    "a line of marks": "- " * RUN + "x",
+    "a rule of spaces": "-" + " " * RUN + "-" + " " * RUN + "x",
+    "pipes": "a|b\n" + "|" * RUN,
+    "stars": "*" * RUN + "a",
+    "stars and words": "*a " * RUN,
+    "pairs of stars": "**a " * RUN + "*b" * RUN,
+    "underscores": "_a_" * RUN,
+    "ticks": "`" * RUN + "a",
+    "ticks of every length": " ".join("`" * n for n in range(1, 200)) * 5,
+    "a fence": "```" + " " * RUN + "\n" + "~" * RUN,
+    "brackets": "[" * RUN,
+    "brackets and words": "[a](" * RUN,
+    "a link of spaces": ("[a](b" + " " * 3000) * 20,
+    "parentheses": "[a](" + "(" * RUN,
+    "an address of dots": "https://a.pl/" + "." * RUN + "a",
+    "addresses of parentheses": ("https://a.pl/" + ")" * 1900 + "a ") * 20,
+    "addresses of dots": ("https://a.pl/" + "." * 1900 + "a ") * 20,
+    "quotes": ">" * RUN + "a",
+    "quotes on lines": "\n".join(">" * n + " a" for n in range(300)),
+    "lists in lists": "\n".join(" " * n + "- a" for n in range(300)),
+    "numbers": "1" * RUN + ". a\n" + "1. " * RUN,
+    "spaces": " " * RUN + "a" + " " * RUN,
+    "backslashes": "\\" * RUN,
+    "angle brackets": "<" * RUN + "A_" * RUN,
+}
+
+
+@pytest.mark.parametrize("name", LONG_RUNS)
+def test_no_answer_holds_the_page_up(page: Page, start, name) -> None:
+    open_page(page, start())
+    took = page.evaluate(
+        """text => {
+            const began = performance.now();
+            PolAnonMarkdown.draw(
+                document.createElement('div'), [[text, null]], {onLink() {}, copyButton: null});
+            return performance.now() - began;
+        }""",
+        LONG_RUNS[name],
+    )
+    assert took < 1500
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("## Tytuł ##", "<h4>Tytuł</h4>"),
+        ("# C#", "<h3>C#</h3>"),
+        ("# a   b  ", "<h3>a   b</h3>"),
+        ("# #", "<h3></h3>"),
+    ],
+)
+def test_headings(page: Page, start, text, html) -> None:
+    open_page(page, start())
+    assert drawn(page, [[text, None]]) == html
+
+
+# ---------- Files, words and refusals ----------
+
+
+def test_the_ai_gets_another_name_of_a_file(chat: Page, fake) -> None:
+    fake.reply = lambda said: "Plik 1.txt jest pusty, a plik 11.txt nie. W pliku 1 nic."
+    file = {"name": "Umowa Kowalski.txt", "mimeType": "text/plain", "buffer": b"Nic."}
+    chat.set_input_files("#files", file)
+    chip = chat.locator("#attached li")
+    expect(chip).to_contain_text("dla AI: plik 1.txt", timeout=LONG)
+    write(chat, "Co tu jest?", review=True)
+    answer = answered(chat)
+    body = answer.locator(".msg-body")
+    expect(body).to_have_text("Umowa Kowalski.txt jest pusty, a plik 11.txt nie. W pliku 1 nic.")
+    expect(body.locator("mark")).to_have_attribute("title", "Plik 1.txt")
+    mine = chat.locator(".msg.is-mine .attached")
+    expect(mine).to_contain_text("Umowa Kowalski.txt")
+    expect(mine).to_contain_text("dla AI: plik 1.txt")
+    assert "Kowalski" not in fake.everything()
+
+
+def test_what_goes_along_can_be_read(chat: Page, fake) -> None:
+    write(chat, "Jan Kowalski", review=True)
+    answered(chat)
+    mine = chat.locator(".msg.is-mine")
+    mine.get_by_text("Co widzi AI").click()
+    expect(mine.locator("[data-instructions]")).to_have_text(
+        fake.asked()[0]["messages"][0]["content"]
+    )
+    expect(mine.locator(".seen")).to_contain_text("stała instrukcja")
+    expect(chat.locator("#footer")).to_contain_text("coś przeoczyć")
+
+
+def test_an_uncovered_name_that_stays_hidden_says_so(chat: Page, fake) -> None:
+    write(chat, "Dostawa od Nowak w piątek.", review=True)
+    answered(chat)
+    chat.click("#words")
+    chat.get_by_role("button", name="Odkryj: Nowak").click()
+    expect(chat.locator("dialog .pills li")).to_have_count(1)
+    expect(chat.locator("dialog [data-still]")).to_have_count(0)
+    chat.click("dialog [data-no]")
+    body = b"Pozwany: pan Nowak, PESEL 50810112354."
+    chat.set_input_files("#files", {"name": "a.txt", "mimeType": "text/plain", "buffer": body})
+    expect(chat.locator("#attached li")).to_have_attribute("data-state", "done", timeout=LONG)
+    chat.click("#words")
+    expect(chat.locator("dialog [data-still]")).to_contain_text("„Nowak” zostaje ukryte")
+    chat.click("dialog [data-no]")
+    write(chat, "Streść", review=True)
+    answered(chat, 2)
+    assert "Nowak" not in json.dumps(fake.asked()[-1], ensure_ascii=False)
+
+
+@pytest.mark.console_errors
+@pytest.mark.parametrize("word", ["leak", "not_connected", "store", "busy"])
+def test_a_refused_message_is_not_lost(chat: Page, fake, word) -> None:
+    refusal = {"status": 409, "body": json.dumps({"error": word})}
+    chat.route("**/api/chat/send", lambda route: route.fulfill(**refusal))
+    file = {"name": "a.txt", "mimeType": "text/plain", "buffer": b"Nic."}
+    chat.set_input_files("#files", file)
+    expect(chat.locator("#attached li")).to_have_attribute("data-state", "done", timeout=LONG)
+    write(chat, "Bardzo długa wiadomość", review=True)
+    expect(chat.locator("#note")).to_be_visible()
+    expect(chat.locator("#input")).to_have_value("Bardzo długa wiadomość")
+    expect(chat.locator("#attached li")).to_have_count(1)
+    chat.unroute("**/api/chat/send")
+    write(chat, "Bardzo długa wiadomość", review=True)
+    expect(answered(chat)).to_contain_text("Bardzo długa wiadomość")
+    expect(chat.locator("#input")).to_have_value("")
+
+
+@pytest.mark.console_errors
+def test_a_refused_clear_keeps_the_chat_on_the_page(chat: Page, fake, monkeypatch) -> None:
+    from polanon_desktop.storage import History
+
+    write(chat, "Pierwszy czat")
+    answered(chat)
+    monkeypatch.setattr(History, "clear", lambda self: False)
+    chat.click("#open-settings")
+    chat.click("#clear-all")
+    chat.click("dialog [data-yes]")
+    expect(chat.locator("#settings .note")).to_be_visible()
+    chat.locator(".chat-row", has_text="Pierwszy").click()
+    answered(chat)
+    write(chat, "Dalej")
+    expect(answered(chat, 2)).to_contain_text("Rozumiem: Dalej")

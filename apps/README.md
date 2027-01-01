@@ -132,10 +132,17 @@ Without the spaCy model the app masks with the rules alone and says so. With
   attempts it blocked, which should be none. It sees what goes through Python's own sockets. The window
   is the system's own web view, WebView2 on Windows; what that component of the system does by itself is
   outside the program, and outside the count. A proxy set in the system is not used.
-- The provider gets the masked text: the whole conversation with every message, as its API works. It
-  still receives the rest of what you write, which can sometimes give away who it is about. Right before
-  each message goes, the program looks for every hidden value in it once more, and sends nothing when it
-  finds one.
+- The provider gets the text after masking: the whole conversation with every message, as its API works,
+  and a standing instruction that says what the labels are. Masking can miss something, so look at the
+  text before you send it. The rest of what you write can also give away who it is about. Under each
+  message you can read how it went out, with the instruction.
+- Right before each message goes, the program looks in all of it once more for every value of the
+  conversation that has to stay hidden, and sends nothing when it finds one. It cannot find what was
+  never recognised.
+- The real names of files are not sent. The AI is told "plik 1.txt" or "file 1.txt", and where it
+  mentions that name, you see the real one.
+- Text in a message or a file that only looks like a label, such as `<OSOBA_1>`, goes as `[OSOBA_1]`, so
+  that it is not taken for a person of this conversation.
 
 ### What the chat keeps, and where
 
@@ -154,13 +161,17 @@ and `~/.local/share/PolAnon` on Linux.
 - Deleting a chat deletes it from the file, whose free space is overwritten and given back. What a disk,
   above all an SSD, or a backup still holds of the older file is out of the program's reach; it is
   encrypted. "Delete all chats" destroys the key as well, and then nobody can read such a copy.
-- Files you add are masked and deleted at once. The chat keeps their names and their masked text.
+- Files you add are read and deleted at once. Until you send the message their text is in the memory of
+  the program, and it is masked from the start when you hide or uncover a word. Then the chat keeps
+  their names and their masked text.
 - Where the system has no credential store, as on some Linux systems, chats and API keys stay in memory
   until the program ends, and the page says so.
 - When the key is missing or the file is damaged, the program leaves the file alone, says so, and keeps
   new chats in memory until you delete all chats or the key is back.
 - A label never changes its value in a conversation. A word you hide later is hidden in the older
   messages too, each time they go out again; one you uncover shows from the next message on.
+  What PolAnon recognises by itself stays hidden when you take it off your own list of words, and a
+  name stays hidden in the whole conversation when one of the texts surely uses it for a person.
 
 ### The tool without an AI
 
