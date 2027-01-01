@@ -1278,6 +1278,7 @@ name, so "w Zielonej Górze" stays after "Michał Góra". At the start of a sent
 word has a capital, it is masked in a case a sentence may open with, written as the surname
 declines: "Kozła nie było" and "Dudzie wysłałem ofertę" are masked, and so is "Zimą jest zimno"
 after "Jan Zima", while "Kocie oczy" stays after "Jan Kot".
+Initials alone, "powód J.K.", stay readable, unless the model reads in paranoid mode.
 With the `ner` extra, a spaCy model adds the places outside an address or a form field and the
 names nothing else marks. An optional second stage lets a small local model review the *masked*
 text for what still identifies someone

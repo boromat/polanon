@@ -1307,7 +1307,9 @@ wskazuje imię lub nazwisko: wewnątrz zdania i nie w nazwie miejsca, więc „w
 zostaje po „Michał Góra”. Na początku zdania, gdzie wielką literę ma każde słowo, jest maskowany
 w przypadku, od którego zdanie może się zacząć, zapisany tak, jak odmienia się nazwisko: „Kozła nie
 było” i „Dudzie wysłałem ofertę” są maskowane, tak samo „Zimą jest zimno” po „Jan Zima”, a „Kocie
-oczy” po „Jan Kot” zostają. Z dodatkiem `ner` model spaCy dokłada
+oczy” po „Jan Kot” zostają.
+Same inicjały, „powód J.K.”, zostają czytelne, chyba że model czyta w trybie paranoid.
+Z dodatkiem `ner` model spaCy dokłada
 miejsca poza adresem i polem formularza oraz nazwy, których nie wykrywa nic innego. Opcjonalny
 drugi etap pozwala małemu lokalnemu modelowi przejrzeć *zamaskowany* tekst pod kątem tego, co
 z kontekstu wciąż pozwala kogoś zidentyfikować. Pozostałe daty też są rozpoznawane, ale zostają

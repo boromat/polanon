@@ -447,8 +447,13 @@ class ArbiterGuard(Guard):
         with the same spans is remembered, under the text's digest and where the spans stand.
 
         A candidate that is only the label of a value another guard found in it is dropped first,
-        as the spaCy guard drops it: "KW nr" of "KW nr AB1C/00012345/4" is no company.
+        as the spaCy guard drops it: "KW nr" of "KW nr AB1C/00012345/4" is no company. A person
+        who is only initials is left readable, as that guard leaves it.
         """
+        return ner.whole_initials(text, self._kept(text, spans, others))
+
+    def _kept(self, text: str, spans: list[Span], others: list[Span]) -> list[Span]:
+        """Do what :meth:`_review` does, but for the initials."""
         spans = ner._without_labels_of_values(text, spans, others)
         if not spans:
             return spans

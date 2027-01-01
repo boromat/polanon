@@ -30,6 +30,7 @@ from polanon.guards.names_pl import (
     fold,
     is_common_adjective,
     names_a_wedding_couple,
+    reads_as_a_name,
 )
 from polanon.policy import Mode, check_mode
 from polanon.types import Span, check_cache_texts
@@ -970,6 +971,84 @@ def _names_nobody(text: str, start: int, end: int, entity_type: str) -> bool:
     )
 
 
+#: Initials and nothing else: "K.", "J.K.", "A. N.", "J.-P.". A single letter with no full stop is
+#: one too. A letter of a script without capitals is a name of its own, and is none of these.
+_ONE_INITIAL = r"[A-ZÀ-ÖØ-ÞĄĆĘŁŃŚŹŻČĎĚŇŘŠŤŮŽ]"
+_ONLY_INITIALS = re.compile(rf"{_ONE_INITIAL}(?:\.?[ \t\u00a0]?-?{_ONE_INITIAL})*\.?")
+#: Initials that stand before a person the model read from the next initial on, "J." of "J.K.
+#: Lindqvist", or glued to the name, "J.Lindqvist". Before a name after a space the letter may end
+#: the sentence before, "z klasy B. Lindqvist przyszedł".
+_INITIALS_BEFORE = re.compile(rf"(?<![^\W_])(?<!\.)(?:{_ONE_INITIAL}\.[ \t\u00a0]?-?){{1,4}}\Z")
+_OPENS_WITH_AN_INITIAL = re.compile(rf"{_ONE_INITIAL}\.")
+#: The longest run of initials looked for before a name.
+_INITIALS_REACH = 16
+#: What stands after initials, on the same line: more of them, and the word "Lindqvist" after
+#: "J. K. Lindqvist".
+_WORD_AFTER_INITIALS = re.compile(
+    rf"(?P<more>(?:\.?[ \t\u00a0]?-?{_ONE_INITIAL}\.){{0,3}}\.?)[ \t\u00a0]{{0,3}}"
+    r"-?(?P<word>[^\W\d_]{2,})"
+)
+#: The word before initials, on the same line: "Kowalski" of "Kowalski J. K.".
+_WORD_BEFORE_INITIALS = re.compile(r"([^\W\d_]{2,})[ \t\u00a0]{1,3}\Z")
+_WORD_REACH = 40
+
+
+def whole_initials(text: str, spans: list[Span], *, paranoid: bool = False) -> list[Span]:
+    """Return the spans with no person cut out of a run of initials.
+
+    Initials are how a ruling hides a name already, and of "powód J.K." the Polish model read the
+    "K." as a person: "J.<OSOBA_1>" hid nobody, and the token stood for every other "K." of the
+    conversation. A person of initials alone is left readable, as the rules leave it. In the
+    paranoid mode, which masks all the model reads, the whole run is masked instead.
+
+    A person with a name takes in the initials before it: "J.K. Lindqvist" read from the "K." on.
+    Initials beside a name that the model read apart from them, or that only the rules know, are
+    that person's and stay masked: "Kowalski J. K.", "J. K. Kowalski".
+    """
+    people = {
+        edge for span in spans if span.entity_type == "PERSON" for edge in (span.start, span.end)
+    }
+    kept: list[Span] = []
+    for span in spans:
+        if span.entity_type != "PERSON":
+            kept.append(span)
+            continue
+        alone = _ONLY_INITIALS.fullmatch(text, span.start, span.end) is not None
+        before = _INITIALS_BEFORE.search(text, max(0, span.start - _INITIALS_REACH), span.start)
+        if alone and not paranoid:
+            start = span.start if before is None else before.start()
+            end = _end_before_a_name(text, span.end, people)
+            if end is not None or _stands_after_a_name(text, start, people):
+                kept.append(Span(start, end or span.end, "PERSON", span.score, span.source))
+            continue
+        if before is None or (
+            text[span.start - 1].isspace()
+            and _OPENS_WITH_AN_INITIAL.match(text, span.start, span.end) is None
+        ):
+            kept.append(span)
+            continue
+        kept.append(Span(before.start(), span.end, "PERSON", span.score, span.source))
+    return kept
+
+
+def _end_before_a_name(text: str, end: int, people: set[int]) -> int | None:
+    """Return where the initials that run on from `end` stop, if a name stands after them."""
+    after = _WORD_AFTER_INITIALS.match(text, end)
+    if after is None:
+        return None
+    word = after["word"]
+    named = after.start("word") in people or (word[0].isupper() and reads_as_a_name(word))
+    return after.end("more") if named else None
+
+
+def _stands_after_a_name(text: str, start: int, people: set[int]) -> bool:
+    """Whether the word before `start` is a name: one the model read, or one the lists know."""
+    word = _WORD_BEFORE_INITIALS.search(text, max(0, start - _WORD_REACH), start)
+    return word is not None and (
+        word.end(1) in people or (word[1][0].isupper() and reads_as_a_name(word[1]))
+    )
+
+
 #: The longest word before a scholar's name, with the spaces after it.
 _EPONYM_REACH = 24
 
@@ -1407,8 +1486,14 @@ class NerGuard(Guard):
         model found: a chat sends its whole history with every call.
 
         A span that is only the label of a value another guard found in it is dropped first, in
-        every mode and with the filter off too: see :func:`_without_labels_of_values`.
+        every mode and with the filter off too: see :func:`_without_labels_of_values`. So is, at
+        the end, a person who is only initials: see :func:`whole_initials`.
         """
+        kept = self._filtered(text, spans, others)
+        return whole_initials(text, kept, paranoid=self.mode == "paranoid")
+
+    def _filtered(self, text: str, spans: list[Span], others: list[Span]) -> list[Span]:
+        """Do what :meth:`_review` does, but for the initials."""
         spans = _without_labels_of_values(text, spans, others)
         if not spans or not self._filters_by_ml():
             return spans

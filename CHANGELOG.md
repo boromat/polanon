@@ -15,6 +15,13 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   without: seven digits, "00", the kind, a year and a number in this order are nothing else. An
   older and shorter number, "akt urodzenia nr 12/1987", stays readable.
 
+### Fixed
+
+- **The model no longer masks a half of somebody's initials.** "Powód J.K. oraz pozwana A.N." could
+  go out as "J.`<OSOBA_1>`", with one token for every "K." of the text. Initials alone name nobody
+  and stay readable whole; `mode="paranoid"` masks the whole run. "J. Kowalski" and "Jan K." are
+  masked as before, and initials in front of a name are taken into it.
+
 ## [0.7.1] - 2026-12-31
 
 One fix, for a text that is sent again.
