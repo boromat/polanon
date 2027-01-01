@@ -519,8 +519,8 @@ from polanon.docs import blackout_file
 anonymizer = Anonymizer(default_guards(with_ner=False))
 
 result = blackout_file("umowa.pdf", "umowa-zaczerniona.pdf", anonymizer)
-result.entity_counts  # {"PERSON": 2, "PESEL": 1}
-result.page_counts  # {1: {"PERSON": 1, "PESEL": 1}, 3: {"PERSON": 1}}
+result.entity_counts  # {"PERSON": 1, "PESEL": 1}
+result.page_counts  # {1: {"PERSON": 1, "PESEL": 1}}
 result.widened  # what was covered because it could not be read
 result.ocr_pages  # the pages OCR read: look at these most closely
 ```
@@ -532,7 +532,6 @@ result.ocr_pages  # the pages OCR read: look at these most closely
 $ polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout
 umowa-zaczerniona.pdf
 page 1: PERSON 1, PESEL 1
-page 3: PERSON 1
 a value that was not found is still visible: read the copy before you show it
 ```
 
