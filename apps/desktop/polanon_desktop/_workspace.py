@@ -24,7 +24,7 @@ _LOCK = "run.lock"
 _MARKER = b"PolAnon Desktop: temporary files of one run\n"
 
 
-def _try_lock(file: IO[bytes]) -> bool:
+def try_lock(file: IO[bytes]) -> bool:
     """Lock the file for this process, or return False when another one has it."""
     system: Any
     try:
@@ -55,7 +55,7 @@ class Workspace:
         self.folder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent))
         self._lock = (self.folder / _LOCK).open("w+b")
         # Locked before it is marked: a run starting now takes it for nobody's, not for a dead one.
-        _try_lock(self._lock)
+        try_lock(self._lock)
         self._lock.seek(0)
         self._lock.write(_MARKER)
         self._lock.flush()
@@ -76,9 +76,25 @@ def sweep(parent: Path) -> None:
     for folder in parent.glob(f"{PREFIX}*"):
         try:
             if _is_abandoned(folder):
-                shutil.rmtree(folder, ignore_errors=True)
+                _delete(folder)
         except OSError:
             continue
+
+
+def _delete(folder: Path) -> None:
+    """Delete an abandoned directory, its lock last: what fails now, the next start finds again."""
+    for _ in range(10):
+        for entry in folder.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            elif entry.name != _LOCK:
+                entry.unlink(missing_ok=True)
+        if [entry.name for entry in folder.iterdir()] == [_LOCK]:
+            break
+        time.sleep(0.05)  # Windows closes the files of a program a moment after it was killed
+    else:
+        return
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def _is_abandoned(folder: Path) -> bool:
@@ -91,4 +107,4 @@ def _is_abandoned(folder: Path) -> bool:
     if lock.is_symlink() or not lock.is_file():
         return False
     with lock.open("r+b") as file:
-        return file.read(len(_MARKER)) == _MARKER and _try_lock(file)
+        return file.read(len(_MARKER)) == _MARKER and try_lock(file)
