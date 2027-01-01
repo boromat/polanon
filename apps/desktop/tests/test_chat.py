@@ -14,6 +14,7 @@ import unicodedata
 from urllib.parse import quote, unquote
 
 import pytest
+from conftest import pdf_with_text
 from fake_ai import KEY, MemoryStore
 from polanon import restore
 
@@ -149,7 +150,8 @@ def test_the_model_is_told_what_labels_are(chat, fake):
 def test_what_the_ai_sees_is_exactly_what_it_got(chat, fake):
     events = chat.send("Jan Kowalski, PESEL 50810112354")
     seen = chat.chat("seen", message=events[0]["message"]["id"])
-    assert seen == {"sent": fake.asked()[0]["messages"][-1]["content"], "again": ""}
+    told, asked = fake.asked()[0]["messages"]
+    assert seen == {"sent": asked["content"], "again": "", "instructions": told["content"]}
     answer = chat.chat("seen", message=events[-1]["message"]["id"])["sent"]
     assert answer == f"Rozumiem: {seen['sent']}"
 
@@ -243,14 +245,14 @@ def squeezed(text):
     return "".join(c for c in plain if c.isalnum())
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(40))
 def test_no_random_conversation_gives_a_value_away(start, fake, seed):
     draw = random.Random(seed)  # noqa: S311
     chat = Chat(start(), draw.choice(["openai", "anthropic"])).ready()
     chat.connect()
     chat.new()
-    used, values = set(), {}
-    hidden = []
+    used, values, open_now = set(), {}, set()
+    hidden, kept, open_kept, files = [], [], set(), 0
 
     def check():
         everything = fake.everything()
@@ -268,23 +270,41 @@ def test_no_random_conversation_gives_a_value_away(start, fake, seed):
         frame = draw.choice(FRAMES)
         picked = [draw.choice(pool) for _ in range(frame.count("{}"))]
         text = frame.format(*picked)
-        if step < 0.2:
-            word = draw.choice(CODENAMES)
-            if word not in hidden:
-                hidden.append(word)
-            chat.words(hidden)
+        if step < 0.35:
+            # The engine finds most of these by itself too, and then they stay hidden.
+            if hidden and draw.random() < 0.5:
+                word = hidden.pop(draw.randrange(len(hidden)))
+                if word in CODENAMES:
+                    open_now.add(word)
+            else:
+                word = draw.choice(CODENAMES + PEOPLE + NUMBERS[:2])
+                if word not in hidden:
+                    hidden.append(word)
+                open_now.discard(word)
+            if draw.random() < 0.4:
+                kept = [draw.choice([*PEOPLE, "Kowalski", "Nowak", "Mazur", "Kraków"])]
+            # A name that only the model saw may be uncovered, and goes out from then on.
+            open_kept = set(chat.words(hidden, kept)["kept"])
             continue
-        if step < 0.45:
+        if step < 0.65:
             name = f"{draw.choice(PEOPLE)} {draw.randrange(99)}.txt"
             chat.attach(name, f"{text}\n{draw.choice(PEOPLE)}".encode())
+            files += 1
             used.update(p for p in PEOPLE if p in name)
+            if draw.random() < 0.5:
+                # Hidden and uncovered with the file there, which once put the value back in.
+                word = draw.choice(PEOPLE + NUMBERS[:2])
+                chat.words([*hidden, word], kept)
+                chat.words(hidden, kept)
         if step > 0.9:
             fake.reply = lambda said: "Może <OSOBA_7>? " + said
-        before = len(fake.requests)
+        # Each request holds the whole conversation. An older one may show what was open then.
+        fake.requests.clear()
         used.update(picked)
+        used -= open_now | open_kept
         events = chat.send(text)
         assert shown(events) == final(events)
-        assert len(fake.requests) == before + 1
+        assert len(fake.requests) == 1
         check()
         opened = chat.open()
         assert opened["messages"][-2]["text"] == text
@@ -907,3 +927,302 @@ def test_rules_alone_still_mask(start, rules, fake):
     chat.connect()
     chat.new().send("Jan Kowalski, PESEL 50810112354")
     assert "50810112354" not in fake.everything()
+
+
+# ---------- Words that are hidden and uncovered around files ----------
+
+
+def let_everything_rest(talk, monkeypatch):
+    """Break all that keeps a value hidden but the last check."""
+    talk.masker.register._retired = set(talk.masker.register.values)
+    talk.masker.register.pinned = set()
+    monkeypatch.setattr("polanon_desktop.masker.Masker.cover", lambda self, text: text)
+
+
+CONTRACT = "Umowa. Zleceniobiorca: Jan Kowalski, PESEL 50810112354, tel. 600 100 200."
+
+
+def last(fake):
+    return fake.asked()[-1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("first", ["file", "word"])
+@pytest.mark.parametrize(
+    ("hidden", "then"),
+    [
+        (["50810112354"], []),
+        (["Jan Kowalski"], []),
+        (["Kowalski"], []),
+        (["600 100 200"], []),
+        (["50810112354", "Jan Kowalski"], ["Jan Kowalski"]),
+        (["50810112354", "600 100 200"], ["50810112354"]),
+    ],
+)
+def test_taking_a_word_off_the_list_uncovers_nothing_the_engine_finds(
+    chat, fake, first, hidden, then
+):
+    if first == "word":
+        chat.words(hidden)
+    chat.attach("umowa.txt", CONTRACT.encode())
+    chat.words(hidden)
+    chat.words(then)
+    chat.send("Streść umowę.")
+    chat.send("A teraz krócej.")
+    for secret in ("Kowalski", "50810112354", "600 100 200"):
+        assert secret not in fake.everything()
+    values = {entry["value"] for entry in chat.open()["table"]}
+    assert {"Jan Kowalski", "50810112354", "600 100 200"} <= values
+
+
+def test_a_word_only_the_person_hid_is_uncovered_in_a_file_again(chat, fake):
+    chat.words(["kormoran"])
+    chat.attach("a.txt", b"Haslo kormoran rusza jutro.")
+    chat.words([])
+    chat.send("Co tu jest?")
+    assert "Haslo kormoran rusza" in last(fake)
+
+
+@pytest.mark.parametrize("name", ["Nowak", "Mazur", "Lis", "Wilk"])
+@pytest.mark.parametrize("attached", ["before", "after"])
+def test_an_uncovered_name_stays_hidden_where_it_is_surely_a_person(chat, fake, name, attached):
+    body = f"Pozwany: pan {name}, PESEL 50810112354. Pan {name} nie stawił się.".encode()
+    chat.send(f"Dostawa od {name} w piątek.")
+    if attached == "before":
+        chat.attach("pozew.txt", body)
+    chat.words(kept=[name])
+    if attached == "after":
+        chat.attach("pozew.txt", body)
+    assert chat.open()["still"] == ([name] if attached == "after" else [])
+    chat.send("Streść.")
+    assert name not in last(fake)
+    # Nor in what is written after it, by hand or in the older messages.
+    chat.send(f"Czy {name} odpisał?")
+    assert name not in json.dumps(fake.asked()[-1], ensure_ascii=False)
+
+
+def test_a_place_that_was_uncovered_is_uncovered_in_a_file_too(chat, fake):
+    chat.send("Spotkanie w Gdańsku.")
+    # The older message keeps its label, and that hides the word nowhere else.
+    assert chat.words(kept=["Gdańsku"])["still"] == []
+    chat.attach("a.txt", "Spotkanie w Gdańsku z panem Janem Kowalskim.".encode())
+    chat.send("Streść.")
+    assert "Gdańsku" in last(fake)
+    assert "Kowalski" not in fake.everything()
+
+
+@pytest.mark.parametrize(
+    "gone", ["Jan Kowalski", "Kowalskiego", "50810112354", "600 100 200", "kormoran"]
+)
+def test_the_last_check_alone_stops_a_value_that_was_uncovered_again(chat, fake, monkeypatch, gone):
+    """Whatever the labels are said to be by then: here they all rest, and the text has a value."""
+    chat.attach("a.txt", f"{CONTRACT} Projekt kormoran.".encode())
+    chat.words(["50810112354", "kormoran"])
+    chat.words(["kormoran"])
+    ready = chat.prepare("Streść.")["prepared"]
+    talk = chat.server.chat.chats._open[chat.id]
+    let_everything_rest(talk, monkeypatch)
+    talk.prepared.sent += f" {gone}"
+    with pytest.raises(RuntimeError, match="leak"):
+        chat.events("send", prepared=ready)
+    assert fake.asked() == []
+
+
+def test_the_last_check_remembers_after_a_restart(chat, fake, start, monkeypatch):
+    chat.attach("a.txt", CONTRACT.encode())
+    chat.words(["50810112354"])
+    chat.words([])
+    chat.send("Streść.")
+    name = chat.id
+    chat.server.close()
+    again = Chat(start()).ready()
+    again.open(name)
+    ready = again.prepare("Dalej")["prepared"]
+    talk = again.server.chat.chats._open[name]
+    let_everything_rest(talk, monkeypatch)
+    talk.prepared.sent += " 50810112354"
+    with pytest.raises(RuntimeError, match="leak"):
+        again.events("send", prepared=ready)
+
+
+# ---------- What stands in a file already ----------
+
+
+def filled(kind, text):
+    """An invented file of that kind with `text` in it."""
+    import io
+
+    from docx import Document
+    from openpyxl import Workbook
+
+    made = io.BytesIO()
+    if kind == "docx":
+        document = Document()
+        document.add_paragraph(text)
+        document.save(made)
+        return made.getvalue()
+    if kind == "xlsx":
+        book = Workbook()
+        book.active.append([text])
+        book.save(made)
+        return made.getvalue()
+    if kind == "pdf":
+        return pdf_with_text(text)
+    return (json.dumps({"a": text}) if kind == "json" else text).encode()
+
+
+@pytest.mark.parametrize("kind", ["txt", "csv", "json", "docx", "xlsx", "pdf"])
+@pytest.mark.parametrize("first", ["message", "file"])
+def test_a_label_in_a_file_is_text_and_no_persons_name(chat, fake, kind, first):
+    body = filled(kind, "Pozwany: <OSOBA_1>. Powod: <OSOBA_2:nazwisko>. Anna Nowak.")
+    if first == "message":
+        chat.send("Jan Kowalski pyta.")
+        chat.attach(f"a.{kind}", body)
+    else:
+        chat.attach(f"a.{kind}", body)
+        chat.prepare("Jan Kowalski pyta.")
+    events = chat.send("Jan Kowalski pyta: kto jest pozwany?")
+    sent = last(fake)
+    assert "[OSOBA_1]" in sent
+    assert "[OSOBA_2:nazwisko]" in sent
+    assert "Pozwany: [OSOBA_1]" in final(events)
+    assert "Nowak" not in fake.everything()
+
+
+# ---------- Names of files ----------
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Nowak.txt", "Umowa Kowalski.txt", "kowalski_umowa.txt", "JanKowalski.TXT", "50810112354.txt"],
+)
+def test_the_name_of_a_file_never_leaves(chat, fake, name):
+    fake.reply = lambda said: "W plik 1.txt nic nie ma."
+    view = chat.attach(name, b"Nic tu nie ma.")["attached"][0]
+    assert (view["name"], view["label"]) == (name, "plik 1.txt")
+    events = chat.send("Co tu jest?")
+    chat.attach("drugi.csv", b"a,b")
+    chat.send("A tu?")
+    assert squeezed(name.rpartition(".")[0]) not in squeezed(fake.everything())
+    assert "[Załączony plik: plik 1.txt]" in fake.asked()[0]["messages"][-1]["content"]
+    assert "[Załączony plik: plik 2.csv]" in last(fake)
+    (file,) = events[0]["message"]["files"]
+    assert (file["name"], file["label"]) == (name, "plik 1.txt")
+    assert f"W {name} nic nie ma." in chat.chat("export", masked=False)["text"]
+    assert name not in chat.chat("export", masked=True)["text"]
+
+
+# ---------- Refused, and nothing lost ----------
+
+
+def test_a_chat_the_disk_did_not_delete_goes_on(chat, fake, monkeypatch):
+    chat.send("Raz")
+    monkeypatch.setattr(storage.History, "delete", lambda self, name: False)
+    with pytest.raises(RuntimeError, match="not_deleted"):
+        chat.job("chat/delete", id=chat.id)
+    assert [c["id"] for c in chat.job("chat/list")["chats"]] == [chat.id]
+    assert shown(chat.send("Dwa")) == "Rozumiem: Dwa"
+
+
+def test_a_refused_delete_does_not_stop_the_answer(chat, fake, monkeypatch):
+    fake.hold.clear()
+    thread, got = in_the_background(chat, "Raz")
+    wait_for(lambda: fake.asked())
+    monkeypatch.setattr(storage.History, "delete", lambda self, name: False)
+    with pytest.raises(RuntimeError, match="not_deleted"):
+        chat.job("chat/delete", id=chat.id)
+    fake.hold.set()
+    thread.join(10)
+    assert got[-1]["stop"] == "stop"
+
+
+@pytest.mark.parametrize("job", ["clear", "forgetEverything"])
+def test_a_refused_clear_keeps_what_this_window_has(chat, fake, start, job):
+    """A second window has the history open, so this one keeps its chats in memory alone."""
+    chat.send("Zapisane")
+    second = Chat(start()).ready()
+    assert second.job("chat/state")["history_state"] == "busy"
+    second.connect()
+    second.new().send("Tylko w pamięci")
+    with pytest.raises(RuntimeError, match="not_deleted"):
+        second.job(f"chat/{job}")
+    assert [c["title"] for c in second.job("chat/list")["chats"]] == ["Tylko w pamięci"]
+    assert shown(second.send("Dalej")) == "Rozumiem: Dalej"
+
+
+@pytest.mark.parametrize("change", ["provider", "model", "address"])
+def test_a_message_goes_only_where_the_person_was_told(chat, fake, change):
+    chat.connect("custom", KEY, fake.base)
+    chat.connect("openai")
+    chat.provider = "custom"
+    ready = chat.prepare("Jan Kowalski")["prepared"]
+    fields = {}
+    if change == "provider":
+        fields["provider"] = "openai"
+    elif change == "model":
+        fields["model"] = "model-b"
+    else:
+        chat.connect("custom", KEY, fake.base.replace("127.0.0.1", "localhost"))
+    with pytest.raises(RuntimeError, match="changed"):
+        chat.events("send", prepared=ready, **fields)
+    assert fake.asked() == []
+
+
+def test_the_search_waits_for_a_conversation_that_changes(chat):
+    chat.send("Jan Kowalski")
+    talk = chat.server.chat.chats._open[chat.id]
+    found = []
+    with talk.lock:
+        thread = threading.Thread(
+            target=lambda: found.append(chat.server.chat.chats.listed("rozumiem"))
+        )
+        thread.start()
+        thread.join(0.3)
+        assert thread.is_alive()
+    thread.join(10)
+    assert len(found[0]) == 1
+
+
+def test_an_answer_is_restored_with_the_labels_it_was_asked_with(chat, fake):
+    """Words may be hidden while it is written, which adds labels to the register."""
+    fake.delay = 0.005
+    fake.reply = lambda said: "<OSOBA_1> " * 300
+    thread, got = in_the_background(chat, "Jan Kowalski")
+    wait_for(lambda: fake.asked())
+    for number in range(25):
+        chat.words([f"slowo{number}"])
+    thread.join(30)
+    assert final(got) == "Jan Kowalski " * 300
+
+
+def test_a_piece_of_the_key_in_an_error_is_not_shown(chat, fake):
+    fake.status = 400
+    for piece in (KEY[:20], KEY[-9:], KEY[7:15], KEY.upper()[:14]):
+        fake.error = {"error": {"message": f"Bad key {piece}*** given"}}
+        said = chat.send("x")[1]["said"]
+        assert said.startswith("Bad key …"), said
+        assert not any(KEY[i : i + 6].lower() in said.lower() for i in range(len(KEY) - 5)), said
+
+
+def test_the_person_can_read_the_instructions_that_go_along(chat, fake):
+    plain = chat.send("Dwa razy dwa?")
+    labelled = chat.send("Jan Kowalski")
+    assert chat.chat("seen", message=plain[0]["message"]["id"])["instructions"] == ""
+    said = chat.chat("seen", message=labelled[0]["message"]["id"])["instructions"]
+    assert said == fake.asked()[1]["messages"][0]["content"]
+
+
+def test_a_chat_kept_before_the_findings_were_hides_everything_again(chat, fake):
+    from polanon_desktop.chat import Conversation
+
+    chat.words(hidden=["kormoran"])
+    chat.send("Hasło kormoran")
+    chat.words()
+    chats = chat.server.chat.chats
+    talk = chats._open[chat.id]
+    kept = talk.state()
+    for name in ("found", "uncovered"):
+        del kept[name]
+    assert kept["register"]["retired"]
+    chats._open[chat.id] = Conversation(talk.masker._engine, "pl", kept)
+    chat.send("Znowu kormoran")
+    assert "kormoran" not in last(fake)

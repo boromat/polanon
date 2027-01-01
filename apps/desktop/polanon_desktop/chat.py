@@ -4,11 +4,14 @@ A conversation has one register of labels from its first message to its last, so
 changes its value. What a person wrote and what the AI wrote are both kept masked, as they were
 sent and as they came, and the real text is put together only to be shown. With every message the
 whole conversation goes out again, masked, and what became known or was hidden since is covered in
-the older messages too. Right before it is sent, :func:`polanon.leaked_tokens` looks for every known
-value in it once more, and nothing is sent when it finds one.
+the older messages too. Right before it is sent, :func:`polanon_desktop.evidence.leaks` looks once
+more for every value that has to stay hidden, and nothing is sent when it finds one.
 
-Attached files are masked when they are added and deleted at once: only their masked text and their
-names stay.
+Attached files are read when they are added and deleted at once. Until the message is sent their
+text is held in memory, and masked from the start whenever the words or the labels change: nothing
+is ever put back into a text that was masked. After that only their masked text and their names
+stay. Their names are not sent at all, for a surname alone in one is seen by no rule: the AI gets
+"plik 1.txt".
 """
 
 from __future__ import annotations
@@ -36,12 +39,14 @@ from polanon import (
 from polanon.docs import MASKABLE_SUFFIXES, UnsupportedFileError, mask_file, masked_name
 from polanon.policy import LABEL_TO_ENTITY
 
+from polanon_desktop import evidence
 from polanon_desktop import provider as ai
 from polanon_desktop.masker import (
     TOKEN_NAME,
     TOO_MANY,
     Masker,
     Register,
+    folded,
     restored_segments,
     tokens_for,
     tokens_in,
@@ -68,6 +73,10 @@ _FILE_MARKS = {
     "pl": ("[Załączony plik: {}]", "[Koniec pliku]"),
     "en": ("[Attached file: {}]", "[End of file]"),
 }
+#: What the AI is told a file is called.
+_FILE_NAME = {"pl": "plik {}{}", "en": "file {}{}"}
+#: Reads the text out of a file as masking reads it, and finds nothing in it.
+_READER = Anonymizer([])
 
 
 class ChatError(Exception):
@@ -83,12 +92,13 @@ class ChatError(Exception):
 
 @dataclass
 class Attached:
-    """A file added to the message that is being written, already masked."""
+    """A file added to the message that is being written."""
 
     id: str
     name: str
+    #: What the AI is told it is called.
     label: str = ""
-    masked: str = ""
+    text: evidence.Text = field(default_factory=lambda: evidence.Text(""))
     error: str = ""
 
     def view(self) -> dict[str, Any]:
@@ -97,8 +107,8 @@ class Attached:
             "id": self.id,
             "name": self.name,
             "label": self.label,
-            "count": len(tokens_in(self.masked)),
-            "chars": len(self.masked),
+            "count": len(tokens_in(self.text.masked)),
+            "chars": len(self.text.masked),
             "error": self.error,
         }
 
@@ -133,6 +143,9 @@ class _Prepared:
     sent: str
     files: list[dict[str, Any]]
     count: int
+    found: evidence.Found
+    #: Who it is for, as the person was shown: the provider, its address and the model.
+    to: tuple[str, str, str]
 
 
 class Conversation:
@@ -152,10 +165,17 @@ class Conversation:
         self.messages = [Message(**message) for message in given.get("messages", [])]
         register = Register.from_saved(given["register"]) if saved else None
         self.masker = Masker(engine, given.get("hidden", ()), given.get("kept", ()), register)
+        #: What PolAnon found by itself in all that was sent, and the words taken off the list.
+        self.found: evidence.Found = dict(given.get("found", {}))
+        if saved and "found" not in given:
+            # Written before that was kept: nobody can say what may rest, so nothing does.
+            self.masker.register.retire_none()
+        self.uncovered: set[str] = set(given.get("uncovered", ()))
         self.attached: list[Attached] = []
         self.prepared: _Prepared | None = None
         self.call: ai.Call | None = None
         self.deleted = False
+        self._pin()
 
     def head(self) -> dict[str, Any]:
         """What the list of conversations shows."""
@@ -171,6 +191,8 @@ class Conversation:
             "register": self.masker.register.saved(),
             "hidden": self.masker.hidden,
             "kept": self.masker.kept,
+            "found": self.found,
+            "uncovered": sorted(self.uncovered),
         }
 
     # ---------- Shown ----------
@@ -202,7 +224,7 @@ class Conversation:
     def table(self) -> list[dict[str, str]]:
         """The labels that were sent, or are about to be, with their values."""
         texts = [message.again or message.sent for message in self.messages]
-        texts += [part for file in self.attached for part in (file.masked, file.label)]
+        texts += [file.text.masked for file in self.attached]
         if self.prepared is not None:
             texts.append(self.prepared.sent)
         used = {token for text in texts for token in tokens_in(text)}
@@ -212,10 +234,15 @@ class Conversation:
             if token in used and value != token
         ]
 
+    def still(self) -> list[str]:
+        """The words the person uncovered that stay hidden, for they surely name a person here."""
+        found = self._all_found()
+        return [w for w in self.masker.kept if any(Allowlist([w]).allows(v) for v in found)]
+
     # ---------- Files ----------
 
     def attach(self, name: str, upload: Path, *, ocr: bool) -> None:
-        """Mask the file written at `upload`, keep its masked text, and delete it.
+        """Read the file written at `upload`, mask its text, and delete it.
 
         Raises:
             ChatError: when the message has as many files as it may.
@@ -234,22 +261,23 @@ class Conversation:
                 else:
                     folder.mkdir()
                     source = upload.replace(folder / f"source{suffix}")
-                    self._mask_file(file, source, folder / masked_name(f"masked{suffix}"), ocr)
-                    file.label = self.masker.mask_name(Path(shown).stem) + suffix
+                    self._read_file(file, source, folder / masked_name(f"masked{suffix}"), ocr)
                 self.attached.append(file)
+                self._name_files()
                 self.prepared = None
         finally:
             upload.unlink(missing_ok=True)
             shutil.rmtree(folder, ignore_errors=True)
 
-    def _mask_file(self, file: Attached, source: Path, target: Path, ocr: bool) -> None:
+    def _read_file(self, file: Attached, source: Path, target: Path, ocr: bool) -> None:
         try:
             if has_too_much_text(source, ocr=ocr):
                 file.error = "too_much_text"
                 return
-            file.masked = self.masker.with_register(
-                lambda mapping: mask_file(source, target, self.masker.anonymizer, mapping)
-            ).anonymized
+            held = mask_file(source, target, _READER).original
+            file.text = evidence.Text(_without_labels(held))
+            self._mask(file.text)
+            self._pin()
         except UnsupportedFileError as exc:
             file.error = exc.reason
         except Exception as exc:
@@ -257,11 +285,23 @@ class Conversation:
             logger.warning("a file could not be masked (%s)", type(exc).__name__)
             file.error = "failed"
 
+    def _good_files(self) -> list[Attached]:
+        return [file for file in self.attached if not file.error]
+
+    def _name_files(self) -> None:
+        """Number the files through the whole conversation: a real name may be a person's."""
+        before = sum(len(message.files) for message in self.messages)
+        for number, file in enumerate(self._good_files(), before + 1):
+            suffix = Path(file.name).suffix.lower()
+            file.label = _FILE_NAME[self._language].format(number, suffix)
+
     def detach(self, file_id: str) -> None:
         """Leave a file out of the message. Its labels stay as they are."""
         with self.lock:
             self.attached = [file for file in self.attached if file.id != file_id]
+            self._name_files()
             self.prepared = None
+            self._pin()
 
     # ---------- Masking ----------
 
@@ -271,8 +311,55 @@ class Conversation:
         if self.call is not None:
             raise ChatError(409, "busy")
 
-    def prepare(self, text: str) -> _Prepared:
-        """Mask a message and its files, as they would be sent.
+    def _all_found(self) -> evidence.Found:
+        """What PolAnon found by itself in all that was sent or is about to be."""
+        found = dict(self.found)
+        for file in self._good_files():
+            found |= file.text.found
+        if self.prepared is not None:
+            found |= self.prepared.found
+        return found
+
+    def _pin(self, *more: evidence.Text) -> None:
+        """Keep the labels in use whose values PolAnon found, whatever the person uncovered."""
+        found = self._all_found()
+        for text in more:
+            found |= text.found
+        register = self.masker.register
+        register.pin(
+            token
+            for token, value in register.may_rest(self.masker.allowed).items()
+            if evidence.names(found, value)
+        )
+
+    def _mask(self, text: evidence.Text) -> None:
+        """Mask a text from the start, with the words and the labels as they are now."""
+        text.masked = self.masker.mask(text.original)
+        text.found = evidence.found_in(self.masker, text.original, text.masked)
+        text.seen = (self.masker.words, self.masker.register.version)
+
+    def _is_stale(self, text: evidence.Text) -> bool:
+        """Whether the words changed since a text was masked, or a value in it became known."""
+        now = (self.masker.words, self.masker.register.version)
+        if text.seen == now:
+            return False
+        if text.seen[0] != now[0] or self.masker.cover(text.masked) != text.masked:
+            return True
+        text.seen = now
+        return False
+
+    def _settle(self, texts: list[evidence.Text]) -> None:
+        """Mask the texts until none of them holds what another one gave away."""
+        for _ in range(_SETTLING_PASSES):
+            stale = [text for text in texts if self._is_stale(text)]
+            for text in stale:
+                self._mask(text)
+            self._pin(*texts)
+            if not stale:
+                return
+
+    def prepare(self, text: str, to: ai.Connection, model: str) -> _Prepared:
+        """Mask a message and its files, as they would be sent to that model.
 
         Raises:
             ChatError: for a message that is empty or too long, while an answer is being written,
@@ -284,13 +371,14 @@ class Conversation:
             self._check_idle()
             if len(text) > MAX_TEXT_CHARS:
                 raise ChatError(413, "text_too_long")
-            good = [file for file in self.attached if not file.error]
+            good = self._good_files()
             if not text.strip() and not good:
                 raise ChatError(400, "empty")
             # A label the person typed is their text, not the person behind that label.
-            typed = _TYPED_TOKEN.sub(lambda match: f"[{match[0][1:-1]}]", text)
+            typed = evidence.Text(_without_labels(text))
+            self.prepared = None
             try:
-                sent = self._settled(self.masker.mask(typed), good)
+                sent = self._put_together(typed, good)
             except ChatError:
                 raise
             except Exception as exc:
@@ -302,44 +390,59 @@ class Conversation:
                 sent=sent,
                 files=[file.view() for file in good],
                 count=len(tokens_in(sent)),
+                found=typed.found,
+                to=_destination(to, model),
             )
+            self._pin()
             return self.prepared
 
-    def _settled(self, masked: str, files: list[Attached]) -> str:
+    def _put_together(self, typed: evidence.Text, files: list[Attached]) -> str:
         """The message with its files in it, each without the values the others gave away."""
-        resting = {
-            token: value
-            for token, value in self.masker.register.values.items()
-            if self.masker.active().get(token) == token and value != token
-        }
-        for file in files:  # a word the person uncovered since the file was added
-            file.masked = Anonymizer.restore(file.masked, resting)
-            file.label = Anonymizer.restore(file.label, resting)
+        texts = [typed, *(file.text for file in files)]
         opening, closing = _FILE_MARKS[self._language]
         whole = ""
         for _ in range(_SETTLING_PASSES):
+            self._settle(texts)
+            parts = [typed.masked] if typed.masked.strip() else []
             for file in files:
-                file.masked = self.masker.cover(file.masked)
-                file.label = self.masker.cover(file.label)
-            parts = [masked] if masked.strip() else []
-            for file in files:
-                parts.append(f"{opening.format(file.label)}\n{file.masked}\n{closing}")
+                parts.append(f"{opening.format(file.label)}\n{file.text.masked}\n{closing}")
             before, whole = whole, self.masker.cover("\n\n".join(parts))
-            if whole == before:
+            if whole == before and not self._give_labels(whole, texts):
                 break
         return whole
 
-    def _outgoing(self, messages: list[Message]) -> list[dict[str, str]]:
+    def _give_labels(self, whole: str, texts: list[evidence.Text]) -> bool:
+        """Give a label to each value PolAnon found that has none and would go out as it is.
+
+        It has one under another form, as a rule. Here the last check would only refuse to send.
+        """
+        found = self._all_found()
+        for text in texts:
+            found |= text.found
+        wanted = evidence.as_mapping(found)
+        sent = [self.masker.cover(message.sent) for message in self.messages]
+        bare = leaked_tokens([*sent, whole], wanted)
+        known = {folded(value) for value in self.masker.active().values()}
+        new = [wanted[token] for token in bare if folded(wanted[token]) not in known]
+        for value in new:
+            self.masker.register.add(found[value], value)
+        return bool(new)
+
+    def _outgoing(
+        self, messages: list[Message], found: evidence.Found | None = None
+    ) -> list[dict[str, str]]:
         """The messages as the AI gets them now, checked once more.
 
         Raises:
             ChatError: when a value that should be masked is in them. Nothing may be sent then.
         """
+        every = {**self._all_found(), **(found or {})}
         try:
             # Twice: covering a later message can give a label to a value an earlier one holds.
             texts = [self.masker.cover(message.sent) for message in messages]
             texts = [self.masker.cover(text) for text in texts]
-            leaked = leaked_tokens(texts, self.masker.active())
+            known = evidence.still_known(self.masker, every, self.uncovered)
+            leaked = evidence.leaks(texts, known, every)
         except MaskingUnavailableError:
             leaked = ["?"]
         if leaked:
@@ -367,10 +470,14 @@ class Conversation:
         with self.lock:
             masker = self.masker
             wanted = [word for word in cleaned(hidden) if usable(word)]
-            masker.retire_words(word for word in masker.hidden if word not in wanted[:MAX_TERMS])
+            gone = [word for word in masker.hidden if word not in wanted[:MAX_TERMS]]
+            masker.retire_words(gone)
             masker.set_words(wanted[:MAX_TERMS], masker.kept)
+            self.uncovered |= {folded(word) for word in gone}
+            self.uncovered -= {folded(word) for word in masker.hidden}
             asked = cleaned(kept)
             left = [w for w in masker.kept if w in asked and not masker.is_hidden_by_hand(w)]
+            before = list(left)
             refused = []
             for word in asked:
                 if word in left:
@@ -380,18 +487,27 @@ class Conversation:
                     refused.append({"word": word, "reason": why})
                 else:
                     left.append(word)
-            masker.set_words(masker.hidden, left)
             self.prepared = None
+            if left != masker.kept:
+                masker.set_words(masker.hidden, left)
+            new = [word for word in left if word not in before]
+            if new:
+                # No text so far is sure that they name a person: that was asked just now.
+                self.found = evidence.without(self.found, new)
+                for file in self.attached:
+                    file.text.found = evidence.without(file.text.found, new)
+            self._pin()
+            self._settle([file.text for file in self._good_files()])
             return {"refused": refused, "dropped": wanted[MAX_TERMS:]}
 
     def _refusal(self, word: str, kept: list[str]) -> str:
         """Why `word` stays hidden. Only the texts it is in are read again: all would take long."""
         tokens = tokens_for(Allowlist([word]), self.masker.register.values)
         texts = [message.sent for message in self.messages if message.role == "user"]
-        texts += [file.masked for file in self.attached]
         if self.prepared is not None:
             texts.append(self.prepared.sent)
         real = [(text, self.real(text)) for text in dict.fromkeys(texts)]
+        real += [(file.text.masked, file.text.original) for file in self._good_files()]
         holding = [
             whole
             for text, whole in real
@@ -433,7 +549,8 @@ class Chats:
     def _holds(self, name: str, wanted: str) -> bool:
         chat = self._open.get(name)
         if chat is not None:
-            messages = [(m.text or chat.real(m.sent)) for m in list(chat.messages)]
+            with chat.lock:
+                messages = [(m.text or chat.real(m.sent)) for m in chat.messages]
         else:
             body = self.history.body(name)
             if body is None:
@@ -492,13 +609,13 @@ class Chats:
             ChatError: when the disk refused; it stays on the list.
         """
         with self._lock:
+            if name in self._heads and not self.history.delete(name):
+                raise ChatError(500, "not_deleted")
             chat = self._open.get(name)
             if chat is not None:
                 chat.deleted = True
                 if chat.call is not None:
                     chat.call.cancel()
-            if name in self._heads and not self.history.delete(name):
-                raise ChatError(500, "not_deleted")
             self._heads.pop(name, None)
             self._open.pop(name, None)
 
@@ -506,13 +623,13 @@ class Chats:
         """Delete every conversation, and the key the history was encrypted with.
 
         Raises:
-            ChatError: when the disk or the credential store refused.
+            ChatError: when the disk or the credential store refused. Every chat stays then.
         """
         with self._lock:
-            self.stop_all(deleted=True)
-            self._open.clear()
             if not self.history.clear():
                 raise ChatError(500, "not_deleted")
+            self.stop_all(deleted=True)
+            self._open.clear()
             self._heads.clear()
 
     def stop_all(self, *, deleted: bool = False) -> None:
@@ -557,6 +674,8 @@ class Chats:
                 ready.id.encode(), prepared.encode("utf-8", "replace")
             ):
                 raise ChatError(409, "changed")
+            if ready.to != _destination(to, model):
+                raise ChatError(409, "changed")
             message = Message(
                 id=_next_id(chat),
                 role="user",
@@ -567,7 +686,8 @@ class Chats:
                 to=to.at.origin,
                 model=model,
             )
-            turns = chat._outgoing([*chat.messages, message])
+            turns = chat._outgoing([*chat.messages, message], ready.found)
+            chat.found = chat._all_found()
             chat.messages.append(message)
             chat.prepared = None
             chat.attached = []
@@ -620,7 +740,8 @@ class Chats:
         """Yield what the page draws. However it ends, what came is kept and the chat is free."""
         labelled = any(TOKEN_NAME.search(turn["content"]) for turn in turns)
         instructions = token_instructions(self.language) if labelled else ""
-        restoring = _Restoring(chat.masker.register.values)
+        with chat.lock:  # words hidden while it is written add labels
+            restoring = _Restoring(dict(chat.masker.register.values))
         raw: list[str] = []
         end, problem = "cut", None
         finished = False
@@ -699,13 +820,14 @@ class Chats:
         you, model = ("Ty", "AI") if self.language == "pl" else ("You", "AI")
         with chat.lock:
             lines = [] if masked else [f"# {chat.title}", ""]
+            names = {f["label"]: f["name"] for m in chat.messages for f in m.files}
             for message in chat.messages:
                 when = time.strftime("%Y-%m-%d %H:%M", time.localtime(message.at))
                 lines += [f"## {you if message.role == 'user' else model}, {when}", ""]
                 if masked:
                     lines += [chat.masker.cover(message.sent), ""]
                     continue
-                lines += [message.text or chat.real(message.sent), ""]
+                lines += [message.text or _with_names(chat.real(message.sent), names), ""]
                 lines += [f"- {file['name']}" for file in message.files]
                 lines += [""] if message.files else []
             return "\n".join(lines)
@@ -734,6 +856,25 @@ class _Restoring:
 
     def _pieces(self, text: str) -> list[list[str | None]]:
         return [piece for piece in restored_segments(text, self._values) if piece[0]]
+
+
+def _without_labels(text: str) -> str:
+    """A text in which nothing reads as a label: one that was there is no person's in this chat."""
+    return _TYPED_TOKEN.sub(lambda match: f"[{match[0][1:-1]}]", text)
+
+
+def _destination(to: ai.Connection, model: str) -> tuple[str, str, str]:
+    return to.provider.id, to.at.text, model
+
+
+def _with_names(text: str, names: dict[str, str]) -> str:
+    """An answer with the real names of the files in place of those the AI was told."""
+    if not names:
+        return text
+    told = "|".join(re.escape(label) for label in names)
+    real = {label.casefold(): name for label, name in names.items()}
+    pattern = re.compile(rf"(?<!\w)(?:{told})(?!\w)", re.IGNORECASE)
+    return pattern.sub(lambda match: real[match[0].casefold()], text)
 
 
 def _next_id(chat: Conversation) -> int:

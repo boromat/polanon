@@ -59,6 +59,8 @@ class Register:
         """Start with no labels."""
         self.values: dict[str, str] = {}
         self._retired: set[str] = set()
+        #: Labels that never rest, for the engine found their values by itself.
+        self.pinned: set[str] = set()
         #: Goes up with each change of what is masked.
         self.version = 0
 
@@ -91,7 +93,7 @@ class Register:
 
     def _resting(self, token: str, value: str, allowed: Allowlist | None, back: set[str]) -> bool:
         base = _base(token)
-        if token in back or base in back:
+        if token in back or base in back or base in self.pinned:
             return False
         if token in self._retired or base in self._retired:
             return True
@@ -102,7 +104,7 @@ class Register:
     def known_again(self, mapping: dict[str, str], given: dict[str, str]) -> set[str]:
         """The resting labels whose values masking just found again and gave new ones."""
         fresh = {
-            (_label(token), _folded(value))
+            (_label(token), folded(value))
             for token, value in mapping.items()
             if token not in given and value != token
         }
@@ -112,7 +114,7 @@ class Register:
             if ":" not in token
             and given[token] == token
             and value != token
-            and (_label(token), _folded(value)) in fresh
+            and (_label(token), folded(value)) in fresh
         }
 
     def take(self, mapping: dict[str, str], back: Iterable[str]) -> None:
@@ -124,12 +126,44 @@ class Register:
         if returned or added:
             self.version += 1
 
+    def pin(self, tokens: Iterable[str]) -> None:
+        """Let exactly these labels never rest."""
+        pinned = set(tokens)
+        if pinned != self.pinned:
+            self.pinned = pinned
+            self.version += 1
+
+    def add(self, label: str, value: str) -> None:
+        """Give a value a label of its own."""
+        taken = [
+            int(token[1:-1].rpartition("_")[2])
+            for token in self.values
+            if ":" not in token and _label(token) == label
+        ]
+        self.values[f"<{label}_{max(taken, default=0) + 1}>"] = value
+        self.version += 1
+
+    def may_rest(self, allowed: Allowlist | None) -> dict[str, str]:
+        """The labels that would rest if none were pinned, with their values."""
+        return {
+            token: value
+            for token, value in self.values.items()
+            if ":" not in token
+            and value != token
+            and (token in self._retired or (allowed is not None and allowed.allows(value)))
+        }
+
     def retire(self, tokens: Iterable[str]) -> None:
         """Stop masking the values of these labels, unless masking finds them by itself."""
         given = {token for token in tokens if token in self.values} - self._retired
         if given:
             self._retired |= given
             self.version += 1
+
+    def retire_none(self) -> None:
+        """Mask the value of every label again."""
+        self._retired.clear()
+        self.version += 1
 
 
 class Masker:
@@ -145,14 +179,19 @@ class Masker:
         """Start with an empty register, or go on with an earlier one."""
         self._engine = engine
         self.register = Register() if register is None else register
+        #: Goes up with each change of the words.
+        self.words = 0
         self.set_words(hidden, kept)
 
     def set_words(self, hidden: Iterable[str], kept: Iterable[str]) -> None:
         """Replace the words to hide and those to leave. Their labels stay their own."""
         self.hidden, self.kept = list(hidden), list(kept)
+        self.words += 1
         self.allowed = Allowlist(self.kept) if self.kept else None
         self.anonymizer = self._engine.anonymizer(self.hidden, self.kept)
         self._for_names = self._engine.anonymizer(self.hidden, self.kept, with_ner=False)
+        #: The engine without the words the person hides.
+        self.alone = self._engine.anonymizer((), self.kept)
         self._by_hand = Anonymizer([DenylistGuard(self.hidden)]) if self.hidden else None
 
     def active(self) -> dict[str, str]:
@@ -205,10 +244,14 @@ class Masker:
 
     def retire_words(self, words: Iterable[str]) -> None:
         """Let the labels of words taken off the list rest, unless the engine finds them itself."""
-        gone = {_folded(word) for word in words}
+        gone = {folded(word) for word in words}
         self.register.retire(
-            [t for t, value in self.register.values.items() if _folded(value) in gone]
+            [t for t, value in self.register.values.items() if folded(value) in gone]
         )
+
+    def hides_by_hand(self, text: str) -> bool:
+        """Whether a word of the person's own list is in `text`."""
+        return self._by_hand is not None and bool(self._by_hand.anonymize_sync(text).mapping)
 
     def is_hidden_by_hand(self, word: str) -> bool:
         """Whether the person's own list hides `word`."""
@@ -297,7 +340,8 @@ def _label(token: str) -> str:
     return token[1:].rpartition("_")[0]
 
 
-def _folded(value: str) -> str:
+def folded(value: str) -> str:
+    """A value for comparing: without regard to case and to how many spaces are in it."""
     return " ".join(value.split()).casefold()
 
 

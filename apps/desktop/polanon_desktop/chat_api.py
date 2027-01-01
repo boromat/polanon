@@ -14,9 +14,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from polanon import token_instructions
+
 from polanon_desktop import provider as ai
 from polanon_desktop.accounts import Accounts
 from polanon_desktop.chat import ChatError, Chats, Conversation
+from polanon_desktop.masker import tokens_in
 from polanon_desktop.session import Engine
 from polanon_desktop.storage import History, Settings, remove_folder
 from polanon_desktop.vault import Vault
@@ -101,12 +104,14 @@ class ChatApi:
     @staticmethod
     def _working(chat: Conversation) -> dict[str, Any]:
         """What changes while a message is written: its files, the words and the labels."""
-        return {
-            "attached": [file.view() for file in chat.attached],
-            "hidden": list(chat.masker.hidden),
-            "kept": list(chat.masker.kept),
-            "table": chat.table(),
-        }
+        with chat.lock:
+            return {
+                "attached": [file.view() for file in chat.attached],
+                "hidden": list(chat.masker.hidden),
+                "kept": list(chat.masker.kept),
+                "still": chat.still(),
+                "table": chat.table(),
+            }
 
     # ---------- Settings ----------
 
@@ -224,12 +229,20 @@ class ChatApi:
         return {"text": self.chats.export(name, self._engine(), masked=masked)}
 
     def _seen(self, body: Body) -> dict[str, Any]:
-        """Exactly what the AI got, or wrote, in one message."""
+        """What the AI got, or wrote, in one message, and the instructions that went along."""
         _, chat = self._chat(body)
         with chat.lock:
+            labelled = False
             for message in chat.messages:
+                labelled = labelled or bool(tokens_in(message.sent))
                 if message.id == body.get("message"):
-                    return {"sent": message.sent, "again": message.again}
+                    told = labelled and message.role == "user"
+                    instructions = token_instructions(self.chats.language) if told else ""
+                    return {
+                        "sent": message.sent,
+                        "again": message.again,
+                        "instructions": instructions,
+                    }
         raise ChatError(404, "no_message")
 
     def attach(self, name: str, file_name: str, upload: Path) -> dict[str, Any]:
@@ -259,7 +272,7 @@ class ChatApi:
         _, chat = self._chat(body)
         to, _ = self._destination(body)
         with chat.lock:
-            ready = chat.prepare(text)
+            ready = chat.prepare(text, to, self._word(body, "model"))
             first = ready.count > 0 and not chat.reviewed
             return {
                 **self._working(chat),
