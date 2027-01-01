@@ -1,15 +1,20 @@
-"""Counts the connections this program makes to other computers, for the page to show. It is zero.
+"""Lets the program connect to the AI a person set up, and to no other computer.
 
 Python tells an audit hook of every socket that connects or sends, and of every name or address that
-is looked up, whatever package does it, so this is a measurement and not a promise. It sees what
-goes through Python's own sockets. A compiled library that opened one by itself, and the system's
-web view, are outside it; the page counts the requests of the browser it runs in.
+is looked up, whatever package does it. This hook refuses all of them but those to this computer and
+the one :func:`expected` names, and counts what it refused for the page to show, so it is a
+measurement and not a promise. It sees what goes through Python's own sockets. A compiled library
+that opened one by itself, and the system's web view, are outside it; the page counts the requests
+of the browser it runs in.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 #: The events of Python's socket module, and which of their arguments is the address or the name.
@@ -24,6 +29,8 @@ _WATCHED = {
     "socket.getnameinfo": 0,
 }
 _state = {"count": 0, "watching": 0}
+#: The host and port this thread may connect to at the moment.
+_allowed = threading.local()
 
 
 def _is_here(address: Any) -> bool:
@@ -41,19 +48,41 @@ def _is_here(address: Any) -> bool:
         return False
 
 
+def _is_expected(event: str, address: Any) -> bool:
+    wanted = getattr(_allowed, "place", None)
+    if wanted is None:
+        return False
+    if event == "socket.getaddrinfo":
+        return bool(address == wanted[0])
+    # The address the name was just looked up as: the port is what can still be compared.
+    return event == "socket.connect" and isinstance(address, tuple) and address[1] == wanted[1]
+
+
 def _hook(event: str, arguments: tuple[Any, ...]) -> None:
     place = _WATCHED.get(event)
-    if place is not None and not _is_here(arguments[place]):
-        _state["count"] += 1
+    if place is None or _is_here(arguments[place]) or _is_expected(event, arguments[place]):
+        return
+    _state["count"] += 1
+    raise PermissionError("PolAnon connects to no other computer than the AI you set up")
+
+
+@contextmanager
+def expected(host: str, port: int) -> Iterator[None]:
+    """Let this thread look up `host` and connect to `port` of it."""
+    _allowed.place = (host, port)
+    try:
+        yield
+    finally:
+        _allowed.place = None
 
 
 def watch() -> None:
-    """Start counting. Python has no way to take an audit hook back, so it is added once."""
+    """Start refusing and counting. Python cannot take an audit hook back, so it is added once."""
     if not _state["watching"]:
         _state["watching"] = 1
         sys.addaudithook(_hook)
 
 
 def count() -> int:
-    """How many times the program has turned to another computer since :func:`watch`."""
+    """How many times the program has tried to reach a computer it should not."""
     return _state["count"]
