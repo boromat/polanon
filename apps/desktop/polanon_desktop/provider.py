@@ -280,6 +280,10 @@ def _open(
         client.close()
 
 
+#: No longer piece of a key than this is shown with a provider's message.
+_KEY_PIECE = 6
+
+
 def _refused(answer: http.client.HTTPResponse, key: str) -> ProviderError:
     """The word for a status that is not 200, and what the provider wrote with it."""
     status = answer.status
@@ -306,9 +310,29 @@ def _said(value: Any, key: str) -> str:
     said = error.get("message") if isinstance(error, dict) else error
     if not isinstance(said, str):
         return ""
-    if key:
-        said = said.replace(key, "…")
-    return " ".join("".join(c if c.isprintable() else " " for c in said).split())[:300]
+    said = " ".join("".join(c if c.isprintable() else " " for c in said[:5000]).split())
+    return _without_key(said, key)[:300]
+
+
+def _without_key(said: str, key: str) -> str:
+    """A text without the key and without any longer piece of it, which a provider may quote."""
+    width = min(_KEY_PIECE, len(key))
+    if not width:
+        return said
+    # Only letters of ASCII are folded, so that every place stays where it is.
+    low = key.lower()
+    text = "".join(c.lower() if c.isascii() else c for c in said)
+    pieces = {low[i : i + width] for i in range(len(low) - width + 1)}
+    hidden = {
+        place
+        for start in range(len(text) - width + 1)
+        if text[start : start + width] in pieces
+        for place in range(start, start + width)
+    }
+    return "".join(
+        "" if i in hidden and i - 1 in hidden else "…" if i in hidden else c
+        for i, c in enumerate(said)
+    )
 
 
 # ---------- Models ----------
