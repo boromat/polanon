@@ -7,6 +7,7 @@ import errno
 import os
 import stat
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 #: Why no file can be made beside the one to write, or take its place, though that one can be
@@ -72,12 +73,23 @@ def write_whole(path: str | os.PathLike[str], data: bytes) -> None:
     one, never half of either. Its name is short, whatever that of `path`: with a few characters
     added, a name as long as the disk takes is one it refuses.
     """
+    write_whole_with(path, lambda beside: beside.write_bytes(data))
+
+
+def write_whole_with(
+    path: str | os.PathLike[str], write: Callable[[Path], object], *, suffix: str = ""
+) -> None:
+    """Have `write` write a file, and put it at `path` as :func:`write_whole` does.
+
+    `write` gets the path of an empty file beside `path`, its owner's alone, and writes over it:
+    for a library that writes an Office file only to a path. `suffix` ends that file's name.
+    """
     path = Path(path)
-    descriptor, temporary = tempfile.mkstemp(prefix=".polanon.", dir=path.parent)
+    descriptor, temporary = tempfile.mkstemp(prefix=".polanon.", suffix=suffix, dir=path.parent)
     try:
-        with open(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
+        os.close(descriptor)
+        write(Path(temporary))
+        with open(temporary, "r+b") as handle:
             os.fsync(handle.fileno())
         os.replace(temporary, path)
     except BaseException:

@@ -115,6 +115,7 @@ class Book:
         macros: whether the file holds macros, controls or a ribbon, which the copy does not.
         shapes: whether it holds shapes or text boxes, which the copy does not.
         filled: each cell an array formula fills beside its own, with the cell of the formula.
+        copy: what the log calls the file written from it.
     """
 
     workbook: Any
@@ -126,6 +127,7 @@ class Book:
     macros: bool = False
     shapes: bool = False
     filled: dict[_Place, _Place] = field(default_factory=dict)
+    copy: str = "masked copy"
 
     def set(self, cell: Any, value: Any, data_type: str | None = None) -> None:
         """Put masked text in a cell, as text unless it held a formula."""
@@ -203,11 +205,16 @@ def _filled(workbook: Any) -> dict[_Place, _Place]:
     return filled
 
 
-def segments(book: Book) -> list[Segment]:
+def segments(book: Book, *, restoring: bool = False) -> list[Segment]:
     """Every text of the workbook, sheet by sheet, row by row; then comments, links, properties.
 
     Collecting them also clears the authors of comments and of the file, drops the copies of
     cells that charts keep, and leaves pivot tables out.
+
+    Args:
+        book: the workbook.
+        restoring: it is a masked copy that gets its originals back: nothing is cleared or left
+            out, and a formula gives the texts in its quotes as they stand, not what they make.
 
     Raises:
         TooMuchError: when the cells come to more text than is masked, as when many of them point
@@ -218,15 +225,18 @@ def segments(book: Book) -> list[Segment]:
     extras: list[Segment] = []
     # In a workbook with birth dates a number of days in a formula may be one of them.
     dated = any(_aligned(getattr(sheet, "_cells", {})) for sheet in workbook.worksheets)
-    formula = partial(_formula, epoch=workbook.epoch if dated else None)
+    formula: _Formula = partial(_formula, epoch=workbook.epoch if dated else None)
+    if restoring:
+        formula = _quoted_texts
     for sheet in workbook.worksheets:
         cells = getattr(sheet, "_cells", None)
         if cells is not None:
-            _rows(book, cells, found, extras, formula)
+            _rows(book, cells, found, extras, formula, clear=not restoring)
             extras.extend(_headers_and_footers(sheet))
-            if hasattr(sheet, "_pivots"):
+            if hasattr(sheet, "_pivots") and not restoring:
                 sheet._pivots = []
-    _leave_out(workbook)
+    if not restoring:
+        _leave_out(workbook)
     book.places = Places(formula)
     book.places.walk(workbook)
     book.places.unresolved(_codes(book), _known_names(book))
@@ -255,10 +265,12 @@ def save(book: Book, target: Path) -> None:
     _within_limits(workbook)
     if book.shapes:
         logger.warning(
-            "the masked copy of the workbook is written without its shapes and text boxes"
+            "the %s of the workbook is written without its shapes and text boxes", book.copy
         )
     if book.macros:
-        logger.warning("the masked copy of the workbook is written without its macros and controls")
+        logger.warning(
+            "the %s of the workbook is written without its macros and controls", book.copy
+        )
     macro_enabled = target.suffix.lower() == ".xlsm"
     if parts or emptied:
         # A result kept, or left out, is worked out anew by Excel as soon as it opens the copy.
@@ -603,6 +615,8 @@ def _rows(
     found: list[Segment],
     extras: list[Segment],
     formula: _Formula,
+    *,
+    clear: bool,
 ) -> None:
     """The cells of a sheet, row by row, and their comments and links into `extras`.
 
@@ -621,7 +635,7 @@ def _rows(
         row_segments: list[Segment] = []
         position = 0
         for index, cell in enumerate(row):
-            extras.extend(_cell_extras(cell, formula))
+            extras.extend(_cell_extras(cell, formula, clear=clear))
             whole = boxed.get(index)
             texts = list(_cell(book, cell, labels, formula)) if index not in boxed else []
             if whole is not None:
@@ -832,6 +846,24 @@ def _formula(
             yield segment
 
 
+def _quoted_texts(formula: str, write: Callable[[str], None]) -> Iterator[Segment]:
+    """The texts in a formula's quotes, each on its own, whatever the code makes of them."""
+    pieces: list[str] = []
+    cursor = 0
+    for match in _IN_FORMULA.finditer(formula):
+        if match["text"] is None:
+            continue
+        pieces.extend((formula[cursor : match.start()], match[0]))
+        cursor = match.end()
+
+        def put(new: str, index: int = len(pieces) - 1, pieces: list[str] = pieces) -> None:
+            pieces[index] = '"' + new.replace('"', '""') + '"'
+            write("".join(pieces))
+
+        yield single(match["text"].replace('""', '"'), put, "\t")
+    pieces.append(formula[cursor:])
+
+
 #: A piece of a number as long as an identifier is one of its own: "601234567"&"50810112354".
 _WHOLE_NUMBER = 9
 #: The letters and digits of a Polish account number with its country.
@@ -956,11 +988,11 @@ def _in_formula(match: re.Match[str], epoch: datetime.datetime | None) -> str | 
     return None
 
 
-def _cell_extras(cell: Any, formula: _Formula) -> Iterator[Segment]:
-    """A cell's comment and link, read after the sheets; the comment's author is cleared."""
+def _cell_extras(cell: Any, formula: _Formula, *, clear: bool) -> Iterator[Segment]:
+    """A cell's comment and link, read after the sheets; `clear` the comment's author."""
     comment = getattr(cell, "comment", None)
     if comment is not None:
-        if comment.author:
+        if comment.author and clear:
             comment.author = ""
         if comment.text and comment.text.strip():
             yield single(comment.text, _attribute(comment, "text"))
@@ -969,7 +1001,9 @@ def _cell_extras(cell: Any, formula: _Formula) -> Iterator[Segment]:
         for name in ("target", "tooltip", "display"):
             value = getattr(link, name, None)
             if isinstance(value, str) and value.strip():
-                yield single(value, _link_part(link, name))
+                part = single(value, _link_part(link, name))
+                part.address = name == "target"
+                yield part
         if link.location and "!" in link.location:
             # A place in the workbook, 'Jan Kowalski'!A1: its sheet is renamed as in a formula.
             yield from formula(link.location, _attribute(link, "location"))

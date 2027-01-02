@@ -365,6 +365,7 @@ cat umowa.txt | polanon --ner > masked.txt 2> mapping.json
 polanon --restore --mapping mapping.json --file answer.txt  # the model's answer, restored
 polanon --json "Jan Kowalski, PESEL 50810112354"  # {"text": "...", "mapping": {...}}
 polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json  # a masked copy
+polanon --restore --file answer.docx --out answer-restored.docx --mapping mapping.json  # a file restored
 polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout  # black boxes, nothing to restore
 polanon --ner --institutions masked --file pismo.txt  # courts and offices masked as well
 polanon --skip GPS --skip KW --file pismo.txt  # GPS coordinates and land registers left readable
@@ -377,7 +378,8 @@ what is in it.
 
 `--restore` puts the originals back into masked text, such as the model's answer, with the mapping
 `--mapping` wrote, a person named in another case included; a token the mapping does not hold
-stays as it is. `--json` writes one JSON object to stdout instead, for a script: the text, and the
+stays as it is. With `--out` it writes [a restored file](#documents-pdf-docx-xlsx-and-scans) in the
+file's own format instead. `--json` writes one JSON object to stdout instead, for a script: the text, and the
 mapping unless `--mapping` or `--save-key` takes it. `--save-key` keeps the mapping in a file
 encrypted under a password, `--key` reads one back, to restore with it or to mask the next
 document of the same case with the same tokens, and `--report` writes what was replaced: see
@@ -410,7 +412,8 @@ is not recognised, and its `2>` wraps stderr in error records. If you do pipe, r
 |---|---|
 | `TEXT` | text to mask; without it and without `--file`, standard input |
 | `--file PATH` | read the text from a file; many times with `--out` |
-| `--out PATH` | write a masked copy of the file in its own format; with several `--file`, the directory for the copies |
+| `--out PATH` | write a masked copy of the file in its own format, or with `--restore` the file with its originals; with several `--file`, the directory for them |
+| `--neutral-names PATH` | name the copies `dokument-1.docx`, `dokument-2.txt`, and write the names of the originals to this file; with `--restore`, give them back |
 | `--blackout` | make the `--out` copy of a PDF or a picture one that [cannot be undone](#blacked-out-for-good): pictures of its pages, the values painted black |
 | `--mapping PATH` | write the mapping to this file, not to stderr; with `--restore`, read it from there |
 | `--restore` | put the originals back into masked text, with `--mapping` or `--key` |
@@ -428,7 +431,8 @@ is not recognised, and its `2>` wraps stderr in error records. If you do pipe, r
 | `--help` | print the options |
 
 The exit status is 0 when all went well, 2 for a wrong option or a file that cannot be read, and 3
-when something asked for is not installed; stderr says which and what to do. `--save-key` and
+when something asked for is not installed; stderr says which and what to do. It is 4 when
+`--restore` wrote a file with `--out` and tokens are left in it, which stderr lists. `--save-key` and
 `--key` take the password from `POLANON_KEY_PASSWORD` or ask for it.
 
 ## Documents: PDF, DOCX, XLSX and scans
@@ -486,6 +490,70 @@ the copy of a DOCX. Everything else is masked, left
 out or has the file refused, never copied unread: the
 [threat model](https://github.com/boromat/polanon/blob/main/docs/THREAT_MODEL.md#masked-copies-of-office-files)
 says which, part by part.
+
+`restore_file` puts the originals back into a masked copy, also after a model or a person has worked
+on it, and says which tokens are left:
+
+```python
+from polanon.docs import restore_file
+
+done = restore_file("odpowiedz.docx", "odpowiedz-przywrocona.docx", result.mapping)
+done.restored  # how many tokens got their value back
+done.unknown_tokens  # the tokens left: made up by the model, or bent so that they are none
+```
+
+It takes what `mask_file` writes in its own format: DOCX, XLSX, XLSM, TXT, MD, LOG, JSON, CSV and TSV;
+not a PDF. A token is restored as in a text, `<OSOBA_1:narzędnik>` to "Janem Kowalskim" and
+`<OSOBA_1:nazwisko>` to "Kowalski". In a DOCX a token is found also where it is split across runs,
+and its value takes the formatting of the first, in the body, tables, headers, footers, notes,
+comments, text boxes, properties and the addresses of links.
+
+- **The restored file holds the originals.** It is readable by its owner only where the system allows,
+  and is never written over a file that is there, which could be the original: choose a new name.
+- **A workbook gets every value as text.** One that starts with `=`, `+`, `-` or `@` is not a formula
+  there, and Excel keeps it as text when the cell is edited. A PESEL that was a number comes back
+  as text. Results of formulas that read a restored cell are worked out again when Excel opens the file.
+- **A CSV file gets every value as it was**, since it cannot say that a cell is text. A cell that starts
+  as a formula does, and is no number such as "+48 601 234 567", gets a warning in the log: import
+  such a file as text rather than open it in a spreadsheet.
+- **JSON gets a string for `"<PESEL_1>"`**, also where the original was a number: the mapping does not
+  tell the two apart, and a number would lose a zero in front. The file stays valid JSON.
+- **What the masking took out does not come back**: authors, macros, embedded files, and the boxes of a
+  form that were emptied beside the first. The name of a cell or a table stays `OSOBA_1`, and is
+  listed in `unknown_tokens`; the title of a sheet comes back in the nominative.
+
+A file is often named after the person it is about, and its name goes wherever the copy goes. Given a
+dict to fill, `mask_files` writes the copies under names that say nothing, numbered in the order of
+the files, and `original_name` reads the dict back:
+
+```python
+from polanon.docs import mask_files, original_name
+
+names = {}
+mapping = mask_files(["umowa Anna Nowak.docx"], "kopie", anonymizer, neutral_names=names)
+names  # {"dokument-1.docx": "umowa Anna Nowak.docx"}
+original_name("dokument-1.docx", names)  # "umowa Anna Nowak.docx"
+```
+
+**Keep this table as you keep the mapping**: it holds the names the copies no longer show. Passed
+again with the next files of the case, it is gone on with, and a copy that is there already is never
+written over. On the command line `--neutral-names` names the file for it, encrypted under the same
+password when the command uses a key file, and otherwise plain JSON. `--out` is then always a
+directory. With `--restore` a file under its neutral name gets the original's back, and the name is
+not printed: stdout says only which directory the file went to.
+
+```bash
+polanon --file "umowa Anna Nowak.docx" --out kopie --save-key sprawa.key --neutral-names nazwy.key
+polanon --restore --file kopie/dokument-1.docx --out gotowe --key sprawa.key --neutral-names nazwy.key
+```
+
+From the command line, `--restore` with `--out` does the same. Where the file goes is printed on
+stdout, and how many tokens were restored and which are left on stderr:
+
+```bash
+polanon --restore --file odpowiedz.docx --out odpowiedz-przywrocona.docx --mapping mapping.json
+polanon --restore --file odpowiedz.xlsx --out odpowiedz-przywrocona.xlsx --key sprawa.key
+```
 
 `extract_text` gives a DOCX in its own order, with tables where they stand, text boxes, controls and
 text inserted with changes tracked, and its headers, footers and notes at the end. Comments,
@@ -1607,6 +1675,9 @@ polanon --file umowa.txt --save-key sprawa.key --report umowa.csv > masked.txt
 polanon --file aneks.txt --key sprawa.key --save-key sprawa.key > aneks-masked.txt
 polanon --restore --key sprawa.key --file answer.txt  # tokens of both documents restored
 ```
+
+An answer that is a file, a DOCX the model edited, is restored into a file with `--out`, as
+[Documents](#documents-pdf-docx-xlsx-and-scans) describes.
 
 The password comes from the `POLANON_KEY_PASSWORD` environment variable, or is asked for at the
 terminal: twice for `--save-key` alone, and once with `--key`, since the key file tells a wrong

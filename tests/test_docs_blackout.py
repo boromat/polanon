@@ -1011,6 +1011,24 @@ def test_the_command_refuses_what_a_blackout_has_no_use_for(options, capsys):
     assert capsys.readouterr().err.strip()
 
 
+@pytest.mark.parametrize(
+    ("options", "named"),
+    [
+        (["--neutral-names", "n.json"], "--neutral-names"),
+        (["--restore"], "--restore"),
+        (["--restore", "--mapping", "m.json", "--neutral-names", "n.json"], "--restore"),
+        (["--key", "k.key"], "--key"),
+    ],
+)
+def test_the_command_names_the_option_a_blackout_does_not_take(options, named, capsys):
+    """Not what that option needs beside it, which would not help here."""
+    with pytest.raises(SystemExit) as stopped:
+        __main__.main(["--file", "a.pdf", "--out", "b.pdf", "--blackout", *options])
+    assert stopped.value.code == 2
+    message = f"--blackout cannot be undone and keeps no originals, so it takes no {named}"
+    assert capsys.readouterr().err.endswith(f"error: {message}\n")
+
+
 def test_the_command_refuses_a_file_it_cannot_black_out(tmp_path, capsys):
     (tmp_path / "a.docx").write_bytes(b"x")
     options = ["--out", str(tmp_path / "b.pdf"), "--blackout"]

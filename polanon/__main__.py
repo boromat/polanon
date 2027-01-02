@@ -38,6 +38,14 @@ take for all of them:
     polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json
     polanon --file umowa.docx --file aneks.pdf --out zamaskowane --save-key sprawa.key
 
+With --neutral-names the copies are called dokument-1.docx, dokument-2.txt and so on, and the names
+the originals had go to the file it names, never to the terminal. With --restore, --out writes the
+file itself with the originals back in it, also one a model has edited, and --neutral-names gives
+it its name back:
+
+    polanon --file umowa.docx --out kopie --save-key sprawa.key --neutral-names nazwy.key
+    polanon --restore --file dokument-1.docx --out gotowe --key sprawa.key --neutral-names nazwy.key
+
 With --blackout the copy is for somebody who must never have the values: a PDF made of pictures of
 the pages, the values painted black, with no text in it and no mapping to undo it. What was covered
 goes to stderr, as counts. It takes a PDF, or a picture with OCR, and the blackout extra:
@@ -63,6 +71,7 @@ from polanon.docs import (
     BLACKOUT_SUFFIXES,
     MASKABLE_SUFFIXES,
     OCR_UNAVAILABLE,
+    RESTORABLE_SUFFIXES,
     UNSUPPORTED,
     WIDENED_BECAUSE,
     BlackoutResult,
@@ -71,11 +80,15 @@ from polanon.docs import (
     extract_text,
     mask_file,
     masked_name,
+    original_name,
 )
 from polanon.docs.extract import IMAGE_SUFFIXES
 from polanon.docs.mask import _mask_case
+from polanon.docs.names import NEUTRAL_NAME
+from polanon.docs.restore import _restore_file
 from polanon.institutions import INSTITUTION_MODES
 from polanon.keyfile import (
+    MAGIC,
     KeyFileError,
     _require_cryptography,
     load_mapping,
@@ -95,6 +108,10 @@ DESCRIPTION = (
 #: cryptography package for --save-key, the docs extra for a PDF, DOCX or XLSX file, the blackout
 #: extra for --blackout, OCR for a scan.
 MISSING_MODEL = 3
+
+#: Exit status when --restore wrote the file --out names, and tokens are left in it: ones the model
+#: made up or wrote so that they are no token. stderr lists them.
+TOKENS_LEFT = 4
 
 #: The spaCy model --ner loads unless --spacy-model names another.
 _SPACY_MODEL = "pl_core_news_md"
@@ -140,7 +157,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         written, the mapping could not be read, the key file of --key could not be read or opened,
         there was no password for --key or --save-key, or a file could not be masked or blacked
         out, 3 when --ner is given without spaCy, --key or --save-key without the cryptography
-        package, or a file needs the docs or the blackout extra or OCR that is not installed.
+        package, or a file needs the docs or the blackout extra or OCR that is not installed, 4
+        when --restore wrote a file with --out and tokens are left in it.
     """
     parser = argparse.ArgumentParser(prog="polanon", description=DESCRIPTION)
     parser.add_argument("--version", action="version", version=f"polanon {__version__}")
@@ -164,7 +182,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help="write a masked copy of the --file there, in its own format (a PDF or a scan as "
         ".txt or .docx), and print where; with several --file, the directory for their copies, "
-        "all masked with one mapping",
+        "all masked with one mapping. With --restore, the --file with the originals back in it, "
+        "in its own format; no file may be there yet",
+    )
+    parser.add_argument(
+        "--neutral-names",
+        metavar="PATH",
+        help="write the copies to the directory --out names as dokument-1.docx, dokument-2.txt "
+        "and so on, and the name each original had to this file, which is as sensitive as the "
+        "mapping: encrypted under the password of --save-key or --key where there is one, JSON "
+        "otherwise. A table that is there already is gone on with. With --restore, read it from "
+        "there and give each restored file its original's name",
     )
     parser.add_argument(
         "--blackout",
@@ -267,6 +295,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.spacy_model is not None and not args.ner:
         # Whoever names a model expects it to be read with, and the rules alone mask less.
         parser.error("--spacy-model needs --ner, which loads the model: add --ner")
+    # Before what --restore, --key and --neutral-names need: it takes none of them.
+    if args.blackout:
+        problem = _no_blackout(args, files)
+        if problem is not None:
+            parser.error(problem)
     if args.restore and args.mapping is None and args.key is None:
         parser.error(
             "--restore needs --mapping or --key: the file the masking wrote the mapping to"
@@ -287,18 +320,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--key needs --save-key or --mapping when masking: the file to keep the grown mapping "
             "in, since the mapping of a key file is never printed"
         )
-    if args.restore and args.out is not None:
-        parser.error("--restore writes the text to stdout, so it takes no --out")
     if args.report_without_originals and args.report is None:
         parser.error("--report-without-originals needs --report")
     if args.out is not None and not files:
         parser.error("--out writes masked copies of files: name them with --file")
     if len(files) > 1 and args.out is None:
         parser.error("several --file need --out: the directory to write their masked copies to")
-    if args.blackout:
-        problem = _no_blackout(args, files)
-        if problem is not None:
-            parser.error(problem)
+    if args.neutral_names is not None:
+        if args.out is None:
+            parser.error("--neutral-names names the files --out writes: add --out, a directory")
+        if Path(args.out).suffix.lower() in MASKABLE_SUFFIXES and not os.path.isdir(args.out):
+            parser.error("--neutral-names names the files itself: --out is their directory")
     clash = _clash(args, files)
     if clash is not None:
         parser.error(clash)
@@ -308,7 +340,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.blackout:
         return _blackout(files[0], args)
     if args.out is not None:
-        return _mask_files(files, args)
+        return _restore_files(files, args) if args.restore else _mask_files(files, args)
     source = files[0] if files else None
     try:
         text = _read_input(source, args.text)
@@ -489,10 +521,19 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
     anonymizer = _anonymizer(args)
     if anonymizer is None:
         return MISSING_MODEL
+    originals = _names_table(args, password)
+    if originals is None:
+        return 2
     sources = [Path(name) for name in files]
     copies = _copies(files, args.out)
     try:
-        if _into_directory(files, args.out):
+        if args.neutral_names is not None:
+            known = len(originals)
+            mapping, results = _mask_case(
+                sources, Path(args.out), anonymizer, case, neutral_names=originals
+            )
+            copies = [Path(args.out) / name for name in list(originals)[known:]]
+        elif _into_directory(files, args.out):
             mapping, results = _mask_case(sources, Path(args.out), anonymizer, case)
         else:
             result = mask_file(sources[0], copies[0], anonymizer, case)
@@ -507,6 +548,16 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
         return _copy_problem(exc, files, args.out, "mask")
     # Every copy's tokens are counted: a token several copies hold, in all of them.
     report = replacement_report(mapping, "\n".join(result.anonymized for result in results))
+    if args.neutral_names is not None and not _written(
+        args.neutral_names,
+        # Beside an encrypted mapping the names would give the people away.
+        lambda path: (
+            _save_key(originals, path, password) if password else _write_mapping(path, originals)
+        ),
+    ):
+        for copy in copies:  # nobody could tell whose they are
+            copy.unlink(missing_ok=True)
+        return 2
     if not _kept(args, mapping, report, password):
         return 2
     names = [str(copy) for copy in copies]
@@ -519,6 +570,59 @@ def _mask_files(files: Sequence[str], args: argparse.Namespace) -> int:
         return 0
     print(_object({"files": names}) if args.json else "\n".join(names))
     return 0
+
+
+def _names_table(
+    args: argparse.Namespace, password: str, *, ask: bool = False
+) -> dict[str, str] | None:
+    """The table of --neutral-names: a copy's name -> its original's; empty for a new one.
+
+    Args:
+        args: the options.
+        password: the key file's, or "" where the command uses none.
+        ask: whether to ask for the password of an encrypted table where there is none yet.
+
+    Returns:
+        The table, or None once it has said why it cannot be read. The message quotes no name.
+    """
+    path = args.neutral_names
+    if path is None or not (args.restore or os.path.lexists(path)):
+        return {}
+    try:
+        encrypted = Path(path).read_bytes().startswith(MAGIC)
+        if not encrypted:
+            table = _read_mapping(path)
+    except OSError as exc:
+        print(f"polanon: cannot read {path}: {_reason(exc)}", file=sys.stderr)
+        return None
+    except (ValueError, UndecodableInputError):
+        table = {"": ""}  # refused below
+    if encrypted:
+        if not password and ask:
+            try:
+                _require_cryptography()
+                password = _key_password(twice=False)
+            except (ModuleNotFoundError, _NoPasswordError) as exc:
+                print(f"polanon: {exc}", file=sys.stderr)
+                return None
+        if not password:
+            print(
+                f"polanon: {path} is encrypted: add the --key or the --save-key of its case",
+                file=sys.stderr,
+            )
+            return None
+        opened = _opened_key(path, password)
+        if opened is None:
+            return None
+        table = opened
+    if not all(map(NEUTRAL_NAME.fullmatch, table)):
+        # Such as the mapping itself: read as one, it would be written over.
+        print(
+            f"polanon: {path} is not a table of names, as --neutral-names writes it",
+            file=sys.stderr,
+        )
+        return None
+    return table
 
 
 def _copy_problem(exc: Exception, files: Sequence[str], out: str, doing: str) -> int:
@@ -540,7 +644,7 @@ def _no_blackout(args: argparse.Namespace, files: Sequence[str]) -> str | None:
     """Say why the other options leave --blackout nothing to do, or None where they do not."""
     if args.out is None or len(files) != 1:
         return "--blackout makes a copy of one file: name it with --file, and the copy with --out"
-    for option in ("restore", "mapping", "key", "save_key", "report"):
+    for option in ("restore", "mapping", "key", "save_key", "report", "neutral_names"):
         if getattr(args, option):
             return (
                 f"--blackout cannot be undone and keeps no originals, so it takes no "
@@ -616,13 +720,25 @@ def _clash(args: argparse.Namespace, files: Sequence[str]) -> str | None:
     --key reads is written over by --save-key alone, which saves the case's grown mapping there.
     """
     taken: dict[str, str] = {_same(name): f"--file {name}" for name in files}
+    named = args.neutral_names
+    if args.restore and named is not None:
+        taken[_same(named)] = f"--neutral-names {named}"
     if args.restore and args.mapping is not None:
         taken[_same(args.mapping)] = f"--mapping {args.mapping}"
     if args.key is not None and not (
         args.save_key is not None and _same(args.save_key) == _same(args.key)
     ):
         taken.setdefault(_same(args.key), f"--key {args.key}")
-    written = [(str(copy), f"the masked copy {copy}") for copy in _copies(files, args.out)]
+    what = "the restored file" if args.restore else "the masked copy"
+    copies = _copies(files, args.out)
+    if named is not None:
+        # Which numbers the copies get is told later, so every neutral name there is taken.
+        places = [Path(path) for path in (named, args.mapping, args.save_key, args.report) if path]
+        here = [path for path in places if _same(str(path.parent)) == _same(args.out)]
+        copies = [path for path in here if NEUTRAL_NAME.fullmatch(path.name) and not args.restore]
+    written = [(str(copy), f"{what} {copy}") for copy in copies]
+    if named is not None and not args.restore:
+        written.append((named, f"--neutral-names {named}"))
     if not args.restore and args.mapping is not None:
         written.append((args.mapping, f"--mapping {args.mapping}"))
     for option, path in (("--save-key", args.save_key), ("--report", args.report)):
@@ -651,9 +767,97 @@ def _file_problem(exc: UnsupportedFileError, doing: str) -> int:
     return MISSING_MODEL if exc.reason == OCR_UNAVAILABLE else 2
 
 
+def _restore_files(files: Sequence[str], args: argparse.Namespace) -> int:
+    """Write the files --out names with the originals back in them, and say what is left.
+
+    All of them are written or none. Under --neutral-names a restored file has its original's name,
+    which is never printed: only the directory it went to is.
+    """
+    status, mapping, password = _restoring_mapping(args)
+    if status:
+        return status
+    table = _names_table(args, password, ask=True)
+    if table is None:
+        return 2
+    targets = _copies(files, args.out)
+    shown = [str(target) for target in targets]
+    if args.neutral_names is not None:
+        targets = [Path(args.out) / Path(name).name for name in files]
+        shown = [str(target) for target in targets]
+        for place, name in enumerate(files):
+            if Path(name).name in table:
+                targets[place] = Path(args.out) / original_name(name, table)
+                shown[place] = args.out
+            else:
+                print(
+                    f"polanon: {name} is not in {args.neutral_names}: it keeps its name",
+                    file=sys.stderr,
+                )
+        if args.report is not None and _same(args.report) in {_same(str(path)) for path in targets}:
+            print(
+                f"polanon: --report would be written over a restored file in {args.out}: "
+                "name another file",
+                file=sys.stderr,
+            )
+            return 2
+    done: list[Path] = []
+    left: list[str] = []
+    texts: list[str] = []
+    count = 0
+    for name, target, where in zip(files, targets, shown, strict=True):
+        try:
+            if args.neutral_names is not None or _into_directory(files, args.out):
+                Path(args.out).mkdir(parents=True, exist_ok=True)
+            result, text = _restore_file(name, target, mapping)
+        except (ModuleNotFoundError, OSError, MaskingUnavailableError, ValueError) as exc:
+            for written in done:
+                written.unlink(missing_ok=True)
+            return _restoring_problem(exc, name, target, where)
+        done.append(target)
+        texts.append(text)
+        count += result.restored
+        left += [token for token in result.unknown_tokens if token not in left]
+        print(f"polanon: {name}: tokens restored: {result.restored}", file=sys.stderr)
+        if result.unknown_tokens:
+            print(
+                f"polanon: {name}: tokens left, which the mapping does not hold as they are "
+                f"written: {', '.join(result.unknown_tokens)}",
+                file=sys.stderr,
+            )
+    if not _reported(args, replacement_report(mapping, "\n".join(texts))):
+        return 2
+    places = list(dict.fromkeys(shown))
+    if args.json:
+        print(_object({"files": places, "restored": count, "unknown_tokens": left}))
+    else:
+        print("\n".join(places))
+    return TOKENS_LEFT if left else 0
+
+
+def _restoring_problem(exc: Exception, name: str, target: Path, shown: str) -> int:
+    """Say why a file could not be restored; the name of an original stays out of the message."""
+    if isinstance(exc, ModuleNotFoundError):
+        print(f"polanon: {exc}", file=sys.stderr)
+        return MISSING_MODEL
+    if isinstance(exc, UnsupportedFileError):
+        if exc.reason != UNSUPPORTED:
+            return _file_problem(exc, "restore")
+        kinds = ", ".join(sorted(RESTORABLE_SUFFIXES))
+        print(f"polanon: cannot restore {name}: polanon restores {kinds} files", file=sys.stderr)
+    elif isinstance(exc, OSError):
+        if exc.filename is not None and Path(exc.filename) == Path(name):
+            doing = f"read {name}"
+        else:
+            doing = f"write {shown}" if shown == str(target) else f"write {name} into {shown}"
+        print(f"polanon: cannot {doing}: {_reason(exc)}", file=sys.stderr)
+    else:
+        print(f"polanon: cannot restore {name}: {exc}", file=sys.stderr)
+    return 2
+
+
 def _restore(text: str, args: argparse.Namespace) -> int:
     """Put the originals back into masked text, with the mapping of --mapping or of --key."""
-    status, mapping = _restoring_mapping(args)
+    status, mapping, _ = _restoring_mapping(args)
     if status:
         return status
     restored = Anonymizer.restore(text, mapping)
@@ -664,22 +868,22 @@ def _restore(text: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def _restoring_mapping(args: argparse.Namespace) -> tuple[int, dict[str, str]]:
+def _restoring_mapping(args: argparse.Namespace) -> tuple[int, dict[str, str], str]:
     """The mapping --restore restores with: the key file's of --key, or the JSON of --mapping.
 
     Returns:
-        0 and the mapping; or the exit status and an empty mapping once it has said why there is
-        none.
+        0, the mapping and the password of --key, "" without it; or the exit status and an empty
+        mapping once it has said why there is none.
     """
     if args.key is not None:
         status, password = _key_password_for(args)
         if status:
-            return status, {}
+            return status, {}, ""
         mapping = _opened_key(args.key, password)
-        return (2, {}) if mapping is None else (0, mapping)
+        return (2, {}, "") if mapping is None else (0, mapping, password)
     path = args.mapping
     try:
-        return 0, _read_mapping(path)
+        return 0, _read_mapping(path), ""
     except OSError as exc:
         print(f"polanon: cannot read {path}: {_reason(exc)}", file=sys.stderr)
     except (ValueError, UndecodableInputError):
@@ -689,7 +893,7 @@ def _restoring_mapping(args: argparse.Namespace) -> tuple[int, dict[str, str]]:
             "for, as --mapping writes it",
             file=sys.stderr,
         )
-    return 2, {}
+    return 2, {}, ""
 
 
 def _key_password(*, twice: bool = True) -> str:

@@ -340,6 +340,8 @@ def test_a_mapping_and_a_text_have_one_name():
     for name, call in calls.items():
         for parameter in inspect.signature(call).parameters.values():
             kind = str(parameter.annotation).replace("collections.abc.", "")
+            if parameter.name == "neutral_names":  # a copy's name -> its original's, no token
+                continue
             if kind.removesuffix(" | None") == "Mapping[str, str]":
                 assert parameter.name == "mapping", name
             if parameter.name == "mapping":
@@ -356,6 +358,7 @@ def test_a_mapping_and_a_text_have_one_name():
         (Anonymizer.mask_file, mask_file),
         (Anonymizer.mask_files, mask_files),
         (Anonymizer.restore, polanon.restore),
+        (Anonymizer.restore_file, docs.restore_file),
         (Anonymizer.stream_restorer, StreamRestorer.__init__),
         (Anonymizer.sweep, sweep),
         (Anonymizer.index_chunks, polanon.index.index_chunks),

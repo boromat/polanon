@@ -54,10 +54,12 @@ class Segment:
         runs: its text, in order.
         end: what follows it in the text that is masked: a line break, or a tab between the cells
             of a row.
+        address: whether it is the address of a link, where a token stands percent-encoded.
     """
 
     runs: list[Run] = field(default_factory=list)
     end: str = "\n"
+    address: bool = False
 
     @property
     def text(self) -> str:

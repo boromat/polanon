@@ -31,6 +31,26 @@ the civil registry. Less is masked where the model read a half of somebody's ini
   `DOCUMENT_NUMBER`, for births (AU), marriages (AM) and deaths (AZ), with words before it and
   without: seven digits, "00", the kind, a year and a number in this order are nothing else. An
   older and shorter number, "akt urodzenia nr 12/1987", stays readable.
+- **`restore_file` puts the originals back into a masked file, also one a model has edited.** Until
+  now they came back into text only, and a DOCX full of tokens had nothing to restore it with.
+  `restore_file("odpowiedz.docx", "odpowiedz-przywrocona.docx", mapping)` from `polanon.docs`, or
+  `Anonymizer.restore_file`, takes DOCX, XLSX, XLSM, TXT, MD, LOG, JSON, CSV and TSV, and restores a
+  token as a text does: `<OSOBA_1:narzędnik>` gives "Janem Kowalskim". In a DOCX a token split across
+  runs is found and its value takes the formatting of the first, in every part the masking reads. In a
+  workbook a value is never a formula, whatever it starts with, and a JSON file stays valid. The
+  result counts what was restored and names the tokens left, `unknown_tokens`: ones the mapping does
+  not know and ones a model bent. The file is readable by its owner only where the system allows, and
+  is never written over another. On the command line `--restore` takes `--out` now:
+  `polanon --restore --file odpowiedz.docx --out odpowiedz-przywrocona.docx --mapping mapping.json`,
+  or with `--key`; it ends with 4 when tokens are left, and lists them on stderr.
+- **Masked copies can have names that say nothing.** "umowa Anna Nowak.docx" kept its name when it was
+  masked, and the name went out with the copy. `mask_files(..., neutral_names=names)` writes the copies
+  as `dokument-1.docx`, `dokument-2.txt`, numbered in the order given, and fills the dict `names` with
+  the name each original had; `original_name` reads it back. On the command line
+  `--neutral-names nazwy.key` keeps that table in a file, encrypted under the password of the case's
+  key file where there is one, and with `--restore` gives the files their names back. No original name
+  is printed. The table is as sensitive as the mapping. Without the option the names stay as they were,
+  and `mask_files` returns what it did.
 
 ### Changed
 
