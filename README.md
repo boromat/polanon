@@ -1251,7 +1251,8 @@ references (znak sprawy, "GK.6730.123.2024.AB"), after their labels in Polish, E
 the numbers of contracts and insurance policies `<NR_UMOWY_1>`, of customers, patients, students and
 claims `<NR_KLIENTA_1>`, and of documents: residence cards, vehicle registration certificates,
 student and professional cards, prescriptions, disability certificates, diplomas, professional
-licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the numbers of library and
+licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the number of an
+entry in the civil registry, with words before it or without ("1465011/00/AU/2015/123456"), the numbers of library and
 loyalty cards, employees and meters `<NR_KLIENTA_1>`, the personal tax and insurance numbers of the
 US, Canada, the UK, Ireland, Germany, France, Spain, Italy, the Netherlands, Belgium, Switzerland,
 Sweden, Denmark, Czechia, Finland, Portugal, Romania, Bulgaria, Croatia, Greece, Hungary and Ukraine, addresses in much of Europe, the United States and Canada
@@ -1278,6 +1279,14 @@ name, so "w Zielonej Górze" stays after "Michał Góra". At the start of a sent
 word has a capital, it is masked in a case a sentence may open with, written as the surname
 declines: "Kozła nie było" and "Dudzie wysłałem ofertę" are masked, and so is "Zimą jest zimno"
 after "Jan Zima", while "Kocie oczy" stays after "Jan Kot".
+A company is known by its name without the legal form too: after "Zielony Dom sp. z o.o.", "Zielony
+Dom" goes out as `<FIRMA_1:nazwa>`. A name of two words or more counts where it has the company's
+capitals or is all in capitals, so "zielony dom" stays; a name of one word, "Budex", only where its
+capital tells a name, and never one that is a common word, a first name or a name everybody knows:
+after "Dom sp. z o.o." no "Dom" is masked. A name written letter by letter,
+"J A N   K O W A L S K I", and one with digits a scan put in for letters, "J0AN K0WALSKI", are read
+as the name and come back as written. Initials alone, "powód J.K.", stay readable, unless the model
+reads in paranoid mode.
 With the `ner` extra, a spaCy model adds the places outside an address or a form field and the
 names nothing else marks. An optional second stage lets a small local model review the *masked*
 text for what still identifies someone
@@ -1404,7 +1413,11 @@ surname two people share keeps a token of its own, also from the moment a second
 joins the conversation. The mapping keeps the surname under that token as the text wrote it,
 `{"<OSOBA_1:nazwisko:celownik>": "Kowalskiemu"}`, so restoring gives it back exactly and the surname
 is masked wherever it comes later. A model may write such a token itself and gets the surname alone,
-declined. `CASED_TOKEN_PATTERN` matches a token with a case or without, and a surname's token.
+declined. A company's name without its legal form takes the company's token with `nazwa`,
+`<FIRMA_1:nazwa>`, and the mapping holds it as written; where two companies go by one name, in
+another letter case than the first and with an ending, "Budexu", it keeps a token of its own, as it
+does with stable tokens. `CASED_TOKEN_PATTERN` matches a token with a case or without, a surname's
+token and a company's with `nazwa`.
 Spellings that differ only in letter
 case, in the kind of whitespace (a no-break space, a line break, a run of spaces) or in invisible
 characters are the same value, and so are an identifier's groups written apart or together: they

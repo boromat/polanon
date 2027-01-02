@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
-from polanon._view import DASHES, INVISIBLE, View, as_read, spells_out
+from polanon._view import DASHES, INVISIBLE, View, as_read, is_respelled, spells_out
 from polanon.policy import CASED_TOKEN_PATTERN, ENTITY_TYPES, LABEL_TO_ENTITY, TOKEN_PATTERN
 
 TOKEN_RE = re.compile(TOKEN_PATTERN)
@@ -211,7 +211,8 @@ def base_token(match: re.Match[str]) -> str:
 def surname_holder(token: str) -> str | None:
     """Return the token of the person whose surname `token` stands for, or None for any other.
 
-    ``<OSOBA_1>`` for ``<OSOBA_1:nazwisko>`` and for ``<OSOBA_1:nazwisko:celownik>``.
+    ``<OSOBA_1>`` for ``<OSOBA_1:nazwisko>`` and for ``<OSOBA_1:nazwisko:celownik>``, and the
+    company's for a company's bare name, ``<FIRMA_1>`` for ``<FIRMA_1:nazwa>``.
     """
     match = CASED_TOKEN_RE.fullmatch(token)
     if match is None or match["part"] is None:
@@ -224,7 +225,8 @@ def held_type(token: str) -> str | None:
 
     A mapping holds tokens without a case, and a person's surname written alone under the
     person's token with "nazwisko" after it, and the surname's case if it has one:
-    ``<OSOBA_1:nazwisko:celownik>`` holds "Kowalskiemu", a ``PERSON``.
+    ``<OSOBA_1:nazwisko:celownik>`` holds "Kowalskiemu", a ``PERSON``. A company's bare name is
+    held so too: ``<FIRMA_1:nazwa>`` holds "Zielony Dom", an ``ORG``.
     """
     holder = surname_holder(token)
     return type_of(token if holder is None else holder)
@@ -278,6 +280,10 @@ def value_keys(value: str, entity_type: str) -> list[tuple[str, str]]:
 
     A password, or a custom identifier, is one value only as written, and never the same value as
     a name that reads alike: the name keeps a token whose spellings are searched for in any case.
+
+    A name written letter by letter, "J A N   K O W A L S K I", or with digits for letters, "J0AN
+    K0WALSKI", is one value only as written too: under the token of "Jan Kowalski" either of the
+    two would come back as the other.
     """
     return list(_value_keys(value, entity_type))
 
@@ -287,13 +293,20 @@ def value_keys(value: str, entity_type: str) -> list[tuple[str, str]]:
 _KEYED_VALUES = 65_536
 
 
+#: The kind of key a name written letter by letter or with digits for letters has.
+RESPELLED = "respelled"
+
+
 @lru_cache(maxsize=_KEYED_VALUES)
 def _value_keys(value: str, entity_type: str) -> tuple[tuple[str, str], ...]:
     read = reading(value)
     if not folds(entity_type):
         # "Zima%402026" in a link and "Zima@2026" beside it: under one token the second came back
         # as the first, and a password works only as it was written.
-        return (("spelled out", value) if spells_out(value) else ("exact", read),)
+        as_written = spells_out(value) or is_respelled(value)
+        return (("spelled out", value) if as_written else ("exact", read),)
+    if is_respelled(value):
+        return ((RESPELLED, value.strip()),)
     folded = fold(read)
     lowercase_word = read == folded and read.isalpha()
     keys = [("lowercase word" if lowercase_word else "folded", folded)]
@@ -322,7 +335,7 @@ def token_keys(value: str, entity_type: str) -> list[tuple[str, str]]:
 @lru_cache(maxsize=_KEYED_VALUES)
 def _token_keys(value: str, entity_type: str) -> tuple[tuple[str, str], ...]:
     keys = _value_keys(value, entity_type)
-    if not folds(entity_type):
+    if not folds(entity_type) or keys[0][0] == RESPELLED:
         return keys
     from polanon._canonical import canonical  # it reads values through this module
 
@@ -549,9 +562,11 @@ def forget() -> None:
     stay in memory no longer than the call does.
     """
     from polanon._canonical import forget as forget_canonical  # they read values through this one
+    from polanon._company_names import forget as forget_companies
     from polanon._inflection import forget as forget_surnames
     from polanon._known_parts import forget as forget_parts
     from polanon._places import forget as forget_towns
+    from polanon._respelled import forget as forget_respelled
     from polanon.output_sweep import forget as forget_answers
     from polanon.pipeline import forget as forget_known
 
@@ -562,8 +577,10 @@ def forget() -> None:
     _token_keys.cache_clear()
     forget_answers()
     forget_canonical()
+    forget_companies()
     forget_known()
     forget_parts()
+    forget_respelled()
     forget_surnames()
     forget_towns()
 

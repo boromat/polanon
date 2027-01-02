@@ -7,6 +7,35 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
 
 ## [Unreleased]
 
+More is masked: a company named again without its legal form, a name written letter by letter or
+with a scan's digits in it, a list of people with the surname first, and the number of an entry in
+the civil registry. Less is masked where the model read a half of somebody's initials.
+
+### Added
+
+- **The number of an entry in the civil registry is a document's number.** "Akt urodzenia nr
+  1465011/00/AU/2015/123456" went out as written. It is `<NR_DOKUMENTU_1>` now, of the type
+  `DOCUMENT_NUMBER`, for births (AU), marriages (AM) and deaths (AZ), with words before it and
+  without: seven digits, "00", the kind, a year and a number in this order are nothing else. An
+  older and shorter number, "akt urodzenia nr 12/1987", stays readable.
+
+### Changed
+
+- **A company's name without its legal form takes the company's token.** After "Zielony Dom sp. z
+  o.o. zawarła umowę" the "Zielony Dom zapłaci karę" of the next sentence went out in the clear. It
+  is `<FIRMA_1:nazwa>` now, one company to the model, and the mapping holds "Zielony Dom" under that
+  token, so restoring gives the text back letter for letter. It is found before the whole name and
+  in later messages as well, `mask_known_values` and `leaked_tokens` look for it, and
+  `token_instructions()` tells the model what the word means. A name of two words or more counts with
+  the capitals the company has or all in capitals, never as "zielony dom". One of a single word,
+  "Budex", counts only where its capital tells a name and with a case ending glued on, "Budexu";
+  a common word, a first name and a name everybody knows never do, so "Dom sp. z o.o." and "Bank
+  S.A." leave every "Dom" and "Bank" as it was. Where two companies go by one name, in another
+  letter case and with an ending the name takes a token of its own, and so it does with stable
+  tokens. Left as they were: a longer name in another case, "Zielonego Domu", a name whose legal
+  form stands in front, "Fundacja Zielony Dom", and "Kasztan" at the start of a sentence. Code that
+  reads tokens with a pattern of its own needs the new form; `CASED_TOKEN_PATTERN` has it.
+
 ### Fixed
 
 - **A person whose name is a word of the note about tokens no longer stops the call.** The gateway
@@ -20,6 +49,28 @@ only for a change that breaks something, as CONTRIBUTING.md describes.
   for word, in Polish and in English; what is written before and after it is searched as before,
   apart, so nothing is put together across it. A text that only resembles the note is searched
   like any other. Masking is unchanged.
+- **A name written letter by letter is masked whole.** "P O Z W A N Y:  J A N   K O W A L S K I" had
+  the name in the clear, and with the spaCy model a token on the "P O Z". Five letters or more
+  with a space between each, in capitals or with a capital in front of each word, are read as the
+  words they spell, and what is found is masked as written: "P O Z W A N Y:  `<OSOBA_1>`". Where a
+  copy lost the wider gap, "J A N K O W A L S K I", a listed first name and a surname that agrees
+  with it tell the two apart. Headings, "U M O W A", and lists of letters, "grupy A B C D", stay.
+- **A name with digits a scan put in for letters is masked.** "Pozwany J0AN K0WALSKI nie stawił się"
+  went out as written. In a word of capitals, 0 is read as O or as nothing, 1 as I or L, 5 as S and
+  8 as B, but only where the word so read is a first name of the lists or a surname beside the
+  other of the two, or, for zeros alone, has the ending of a surname, "pan K0WALSKI". The mapping
+  holds the name as written. Serial numbers, postcodes, registrations, file names and what follows
+  "hasło" stay as they were, and so does a word with more than three digits. "J0AN K0WALSKI" and a
+  spaced name keep a token apart from "Jan Kowalski", so that each comes back as it was written.
+- **The model no longer masks a half of somebody's initials.** "Powód J.K. oraz pozwana A.N." could
+  go out as "J.`<OSOBA_1>`", with one token for every "K." of the text. Initials alone name nobody
+  and stay readable whole; `mode="paranoid"` masks the whole run. "J. Kowalski" and "Jan K." are
+  masked as before, and initials in front of a name are taken into it.
+- **A list of people with the surname first gives each person one token.** Without the model,
+  "KOWALSKI Jan, NOWAK Anna Maria" went out with "KOWALSKI" in the clear and "NOWAK" and "Anna
+  Maria" as two people, and with it each surname and first name were two. Each
+  person is one value now, also on lines of their own, under numbers, without commas and where only
+  the capitals tell the surname, "ŻÓŁW Jan, LIS Piotr". A heading, "FAKTURA Jan", is no surname.
 
 ## [0.7.1] - 2026-12-31
 

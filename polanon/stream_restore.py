@@ -5,7 +5,8 @@ restorer buffers any trailing fragment that could still grow into a token and em
 
 A model may write a person's token with the case the sentence needs after a colon, as in
 ``<OSOBA_1:wołacz>``; the name then comes back declined, as :func:`restored` describes. A
-surname's token, ``<OSOBA_1:nazwisko:celownik>``, gives the surname alone.
+surname's token, ``<OSOBA_1:nazwisko:celownik>``, gives the surname alone, and a company's
+``<FIRMA_1:nazwa>`` the name without its legal form.
 """
 
 from __future__ import annotations
@@ -14,8 +15,9 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
+from polanon._company_names import company_name
 from polanon._inflection import CASE_NAMES, case_of, inflected, surname
-from polanon.policy import CASED_TOKEN_PATTERN, LABEL_TO_ENTITY, SURNAME
+from polanon.policy import CASED_TOKEN_PATTERN, COMPANY_NAME, LABEL_TO_ENTITY, SURNAME
 from polanon.types import check_function, check_mapping
 
 #: A token as an answer may hold it: ``<OSOBA_1>``, or with a case after a colon,
@@ -57,7 +59,9 @@ def restored(
     A surname's token gives the surname alone: what the mapping holds for it where it holds the
     token, as the masking wrote it, and otherwise the surname of the person's value, declined into
     the case after it: ``<OSOBA_1:nazwisko:celownik>`` is "Kowalskiemu" for "Jan Kowalski". A name
-    whose surname cannot be told for sure gives the whole value, declined if it can be.
+    whose surname cannot be told for sure gives the whole value, declined if it can be. So does a
+    company's bare name, ``<FIRMA_1:nazwa>``: what the mapping holds for it, or the company's name
+    without its legal form, or the whole of it.
 
     Args:
         text: an answer, or any text with tokens.
@@ -125,9 +129,11 @@ def _original(match: re.Match[str], mapping: _Values, *, as_held: bool) -> str |
         return None
     key, original = source
     if key != f"<{match['label']}_{match['n']}>":
-        return original  # a surname as the masking wrote it
+        return original  # a surname or a bare name as the masking wrote it
     entity_type = LABEL_TO_ENTITY.get(match["label"], match["label"])
     case = None if as_held else match["case"]
+    if match["part"] is not None and match["part"].lower() == COMPANY_NAME:
+        return company_name(original) or original
     if match["part"] is not None:
         return _surname_of(original, entity_type, case)
     if case is not None:
@@ -149,6 +155,8 @@ def _surname_key(match: re.Match[str]) -> str | None:
     model may write them otherwise. A word after the second colon that names no case is no key.
     """
     token = f"<{match['label']}_{match['n']}"
+    if match["part"].lower() == COMPANY_NAME:
+        return f"{token}:{COMPANY_NAME}>" if match["case"] is None else None
     if match["case"] is None:
         return f"{token}:{SURNAME}>"
     case = case_of(match["case"])
