@@ -17,7 +17,7 @@ says why). Install what you touch:
 
 | You touch | Add |
 |---|---|
-| `polanon/docs/` | `pip install -e ".[docs,ocr]"` |
+| `polanon/docs/` | `pip install -e ".[docs,ocr,blackout]"` |
 | `polanon/gateway/` | `pip install -e ".[gateway]"` |
 | `polanon/integrations/haystack.py`, the Haystack examples | `pip install -e ".[haystack]"` |
 | `polanon/guards/arbiter.py`, `polanon/guards/_fastpdn.py` | `pip install -e ".[arbiter]"` |
@@ -26,12 +26,13 @@ says why). Install what you touch:
 Or everything at once, as CI tests the wheel:
 
 ```bash
-pip install -e ".[dev,ner,judge,arbiter,haystack,gateway,keyfile,docs,ocr]" anthropic openai
+pip install -e ".[dev,ner,judge,arbiter,haystack,gateway,keyfile,docs,ocr,blackout]" anthropic openai
 ```
 
-Two tests need a program pip does not install, and are skipped without it: a real scan needs
-tesseract with its Polish data (`apt install tesseract-ocr tesseract-ocr-pol`), and the JavaScript
-examples need Node.js. `tests/test_documentation.py` compares the table with what the tests skip.
+Three tests need a program pip does not install, and are skipped without it: the two that read a
+real scan need tesseract with its Polish data (`apt install tesseract-ocr tesseract-ocr-pol`), and
+the JavaScript examples need Node.js. `tests/test_documentation.py` compares the table with what the
+tests skip.
 
 ## Quality bar
 

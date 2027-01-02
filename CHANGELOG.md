@@ -13,6 +13,19 @@ the civil registry. Less is masked where the model read a half of somebody's ini
 
 ### Added
 
+- **A PDF, a scan or a photo with its values blacked out for good.** `blackout_file("umowa.pdf",
+  "umowa-zaczerniona.pdf", anonymizer)` in `polanon.docs`, the same method on `Anonymizer`, and
+  `--blackout` with `--file` and `--out` write a copy to show to somebody else. Until now every copy
+  was made to be restored, and a PDF came back as text without its layout. Here each page is drawn as
+  a picture, the values are painted black in its pixels, and a new PDF is written from those pictures
+  alone: it has no text, fonts, fields, notes, attachments or properties, so nothing in it gives a
+  covered value back. The file is read as one text, so a surname alone on page 3 is covered when
+  page 1 names the person in full. What is shown and cannot be read, such as a logo without OCR or a
+  word OCR is unsure of, is covered too, and a scan without OCR is refused. The result counts what was
+  covered by type and by page and names every place where more was covered; it holds no originals
+  unless `with_mapping=True` asks for them. A value that was not found stays visible, so read the copy
+  before you show it. It needs the new `blackout` extra, `pip install "polanon[blackout]"`: pypdfium2,
+  pypdf and Pillow.
 - **The number of an entry in the civil registry is a document's number.** "Akt urodzenia nr
   1465011/00/AU/2015/123456" went out as written. It is `<NR_DOKUMENTU_1>` now, of the type
   `DOCUMENT_NUMBER`, for births (AU), marriages (AM) and deaths (AZ), with words before it and
@@ -35,6 +48,7 @@ the civil registry. Less is masked where the model read a half of somebody's ini
   tokens. Left as they were: a longer name in another case, "Zielonego Domu", a name whose legal
   form stands in front, "Fundacja Zielony Dom", and "Kasztan" at the start of a sentence. Code that
   reads tokens with a pattern of its own needs the new form; `CASED_TOKEN_PATTERN` has it.
+- The hint of the reason `image_too_large` speaks of a page as well as of a picture.
 
 ### Fixed
 

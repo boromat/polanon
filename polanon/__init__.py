@@ -91,7 +91,7 @@ from polanon.types import (
 )
 
 if TYPE_CHECKING:
-    from polanon.docs import TextFormat
+    from polanon.docs import BlackoutResult, TextFormat
 
 __all__ = [
     "CASED_TOKEN_PATTERN",
@@ -708,6 +708,32 @@ class Anonymizer:
         from polanon.docs import mask_files
 
         return mask_files(paths, out_dir, self, mapping, text_format=text_format)
+
+    def blackout_file(
+        self,
+        src: str | Path,
+        dst: str | Path,
+        mapping: Mapping[str, str] | None = None,
+        *,
+        dpi: int = 200,
+        with_mapping: bool = False,
+    ) -> "BlackoutResult":
+        """Write a copy of a PDF or a picture with every value found in it blacked out for good.
+
+        ``anonymizer.blackout_file(src, dst)`` is ``polanon.docs.blackout_file(src, dst,
+        anonymizer)``; see :func:`polanon.docs.blackout_file` for what the copy holds, what is not
+        promised and the errors. It needs ``pip install "polanon[blackout]"``, and OCR for scans.
+
+        Args:
+            src: the PDF or the picture.
+            dst: where to write the copy, a ``.pdf``. It is replaced when it exists.
+            mapping: token -> original value from other files of the same case, covered here too.
+            dpi: how many dots per inch the pages are drawn with, 72 to 600.
+            with_mapping: also return the originals, in ``result.mapping``.
+        """
+        from polanon.docs import blackout_file
+
+        return blackout_file(src, dst, self, mapping, dpi=dpi, with_mapping=with_mapping)
 
     def turn(
         self,

@@ -124,7 +124,7 @@ def test_a07_the_extras_declare_every_package_the_readers_import():
     extras = project["optional-dependencies"]
     declared = {
         requirement.partition(">")[0].partition("=")[0]
-        for requirement in extras["docs"] + extras["ocr"]
+        for requirement in extras["docs"] + extras["ocr"] + extras["blackout"]
     }
     imported = {
         INSTALLED_AS.get(name, name)

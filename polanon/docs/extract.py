@@ -90,7 +90,8 @@ _WHAT_TO_DO = {
     OCR_UNAVAILABLE: 'it is a scan, and OCR is not installed: pip install "polanon[ocr]", and '
     "tesseract with its Polish language data",
     UNPACKS_TOO_LARGE: "it unpacks to more than polanon reads: split it into smaller files",
-    IMAGE_TOO_LARGE: "its picture has more pixels than OCR reads: scan it at a lower resolution",
+    IMAGE_TOO_LARGE: "a picture or a page of it has more pixels than polanon reads: scan it at a "
+    "lower resolution",
 }
 
 
