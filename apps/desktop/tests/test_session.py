@@ -289,7 +289,7 @@ def test_no_label_ever_changes_its_value(rules, add, seed):
                 if not entry["error"]
             )
             assert answer(case, result["masked"]) == case._text
-            for match in module._TOKEN.finditer(shown):
+            for match in module.TOKEN.finditer(shown):
                 token = match.group()
                 assert promised.setdefault(token, answer(case, token)) != token
             for token, value in promised.items():

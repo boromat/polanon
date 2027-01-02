@@ -18,12 +18,15 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, ClassVar
 
 #: Files that hold text, which a path of the build machine can be read in.
 TEXT = {
@@ -38,6 +41,11 @@ NEEDED = (
     "polanon_desktop/ui/tool.js",
     "polanon_desktop/ui/tool.css",
     "polanon_desktop/ui/engine-http.js",
+    "polanon_desktop/ui/chat.js",
+    "polanon_desktop/ui/chat-text.js",
+    "polanon_desktop/ui/chat.css",
+    "polanon_desktop/ui/markdown.js",
+    "certifi/cacert.pem",
     "pl_core_news_md/meta.json",
     "licenses/PolAnon-Desktop.txt",
     "licenses/PACKAGES.txt",
@@ -106,6 +114,7 @@ def start(program: Path) -> None:
         raise Failed(f"--self-test ended with {done.returncode}: {said or 'it said nothing'}")
     print(f"ok: --self-test in {time.monotonic() - began:.1f} s. {said}")
     _serve(command)
+    _chat(command)
     if sys.platform != "linux":  # there the page opens in the default browser
         _show(command)
 
@@ -137,7 +146,7 @@ def _serve(command: str) -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         temporary = {"TMPDIR": own, "TEMP": own, "TMP": own}
         process = subprocess.Popen(  # noqa: S603
-            [command, "--no-window", "--lang", "en"],
+            [command, "--no-window", "--lang", "en", "--data-dir", f"{own}/data"],
             env=_environment(**temporary),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -174,19 +183,132 @@ def _serve(command: str) -> None:
     print("ok: it serves its page and opens a case")
 
 
+#: Invented, and what none of may reach the AI or stand in a file.
+_MESSAGE = "Jan Kowalski, PESEL 50810112354"
+_SECRETS = ("Kowalski", "50810112354")
+
+
+class _InventedAI(BaseHTTPRequestHandler):
+    """An AI on this computer that answers with what it was sent."""
+
+    received: ClassVar[list[str]] = []
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Log nothing."""
+
+    def do_GET(self) -> None:
+        """List one model."""
+        self._answer("application/json", b'{"data": [{"id": "invented"}]}')
+
+    def do_POST(self) -> None:
+        """Stream the last message back in pieces that cut its labels."""
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.received.append(body)
+        text = json.loads(body)["messages"][-1]["content"]
+        events = [
+            {"choices": [{"delta": {"content": text[i : i + 3]}}]} for i in range(0, len(text), 3)
+        ]
+        lines = [f"data: {json.dumps(event)}\n\n" for event in events]
+        self._answer("text/event-stream", "".join([*lines, "data: [DONE]\n\n"]).encode())
+
+    def _answer(self, kind: str, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@contextmanager
+def _serving(command: str, own: str) -> Iterator[Callable[..., Any]]:
+    """Run the program without a window, with its data in `own`, and give a way to call the chat."""
+    process = subprocess.Popen(  # noqa: S603
+        [command, "--no-window", "--data-dir", f"{own}/data"],
+        env=_environment(TMPDIR=own, TEMP=own, TMP=own),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        assert process.stdout is not None
+        page, _, token = process.stdout.readline().decode().strip().partition("#")
+        address = "/".join(page.split("/")[:3])
+        while json.loads(_ask(f"{address}/api/status", token))["state"] == "loading":
+            pass
+
+        def job(name: str, **fields: object) -> Any:
+            answer = _ask(f"{address}/api/chat/{name}", token, json.dumps(fields).encode())
+            lines = [json.loads(line) for line in answer.splitlines()]
+            return lines if name == "send" else lines[0]
+
+        yield job
+    finally:
+        _end(process)
+
+
+def _chat(command: str) -> None:
+    """Talk to an invented AI, find the conversation after a restart, and delete it all.
+
+    The folder is a temporary one, and the keys kept for it have names of their own, so nothing of
+    a person who uses PolAnon on this computer is touched.
+    """
+    with (
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own,
+        ThreadingHTTPServer(("127.0.0.1", 0), _InventedAI) as invented,
+    ):
+        threading.Thread(target=invented.serve_forever, daemon=True).start()
+        try:
+            kept = _round_trip(command, own, f"http://127.0.0.1:{invented.server_port}/v1")
+        finally:
+            done = _run([command, "--delete-data", "--data-dir", f"{own}/data"])
+            invented.shutdown()
+        if done.returncode != 0 or Path(own, "data").exists():
+            raise Failed(f"the data was not deleted: {done.stdout.decode('utf-8', 'replace')}")
+    print(f"ok: a masked chat with an invented AI, {kept}, and all of it deleted")
+
+
+def _round_trip(command: str, own: str, base: str) -> str:
+    with _serving(command, own) as job:
+        account = {"provider": "custom", "key": "invented-key-0123456789", "base": base}
+        job("check", **account)
+        job("save", model="invented", **account)
+        to = {"provider": "custom", "model": "invented", "id": job("new")["id"]}
+        ready = job("prepare", text=_MESSAGE, **to)
+        events = job("send", prepared=ready["prepared"], **to)
+        answer = "".join(piece[0] for event in events for piece in event.get("segments", []))
+        if answer != _MESSAGE:
+            raise Failed(f"the answer came back as {answer!r}")
+        if not _InventedAI.received or any(s in _InventedAI.received[-1] for s in _SECRETS):
+            raise Failed("the AI did not get a masked message")
+        state = job("state")["history_state"]
+    if state != "ready":
+        if sys.platform != "linux":
+            raise Failed(f"the history cannot be kept here: {state}")
+        return "not kept, for this system has no credential store"
+    for file in Path(own, "data").iterdir():
+        if file.suffix != ".lock" and any(s.encode() in file.read_bytes() for s in _SECRETS):
+            raise Failed(f"{file.name} holds real data that is not encrypted")
+    with _serving(command, own) as job:
+        found = job("open", id=to["id"])["messages"]
+        if found[0]["text"] != _MESSAGE:
+            raise Failed("the conversation is not there after a restart")
+    return "kept encrypted and found after a restart"
+
+
 def _cases(temporary: str) -> list[Path]:
     """The folders of the cases that are open, inside the folder of the run."""
     return list(Path(temporary).glob("polanon-desktop-run-*/polanon-desktop-case-*"))
 
 
 def _show(command: str) -> None:
-    """Open the window, and wait until the page in it has started its case."""
+    """Open the window, and wait until the page in it has called the program."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         said = Path(own) / "said.txt"
         began = time.monotonic()
         with said.open("wb") as output:
             process = subprocess.Popen(  # noqa: S603
-                [command, "--lang", "en"],
+                [command, "--lang", "en", "--data-dir", f"{own}/data"],
                 env=_environment(TMPDIR=own, TEMP=own, TMP=own),
                 stdin=subprocess.DEVNULL,
                 stdout=output,
@@ -194,10 +316,15 @@ def _show(command: str) -> None:
                 start_new_session=True,
             )
         try:
-            while not _cases(own):  # the page asks for one when its script has run
+            while not list(Path(own).glob("polanon-desktop-run-*/page-opened")):
                 if process.poll() is not None or time.monotonic() - began > 120:
+                    code = process.poll()
+                    how = "still running" if code is None else f"ended with {code}"
+                    left = [f.name for f in Path(own).glob("polanon-desktop-run-*/*")]
                     raise Failed(
-                        f"no page opened in a window: {said.read_text('utf-8', 'replace')}"
+                        f"no page opened in a window in {time.monotonic() - began:.0f} s, "
+                        f"the program {how}, its folder holds {left}: "
+                        f"{said.read_text('utf-8', 'replace')}"
                     )
                 time.sleep(0.1)
             shown = time.monotonic() - began

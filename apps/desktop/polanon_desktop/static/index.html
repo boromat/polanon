@@ -8,33 +8,32 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="tool.css">
   <link rel="stylesheet" href="app.css">
-  <script src="engine-http.js" defer></script>
-  <script src="tool.js" defer></script>
+  <link rel="stylesheet" href="chat.css">
+  <script src="chat-text.js" defer></script>
+  <script src="markdown.js" defer></script>
+  <script src="chat.js" defer></script>
 </head>
 <body>
-<main class="app">
+<div class="shell">
+<aside class="side" id="side"></aside>
+<div class="scrim" id="scrim"></div>
+<main class="stage" id="stage">
+<section class="chat" id="chat"></section>
+<section id="settings" hidden></section>
+<section id="tools" hidden></section>
+<div class="app" id="tool-page" hidden>
+  <button type="button" class="round menu-button tool-menu" id="tool-menu" aria-label="Lista czatów">☰</button>
   <header class="wrap app-head">
-    <h1 class="app-title"><img src="icon.svg" alt="">PolAnon</h1>
-    <p class="app-lead">Wklej tekst albo dodaj plik. AI dostanie etykiety zamiast danych osobowych, a Ty odpowiedź z&nbsp;prawdziwymi danymi.</p>
+    <h1 class="app-title">Bez AI: kopiuj i&nbsp;wklej</h1>
   </header>
 
   <div class="wrap try-wrap" id="tool"></div>
 
-  <div class="wrap try-wrap tool-after">
-    <div class="panel">
-      <h2>Co się dzieje z&nbsp;danymi</h2>
-      <ul class="tool-points">
-        <li><h3>Zostają na tym komputerze</h3><p>Tekst i&nbsp;pliki przetwarza ten program. Nie łączy się z&nbsp;internetem, a&nbsp;licznik na górze pokazuje pomiar.</p></li>
-        <li><h3>Znikają po zamknięciu</h3><p>Dodane pliki leżą w&nbsp;katalogu tymczasowym, który program usuwa na koniec. Tabela etykiet jest tylko w&nbsp;pamięci: po zamknięciu nie da się już przywrócić danych w&nbsp;odpowiedzi.</p></li>
-        <li><h3>To pseudonimizacja, a&nbsp;nie anonimizacja</h3><p>Kto ma tabelę etykiet, może przywrócić dane, więc tekst z&nbsp;etykietami to nadal dane osobowe.</p></li>
-        <li><h3>Przeczytaj przed wysłaniem</h3><p>PolAnon może coś przeoczyć. Takie słowo ukryjesz przyciskiem „Ukryj też to”.</p></li>
-      </ul>
-    </div>
-    <ul class="try-notes">
-      <li>Dane w&nbsp;przykładach są fikcyjne.</li>
-      <li>Kod programu jest otwarty, na licencji GPL-3.0: github.com/boromat/polanon</li>
-    </ul>
-  </div>
+  <p class="wrap app-note" id="tool-note">To pseudonimizacja, a&nbsp;nie anonimizacja: PolAnon może coś przeoczyć, więc przeczytaj wynik przed wysłaniem.</p>
+</div>
 </main>
+</div>
+<p class="sr-only" role="status" id="said"></p>
+<p class="ended" role="alert" id="ended" hidden></p>
 </body>
 </html>

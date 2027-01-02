@@ -61,8 +61,19 @@ def machine() -> str:
     )
 
 
+def not_running(program: Path) -> None:
+    """Stop before the folder of a program that runs is emptied under it: Windows deletes half."""
+    if sys.platform == "win32" and program.is_file():
+        try:
+            with program.open("r+b"):
+                pass
+        except PermissionError:
+            sys.exit(f"{program} is running: close it, then build again")
+
+
 def folder() -> Path:
     """Build the program and return its folder, or the .app on macOS."""
+    not_running(DIST / "PolAnon" / "PolAnon.exe")
     shutil.rmtree(DIST / "PolAnon", ignore_errors=True)
     shutil.rmtree(DIST / "PolAnon.app", ignore_errors=True)
     run(

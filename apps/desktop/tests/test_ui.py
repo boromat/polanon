@@ -20,7 +20,7 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import Page, expect
 
-from polanon_desktop.server import Server
+from polanon_desktop.server import Server, ui_folder
 from polanon_desktop.session import Session
 
 
@@ -43,14 +43,31 @@ def _nothing_leaves(page: Page, request):
         assert errors == []
 
 
+def wait_for_tool(page: Page) -> None:
+    """Go from the chat, which the page opens with, to the tool."""
+    page.wait_for_selector("body[data-started]")
+    menu = page.locator(".menu-button:visible")
+    if menu.count():  # in a narrow window the way there is behind a button
+        menu.click()
+    page.click("#open-tool")
+    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+
+
+EXAMPLE = (
+    "Faktura dla Jana Kowalskiego, PESEL 50810112354, e-mail jan.kowalski@example.com, "
+    "konto PL61 1090 1014 0000 0712 1981 2874."
+)
+
+
 def open_tool(page: Page, server: Server) -> None:
-    """Open the page and wait until PolAnon has masked the example.
+    """Open the page, and wait until PolAnon has masked a text.
 
     The waits read the page through locators: its own security rule forbids evaluating a string as
     a script, which is how a browser would otherwise be polled.
     """
     page.goto(server.url)
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
+    page.fill("#try-input", EXAMPLE)
     expect(page.locator("#try-masked code.tok").first).to_be_visible(timeout=60_000)
 
 
@@ -82,8 +99,90 @@ def download(page: Page, name: str, folder: Path) -> Path:
 # ---------- Text ----------
 
 
-def test_example_is_masked_and_restored(page: Page, server) -> None:
-    open_tool(page, server)
+#: What explains, in the form the website shows. The app shows none of it.
+PROSE = [
+    *(".panel-title .n", ".chips button", "#try-input-hint", "#try-hide-hint", "#try-keep-hint"),
+    *("#try-answer-hint", "#try-private", "#try-table-title span"),
+]
+
+
+def test_the_app_shows_the_working_parts_alone(page: Page, server) -> None:
+    page.goto(server.url)
+    wait_for_tool(page)
+    for field in ("#try-input", "#try-answer"):
+        expect(page.locator(field)).to_have_value("")
+    expect(page.locator("#try-masked")).to_have_text("")
+    page.fill("#try-input", EXAMPLE)
+    expect(page.locator("#try-table")).to_be_visible()
+    for selector in PROSE:
+        expect(page.locator(f"#tool-page {selector}")).to_have_count(0)
+    expect(page.locator("#tool-page [aria-describedby]")).to_have_count(1)  # the kinds of files
+    expect(page.locator("#try-mode")).to_be_hidden()
+    # The state, and one note.
+    expect(page.locator("#tool-page p:not(.sr-only):visible")).to_have_count(2)
+    for part in ("input", "drop", "copy", "term", "hide", "keep", "answer", "copy-restored"):
+        expect(page.locator(f"#try-{part}")).to_be_visible()
+
+
+@pytest.fixture
+def whole(page: Page):
+    """The form the website shows, on the app's engine: without the switch the app sets."""
+
+    def without_the_switch(route):
+        answer = route.fetch()
+        assert answer.text().count("    compact: true,\n") == 1
+        route.fulfill(response=answer, body=answer.text().replace("    compact: true,\n", ""))
+
+    page.route("**/engine-http.js", without_the_switch)
+
+
+def open_whole(page: Page, server: Server) -> None:
+    page.goto(server.url)
+    wait_for_tool(page)
+    expect(page.locator("#try-masked code.tok").first).to_be_visible(timeout=60_000)
+
+
+def test_without_the_switch_everything_is_explained(page: Page, server, whole) -> None:
+    open_whole(page, server)
+    for selector in PROSE:
+        expect(page.locator(f"#tool-page {selector}").first).to_be_visible()
+    assert page.locator(".panel-title .n").all_inner_texts() == ["1", "2", "3"]
+    for field, hint in (("input", "input"), ("term", "hide"), ("keep", "keep")):
+        described = f"try-{hint}-hint"
+        expect(page.locator(f"#try-{field}")).to_have_attribute("aria-describedby", described)
+    expect(page.locator("#try-answer-hint")).to_contain_text("To udawana odpowiedź")
+    page.fill("#try-input", "Anna Nowak")
+    expect(page.locator("#try-answer-hint")).to_contain_text("Wklej odpowiedź ze swojego czatu")
+    expect(page.locator("#try-mode")).to_contain_text("Model językowy działa")
+
+
+def test_the_website_draws_the_whole_tool(page: Page) -> None:
+    """As a website has it: this file alone, and a Worker beside it, which here says nothing."""
+    files = {name: (ui_folder() / name).read_text("utf-8") for name in ("tool.js", "tool.css")}
+    files[""] = (
+        '<!doctype html><html lang="pl"><head><link rel="stylesheet" href="tool.css">'
+        '<link rel="icon" href="data:,"></head>'
+        '<body><div id="tool"></div><script src="tool.js"></script></body></html>'
+    )
+    kinds = {"": "text/html", "tool.js": "text/javascript", "tool.css": "text/css"}
+
+    def give(route):
+        name = route.request.url.rsplit("/", 1)[1]
+        route.fulfill(body=files[name], content_type=f"{kinds[name]}; charset=utf-8")
+
+    page.route("http://website.test/**", give)
+    page.add_init_script("window.Worker = class { postMessage() {} terminate() {} };")
+    page.goto("http://website.test/")
+    expect(page.locator(".panel-title .n")).to_have_count(3)
+    expect(page.locator(".chips button")).to_have_count(4)
+    expect(page.locator("#try-input")).not_to_have_value("")
+    for hint in ("input", "hide", "answer"):
+        expect(page.locator(f"#try-{hint}-hint")).to_be_visible()
+    expect(page.locator("#try-private")).to_be_visible()
+
+
+def test_example_is_masked_and_restored(page: Page, server, whole) -> None:
+    open_whole(page, server)
     masked = page.inner_text("#try-masked")
     for token in ("<OSOBA_1:dopełniacz>", "<PESEL_1>", "<IBAN_1>"):
         assert token in masked
@@ -94,8 +193,8 @@ def test_example_is_masked_and_restored(page: Page, server) -> None:
     expect(page.locator("#try-count")).to_have_text("Zamaskowano: 4")
 
 
-def test_every_example_masks_something(page: Page, server) -> None:
-    open_tool(page, server)
+def test_every_example_masks_something(page: Page, server, whole) -> None:
+    open_whole(page, server)
     chips = page.locator(".chips button")
     expect(chips).to_have_count(4)
     for index in range(4):
@@ -237,8 +336,7 @@ def test_a_text_past_the_limit_says_so(page: Page, server) -> None:
 
 def test_places_are_masked_with_the_model_and_the_page_says_it_is_on(page: Page, server) -> None:
     open_tool(page, server)
-    expect(page.locator("#try-mode")).to_have_attribute("data-ner", "on")
-    expect(page.locator("#try-mode")).to_contain_text("Model językowy działa")
+    expect(page.locator("#status")).to_contain_text("Model języka działa")
     page.fill("#try-input", "Jan Kowalski jest w Gdańsku.")
     expect(page.locator("#try-masked")).to_have_text("<OSOBA_1> jest w <MIEJSCE_1>.")
 
@@ -578,9 +676,16 @@ def test_the_page_talks_to_its_own_server_and_keeps_secrets_out_of_addresses(
     for secret in (*SECRETS, "umowa", server.token):
         # The token is in the fragment of the page's own address, which is not sent.
         assert [url for url in urls if secret in url.partition("#")[0]] == []
+
+
+def test_the_whole_tool_counts_connections(page: Page, server, whole) -> None:
+    open_whole(page, server)
     note = page.locator("#try-private")
     expect(note).to_have_attribute("data-foreign", "0")
-    expect(note).to_have_text("Działa na tym komputerze · połączenia z innymi serwerami: 0")
+    expect(note).to_have_text(
+        "Działa na tym komputerze i niczego nie wysyła"
+        " · zablokowane próby połączenia poza Twoim AI: 0"
+    )
 
 
 @pytest.mark.console_errors
@@ -620,12 +725,13 @@ def test_nothing_is_kept_in_the_browser(page: Page, server, samples: Path) -> No
         "databases": 0,
         "workers": 0,
     }
-    # A reload forgets the case: the example is back and the files are gone, on the disk too.
+    # A reload forgets the case: the page is empty and the files are gone, on the disk too.
     folder = server._session.folder
     page.reload()
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     expect(page.locator("#try-file-list")).to_be_hidden()
-    expect(page.locator("#try-table tbody tr", has_text="Jan Kowalski")).to_have_count(1)
+    expect(page.locator("#try-input")).to_have_value("")
+    expect(page.locator("#try-table")).to_be_hidden()
     assert not folder.exists()
 
 
@@ -644,11 +750,11 @@ def test_a_page_left_open_says_that_the_program_was_closed(page: Page, engine) -
 def test_the_default_browser_is_let_in_once(page: Page, server) -> None:
     url = server.browser_url()
     page.goto(url)
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     assert page.url == f"{server.address}/{server.key}/"
     # Loaded again it still works, and going back leads to no address with a secret in it.
     page.reload()
-    page.wait_for_selector('#try-state[data-state="ready"]', timeout=60_000)
+    wait_for_tool(page)
     assert page.evaluate("[document.referrer, location.hash]") == ["", ""]
     page.goto(url)
     expect(page.locator("#refused")).to_be_visible()
@@ -680,7 +786,7 @@ def test_the_english_page(page: Page, engine) -> None:
         expect(page.locator("#try-state")).to_contain_text("is running on this computer")
         expect(page.locator("#try-hide")).to_have_text("Hide this too")
         expect(page.locator("#try-keep-btn")).to_have_text("Don’t hide this")
-        expect(page.locator("#try-mode")).to_contain_text("The language model is on")
+        expect(page.locator("#try-mode")).to_be_hidden()
         assert page.inner_text("main").count("pseudonymisation, not anonymisation") == 1
 
 

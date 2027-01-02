@@ -105,6 +105,11 @@ def version_resource():
     )
 
 
+KEYRING = {
+    "win32": ["keyring.backends.Windows", "win32ctypes.pywin32.win32cred"],
+    "darwin": ["keyring.backends.macOS", "keyring.backends.macOS.api"],
+    "linux": ["keyring.backends.SecretService", "keyring.backends.kwallet", "secretstorage"],
+}
 PACKAGES = distributions("polanon-desktop[window]", MODEL)
 licences(Path(workpath) / "licenses")
 
@@ -116,7 +121,8 @@ datas += [(str(file), "polanon_desktop/ui") for file in (APPS / "ui").glob("*.js
 datas += [(str(file), "polanon_desktop/ui") for file in (APPS / "ui").glob("*.css")]
 # spaCy finds the model, and the parts of a pipeline, by the metadata of the installed packages.
 datas += collect_data_files(MODEL)
-for package in (MODEL, "spacy", "spacy-legacy", "spacy-loggers", "thinc", "polanon"):
+datas += collect_data_files("certifi")
+for package in (MODEL, "spacy", "spacy-legacy", "spacy-loggers", "thinc", "polanon", "keyring"):
     datas += copy_metadata(package)
 
 analysis = Analysis(
@@ -125,9 +131,14 @@ analysis = Analysis(
     datas=datas,
     hiddenimports=[
         MODEL,
-        *collect_submodules("polanon", filter=lambda name: ".gateway" not in name),
+        *collect_submodules("polanon"),
+        # uvicorn finds its loop and its protocol by name.
+        "uvicorn.loops.asyncio",
+        "uvicorn.protocols.http.h11_impl",
         *collect_submodules("spacy_legacy"),
         *collect_submodules("spacy_loggers"),
+        # Found by name when the program runs: where each system keeps its secrets.
+        *KEYRING[sys.platform],
     ],
     runtime_hooks=[str(HERE / "runtime_hook.py")],
     # What the libraries would use if it were there. None of it is needed, and a build made in an
@@ -140,7 +151,7 @@ analysis = Analysis(
 )
 
 #: Left out: sources in C and Cython, tests, and the files that name the folder a package was built in
-#: or installed from. thinc reads its .cu files when it starts, so they stay.
+#: or installed from, as the lists of parts ("sboms") in wheels made with Rust do. thinc reads its .cu files when it starts, so they stay.
 SOURCES = (".pyx", ".pxd", ".pyi", ".c", ".cpp", ".hh", ".h", ".jar", ".py")
 INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "DELVEWHEEL", "direct_url.json")
 
@@ -148,7 +159,7 @@ INSTALLED = ("RECORD", "INSTALLER", "REQUESTED", "DELVEWHEEL", "direct_url.json"
 def wanted(entry):
     path = Path(entry[0])
     return not (
-        path.suffix in SOURCES or path.name in INSTALLED or {"tests", "__pycache__"} & {*path.parts}
+        path.suffix in SOURCES or path.name in INSTALLED or {"tests", "__pycache__", "sboms"} & {*path.parts}
     )
 
 

@@ -20,16 +20,15 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any, TypeVar
+from typing import Any
 
 import polanon
 from polanon import (
     Allowlist,
-    AnonymizationResult,
     Anonymizer,
     DenylistGuard,
     Guard,
@@ -46,46 +45,38 @@ from polanon.docs import (
     ocr_available,
 )
 from polanon.docs.extract import IMAGE_SUFFIXES
-from polanon.policy import LABEL_TO_ENTITY
+
+from polanon_desktop.masker import (
+    MAX_TERM_CHARS,
+    TOKEN,
+    TOO_MANY,
+    Masker,
+    readable,
+    reason,
+    restored_segments,
+    tokens_for,
+    tokens_in,
+    usable,
+)
 
 logger = logging.getLogger(__name__)
 
-_Result = TypeVar("_Result", bound=AnonymizationResult)
-
-#: A token as PolAnon and a model write it: <OSOBA_1>, <OSOBA_1:celownik> for a name in another
-#: case, <OSOBA_1:nazwisko> and <OSOBA_1:nazwisko:celownik> for the surname alone.
-_TOKEN = re.compile(r"<[A-Z_]+_\d+(?::[a-ząćęłńóśźż]+){0,2}>")
-#: The token alone, as the mapping names it, and its label.
-_TOKEN_NAME = re.compile(r"<([A-Z_]+)_\d+")
 _FILE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 #: Characters of a masked file shown on the page; the file itself is whole.
 PREVIEW_CHARS = 4000
-#: Words a person may add to hide or to leave, and the longest of them.
+#: Words a person may add to hide or to leave.
 MAX_TERMS = 200
-MAX_TERM_CHARS = 200
 MAX_FILES = 50
 #: Characters masked at once. With the model PolAnon reads some 25 000 a second, so the longest text
 #: takes about ten seconds and the longest file about a minute.
 MAX_TEXT_CHARS = 200_000
 MAX_FILE_CHARS = 1_000_000
 
-#: The types an allowlist may release; see polanon.allowlist for why there are no others.
-_NAME_TYPES = frozenset({"PERSON", "ORG", "LOCATION", "OTHER"})
 #: Times the files are gone through when one of them brings values the others hold too.
 _SETTLING_PASSES = 4
 #: Masked once at the start, which loads the model.
 _WARM_UP = "Spotkanie w Gdańsku."
-
-#: Why a word named under "Don't hide this" stays hidden. The page has a sentence for each.
-INVALID = "invalid"  # one character, or a label in place of a word
-YOURS = "yours"  # on the person's own list of words to hide
-IDENTIFIER = "identifier"  # a number, an address, an e-mail: never released
-PERSON = "person"  # the name rules have evidence that this is somebody
-PART = "part"  # only a piece of a longer hidden name
-NOT_HIDDEN = "not_hidden"  # nothing hides it
-STILL_HIDDEN = "still_hidden"  # any other reason the engine keeps it
-TOO_MANY = "too_many"  # the list is full
 
 #: What a masked copy adds to its name, so that nobody sends the original in its place.
 _MASKED = {"pl": "zamaskowany", "en": "masked"}
@@ -171,73 +162,6 @@ class _File:
     taken: tuple[str, str] | None = None
 
 
-class _Register:
-    """Every label of the case with its value, and which of the values are masked at present.
-
-    A label is never given to a second value. A value that is no longer masked, such as a word
-    taken off the person's list, keeps its label: the engine is told the label stands for itself,
-    which is how it reserves one, and the value gets the same label should it be found again.
-    """
-
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-        self._retired: set[str] = set()
-        #: Goes up with each change of what is masked.
-        self.version = 0
-
-    def active(self, allowed: Allowlist | None, back: Iterable[str] = ()) -> dict[str, str]:
-        """The mapping to mask with, without the names `allowed` leaves, except those in `back`."""
-        returned = set(back)
-        return {
-            token: token if self._resting(token, value, allowed, returned) else value
-            for token, value in self.values.items()
-            # A surname's label belongs to its person's, which reserves the number.
-            if _base(token) == token or not self._resting(token, value, allowed, returned)
-        }
-
-    def _resting(self, token: str, value: str, allowed: Allowlist | None, back: set[str]) -> bool:
-        base = _base(token)
-        if token in back or base in back:
-            return False
-        if token in self._retired or base in self._retired:
-            return True
-        return allowed is not None and (
-            allowed.allows(value) or allowed.allows(self.values.get(base, value))
-        )
-
-    def known_again(self, mapping: dict[str, str], given: dict[str, str]) -> set[str]:
-        """The resting labels whose values masking just found again and gave new ones."""
-        fresh = {
-            (_label(token), _folded(value))
-            for token, value in mapping.items()
-            if token not in given and value != token
-        }
-        return {
-            token
-            for token, value in self.values.items()
-            if ":" not in token
-            and given[token] == token
-            and value != token
-            and (_label(token), _folded(value)) in fresh
-        }
-
-    def take(self, mapping: dict[str, str], back: Iterable[str]) -> None:
-        """Take over the labels masking added."""
-        returned = {token for token in back if token in self._retired}
-        added = {token: value for token, value in mapping.items() if token not in self.values}
-        self._retired -= returned
-        self.values.update(added)
-        if returned or added:
-            self.version += 1
-
-    def retire(self, tokens: Iterable[str]) -> None:
-        """Stop masking the values of these labels, unless masking finds them by itself."""
-        given = {token for token in tokens if token in self.values} - self._retired
-        if given:
-            self._retired |= given
-            self.version += 1
-
-
 class Session:
     """The files, the text and the words of one case. Its methods may be called from any thread."""
 
@@ -255,19 +179,11 @@ class Session:
         self.folder = Path(tempfile.mkdtemp(prefix="polanon-desktop-case-", dir=parent))
         self._mark = _MASKED["en" if language == "en" else "pl"]
         self._uploads = itertools.count(1)
-        self._hidden: list[str] = []
-        self._kept: list[str] = []
-        self._set_anonymizers()
+        self._masker = Masker(engine)
         # A dict keeps the order the files were added in.
         self._files: dict[str, _File] = {}
-        self._register = _Register()
         self._text = ""
         self._masked = ""
-
-    def _set_anonymizers(self) -> None:
-        self._allowed = Allowlist(self._kept) if self._kept else None
-        self._anonymizer = self._engine.anonymizer(self._hidden, self._kept)
-        self._for_names = self._engine.anonymizer(self._hidden, self._kept, with_ner=False)
 
     def __enter__(self) -> Session:
         """Return the session itself."""
@@ -300,7 +216,8 @@ class Session:
         if self._lock.acquire(blocking=False):
             try:
                 self._files.clear()
-                self._register, self._text, self._masked = _Register(), "", ""
+                self._masker = Masker(self._engine)
+                self._text = self._masked = ""
             finally:
                 self._lock.release()
 
@@ -310,33 +227,15 @@ class Session:
 
     # ---------- Masking with the one register ----------
 
-    def _with_register(self, run: Callable[[dict[str, str]], _Result]) -> _Result:
-        """Mask with the register's labels, and take the new ones into it.
-
-        A value that rested and was found again would get a second label. It is masked once more
-        with its own.
-        """
-        back: set[str] = set()
-        while True:
-            self._check_open()
-            given = self._register.active(self._allowed, back)
-            result = run(given)
-            again = self._register.known_again(result.mapping, given) - back
-            if not again:
-                self._check_open()
-                self._register.take(result.mapping, back)
-                return result
-            back |= again
-
     def _in_use(self) -> dict[str, str]:
         """The labels that stand in the text, the files and their names, with their values."""
         shown = [self._masked]
         for record in self._files.values():
             shown += [record.masked, record.masked_stem]
-        used = {f"{m.group()}>" for text in shown for m in _TOKEN_NAME.finditer(text)}
+        used = {token for text in shown for token in tokens_in(text)}
         return {
             token: value
-            for token, value in self._register.values.items()
+            for token, value in self._masker.register.values.items()
             if token in used and value != token
         }
 
@@ -354,26 +253,23 @@ class Session:
         with self._lock:
             if len(text) > MAX_TEXT_CHARS:
                 raise TextTooLongError
-            before = self._tokens_in(self._masked)
-            result = self._with_register(lambda m: self._anonymizer.anonymize_sync(text, m))
-            self._text, self._masked = text, result.anonymized
+            before = tokens_in(self._masked)
+            masked = self._masker.mask(text, self._check_open)
+            self._text, self._masked = text, masked
             self._forget_what_was_being_typed(before)
             mapping = self._in_use()
             still = []
-            for word in self._kept:
-                tokens = _tokens_for(Allowlist([word]), mapping)
+            for word in self._masker.kept:
+                tokens = tokens_for(Allowlist([word]), mapping)
                 if tokens:
-                    still.append({"word": word, "reason": _reason(tokens)})
+                    still.append({"word": word, "reason": reason(tokens)})
             settle = any(self._stale(record) for record in self._files.values())
             return {
-                "masked": result.anonymized,
+                "masked": masked,
                 "mapping": mapping,
                 "still": still,
                 "settle": settle,
             }
-
-    def _tokens_in(self, masked: str) -> set[str]:
-        return {f"{match.group()}>" for match in _TOKEN_NAME.finditer(masked)}
 
     def _forget_what_was_being_typed(self, before: set[str]) -> None:
         """Stop masking the beginnings of a value the person was still typing.
@@ -381,15 +277,15 @@ class Session:
         The page masks as they type, so "Anna Nowa" was a name for a moment. Its label stays its
         own, but "Nowa" is not a name to look for in every file. A value a file holds stays.
         """
-        values = self._register.values
-        now = self._tokens_in(self._masked)
+        values = self._masker.register.values
+        now = tokens_in(self._masked)
         elsewhere = {
             token
             for record in self._files.values()
-            for token in self._tokens_in(record.masked + record.masked_stem)
+            for token in tokens_in(record.masked + record.masked_stem)
         }
         finished = [values[token].casefold() for token in now if token in values]
-        self._register.retire(
+        self._masker.register.retire(
             token
             for token in before - now - elsewhere
             if token in values
@@ -400,28 +296,11 @@ class Session:
         )
 
     def restore(self, text: str) -> list[list[str | None]]:
-        """Put the real values back into an answer, as [text, token or None] segments.
-
-        polanon restores each token itself, so the page can highlight what came back. Should the
-        pieces ever disagree with restoring the whole text, the whole text wins, without highlights.
-        """
+        """Put the real values back into an answer, as [text, token or None] segments."""
         with self._lock:
             self._check_open()
-            mapping = dict(self._register.values)
-        whole = Anonymizer.restore(text, mapping)
-        segments: list[list[str | None]] = []
-        last = 0
-        for match in _TOKEN.finditer(text):
-            value = Anonymizer.restore(match.group(), mapping)
-            if value == match.group():
-                continue
-            segments.append([text[last : match.start()], None])
-            segments.append([value, match.group()])
-            last = match.end()
-        segments.append([text[last:], None])
-        if "".join(piece or "" for piece, _ in segments) != whole:
-            return [[whole, None]]
-        return segments
+            mapping = dict(self._masker.register.values)
+        return restored_segments(text, mapping)
 
     # ---------- Files ----------
 
@@ -448,7 +327,7 @@ class Session:
             if len(self._files) >= MAX_FILES:
                 upload.unlink(missing_ok=True)
                 raise TooManyFilesError
-            shown = _bare_name(name)
+            shown = bare_name(name)
             suffix = Path(shown).suffix.lower()
             record = _File(shown)
             self._files[file_id] = record
@@ -494,14 +373,14 @@ class Session:
             self._check_open()
             self._settle()
             return {
-                "terms": list(self._hidden),
-                "kept": list(self._kept),
+                "terms": list(self._masker.hidden),
+                "kept": list(self._masker.kept),
                 "files": [
                     {
                         "id": file_id,
                         "name": record.name,
                         "out": "" if record.error else record.out,
-                        "count": len({m.group() for m in _TOKEN_NAME.finditer(record.masked)}),
+                        "count": len(tokens_in(record.masked)),
                         "preview": record.masked[:PREVIEW_CHARS],
                         "cut": len(record.masked) > PREVIEW_CHARS,
                         "error": record.error,
@@ -525,11 +404,12 @@ class Session:
             return
         record.error = record.original = record.masked = ""
         try:
-            if _has_too_much_text(source, ocr=self._engine.ocr):
+            if has_too_much_text(source, ocr=self._engine.ocr):
                 record.error = "too_much_text"
             else:
-                result = self._with_register(
-                    lambda mapping: mask_file(source, target, self._anonymizer, mapping)
+                result = self._masker.with_register(
+                    lambda mapping: mask_file(source, target, self._masker.anonymizer, mapping),
+                    self._check_open,
                 )
                 record.original, record.masked = result.original, result.anonymized
         except SessionClosedError:
@@ -545,29 +425,27 @@ class Session:
         if record.error:
             target.unlink(missing_ok=True)
         self._name(record, target.suffix)
-        record.seen = self._register.version
+        record.seen = self._masker.register.version
 
     def _name(self, record: _File, suffix: str) -> None:
         """Give the masked copy its name: the original's with the labels in it, and marked."""
-        stem = _readable(Path(record.name).stem)
-        masked = self._with_register(lambda m: self._for_names.anonymize_sync(stem, m)).anonymized
         # Nothing hidden: the name keeps its underscores.
-        record.masked_stem = Path(record.name).stem if masked == stem else masked
+        record.masked_stem = self._masker.mask_name(Path(record.name).stem, self._check_open)
         # A file name cannot hold "<", ">" or ":", so "<OSOBA_1:celownik>" is written OSOBA_1.
-        plain = _TOKEN.sub(lambda m: m.group()[1:-1].split(":")[0], record.masked_stem)
+        plain = TOKEN.sub(lambda m: m.group()[1:-1].split(":")[0], record.masked_stem)
         record.out = f"{plain} ({self._mark}){suffix}"
 
     def _stale(self, record: _File) -> bool:
         """Whether a file, or its name, holds a value the register got after it was masked."""
-        if record.error or record.seen == self._register.version:
+        if record.error or record.seen == self._masker.register.version:
             return False
-        known = self._register.active(self._allowed)
+        known = self._masker.active()
         if any(
             mask_known_values(text, known) != text
             for text in (record.masked, _stem_as_text(record.masked_stem))
         ):
             return True
-        record.seen = self._register.version
+        record.seen = self._masker.register.version
         return False
 
     def _settle(self) -> None:
@@ -593,18 +471,15 @@ class Session:
         """
         with self._lock:
             self._check_open()
-            usable = [word for word in _cleaned(words) if _usable(word)]
-            removed = [word for word in self._hidden if word not in usable[:MAX_TERMS]]
-            self._hidden = usable[:MAX_TERMS]
+            wanted = [word for word in cleaned(words) if usable(word)]
+            hidden = wanted[:MAX_TERMS]
             # Their labels rest, unless a rule or the model finds the word by itself.
-            gone = {_folded(word) for word in removed}
-            self._register.retire(
-                [t for t, value in self._register.values.items() if _folded(value) in gone]
-            )
-            self._kept = [word for word in self._kept if not self._is_hidden_by_hand(word)]
-            self._set_anonymizers()
+            self._masker.retire_words(word for word in self._masker.hidden if word not in hidden)
+            self._masker.set_words(hidden, self._masker.kept)
+            kept = [w for w in self._masker.kept if not self._masker.is_hidden_by_hand(w)]
+            self._masker.set_words(hidden, kept)
             self._mask_again()
-            return {**self.files(), "dropped": usable[MAX_TERMS:]}
+            return {**self.files(), "dropped": wanted[MAX_TERMS:]}
 
     def set_kept(self, words: Iterable[object]) -> dict[str, Any]:
         """Replace the words to leave as they are, and mask the files again.
@@ -615,88 +490,34 @@ class Session:
         """
         with self._lock:
             self._check_open()
-            wanted = _cleaned(words)
-            kept = [word for word in self._kept if word in wanted]
+            wanted = cleaned(words)
+            kept = [word for word in self._masker.kept if word in wanted]
             refused = []
             for word in wanted:
                 if word in kept:
                     continue
-                reason = TOO_MANY if len(kept) >= MAX_TERMS else self._refusal(word, kept)
-                if reason:
-                    refused.append({"word": word, "reason": reason})
+                why = TOO_MANY if len(kept) >= MAX_TERMS else self._refusal(word, kept)
+                if why:
+                    refused.append({"word": word, "reason": why})
                 else:
                     kept.append(word)
-            if kept != self._kept:
-                self._kept = kept
-                self._set_anonymizers()
+            if kept != self._masker.kept:
+                self._masker.set_words(self._masker.hidden, kept)
                 self._mask_again()
             return {**self.files(), "refused": refused}
 
-    def _is_hidden_by_hand(self, word: str) -> bool:
-        allowed = Allowlist([word])
-        return any(allowed.allows(term) for term in self._hidden)
-
     def _refusal(self, word: str, kept: list[str]) -> str:
-        """Why leaving `word` would uncover nothing, or "" when it uncovers it."""
-        allowed = Allowlist([word])
-        if not _usable(word) or not allowed:
-            return INVALID
-        if self._is_hidden_by_hand(word):
-            return YOURS
-        before = self._trial(kept)
-        whole = _tokens_for(allowed, before)
-        alone = self._tokens_alone(word, kept, before)
-        if not whole and not alone:
-            return _reason_for_a_part(word, before) or NOT_HIDDEN
-        after = self._trial([*kept, word])
-        left = _tokens_for(allowed, after) | self._tokens_alone(word, [*kept, word], after)
-        if left:
-            return _reason(left)
-        return "" if whole else _reason_for_a_part(word, after)
-
-    def _trial(self, kept: list[str]) -> dict[str, str]:
-        """The labels the case would show if it left `kept`; nothing is written or remembered."""
-        anonymizer = self._engine.anonymizer(self._hidden, kept)
-        mapping = self._register.active(Allowlist(kept) if kept else None)
-        used: set[str] = set()
-        for text in [*(r.original for r in self._files.values() if not r.error), self._text]:
-            self._check_open()
-            result = anonymizer.anonymize_sync(text, mapping)
-            mapping = dict(result.mapping)
-            used |= self._tokens_in(result.anonymized)
-        return {token: mapping[token] for token in mapping if _base(token) in used}
-
-    def _tokens_alone(self, word: str, kept: list[str], mapping: dict[str, str]) -> set[str]:
-        """The tokens `word` becomes by itself: a form the mapping has under another one."""
-        anonymizer = self._engine.anonymizer(self._hidden, kept)
-        masked = anonymizer.anonymize_sync(word, mapping).anonymized
-        return {match.group() for match in _TOKEN.finditer(masked)}
-
-
-def _base(token: str) -> str:
-    """<OSOBA_1> for <OSOBA_1:nazwisko:celownik>."""
-    return f"{token.partition(':')[0]}>" if ":" in token else token
-
-
-def _label(token: str) -> str:
-    return token[1:].rpartition("_")[0]
-
-
-def _folded(value: str) -> str:
-    return " ".join(value.split()).casefold()
-
-
-def _readable(stem: str) -> str:
-    """A file's name as words: in "Umowa_Jan-Kowalski" no rule sees the name through the marks."""
-    return re.sub(r"(?<=[^\W\d_])[-.](?=[^\W\d_])", " ", stem.replace("_", " "))
+        """Why leaving `word` would uncover nothing in this case, or "" when it uncovers it."""
+        texts = [*(r.original for r in self._files.values() if not r.error), self._text]
+        return self._masker.refusal(word, kept, texts, self._check_open)
 
 
 def _stem_as_text(stem: str) -> str:
     """The same for a name that may hold labels already; one that does was made readable before."""
-    return stem if _TOKEN.search(stem) else _readable(stem)
+    return stem if TOKEN.search(stem) else readable(stem)
 
 
-def _has_too_much_text(source: Path, *, ocr: bool) -> bool:
+def has_too_much_text(source: Path, *, ocr: bool) -> bool:
     """Whether a file holds more text than is masked at once.
 
     How much a scan holds is known only once it is read, and reading it twice takes too long.
@@ -713,44 +534,14 @@ def _check_id(file_id: str) -> None:
         raise ValueError("no file id")
 
 
-def _bare_name(name: str) -> str:
+def bare_name(name: str) -> str:
     """The last part of a file's name, whichever system's separators it came with, to be shown."""
     bare = name.replace("\\", "/").rsplit("/", 1)[-1]
     bare = "".join(char for char in bare if char.isprintable()).strip()
     return bare if bare.strip(".") else "plik"
 
 
-def _cleaned(words: Iterable[object]) -> list[str]:
+def cleaned(words: Iterable[object]) -> list[str]:
     """The words with single spaces, cut to length, each once."""
-    cleaned = (" ".join(str(word).split())[:MAX_TERM_CHARS] for word in words)
-    return list(dict.fromkeys(word for word in cleaned if word))
-
-
-def _usable(word: str) -> bool:
-    """A label is no word of the text, and one character would match half of it."""
-    return len(word) >= 2 and not _TOKEN_NAME.search(word)
-
-
-def _tokens_for(allowed: Allowlist, mapping: dict[str, str]) -> set[str]:
-    return {token for token, value in mapping.items() if allowed.allows(value)}
-
-
-def _types(tokens: Iterable[str]) -> set[str]:
-    labels = (_TOKEN_NAME.match(token) for token in tokens)
-    return {LABEL_TO_ENTITY.get(match.group(1), "") for match in labels if match}
-
-
-def _reason(tokens: set[str]) -> str:
-    types = _types(tokens)
-    if types - _NAME_TYPES:
-        return IDENTIFIER
-    return PERSON if "PERSON" in types else STILL_HIDDEN
-
-
-def _reason_for_a_part(word: str, mapping: dict[str, str]) -> str:
-    """Why a word that is only a piece of hidden values stays, or "" when it is in none."""
-    piece = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE)
-    holders = {token for token, value in mapping.items() if piece.search(value)}
-    if not holders:
-        return ""
-    return IDENTIFIER if _types(holders) - _NAME_TYPES else PART
+    shortened = (" ".join(str(word).split())[:MAX_TERM_CHARS] for word in words)
+    return list(dict.fromkeys(word for word in shortened if word))

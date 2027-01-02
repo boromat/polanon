@@ -1,6 +1,5 @@
-/* The page around the tool: a heading and the notes under it. */
+/* The page around the tool: a heading and the one note under it. */
 .app { background: var(--bg-alt); min-height: 100vh; padding-block: 28px 56px; }
 .app-head { max-width: 860px; margin-bottom: 20px; text-align: center; }
-.app-title { display: inline-flex; align-items: center; gap: 12px; margin: 0; font-family: var(--font-display); font-size: 32px; font-weight: 700; letter-spacing: -0.03em; }
-.app-title img { width: 36px; height: 36px; }
-.app-lead { margin: 6px auto 0; max-width: 40em; color: var(--text-2); }
+.app-title { margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
+.app-note { margin-top: 18px; font-size: 13px; text-align: center; color: var(--text-2); }

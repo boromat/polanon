@@ -15,7 +15,15 @@ requires-python = ">=3.11"
 #     python -m spacy download pl_core_news_md
 # Without it the app masks with the rules alone, and says so. The ocr extra is small, and lets a
 # person add scans by installing tesseract alone.
-dependencies = ["polanon[ner,docs,ocr]>=0.7.1"]
+dependencies = [
+    "polanon[ner,docs,ocr,gateway]>=0.7.1",
+    # The conversations are encrypted, and the key to them is in the system's credential store.
+    "cryptography>=42",
+    "keyring>=25",
+    "platformdirs>=4",
+    # The certificates of the providers, for a packaged Python that does not find the system's.
+    "certifi",
+]
 
 [project.optional-dependencies]
 # A window of the system's own web view. Without it the app opens in the default browser.
@@ -42,6 +50,7 @@ extend = "../../pyproject.toml"
 "tests/**" = ["D", "ANN", "S105", "S106", "S603", "RUF001"]
 # http.server names the methods it calls do_GET and do_POST.
 "polanon_desktop/server.py" = ["N802", "N815", "D102"]
+"polanon_desktop/self_test.py" = ["N802", "D102", "D107"]
 
 [tool.mypy]
 python_version = "3.11"

@@ -42,7 +42,7 @@ jobs:
       # The engine of this very commit and the app, installed and not linked, as a program holds them.
       - name: Install
         run: |
-          pip install ".[ner,docs,ocr]"
+          pip install ".[ner,docs,ocr,gateway]"
           pip install "./apps/desktop${{ matrix.extra }}" -r apps/desktop/packaging/requirements.txt
 
       - name: Build the program, try it, and make the files people download

@@ -5,8 +5,9 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from fake_ai import FakeAI, redirected
 
-from polanon_desktop import _connections
+from polanon_desktop import _connections, storage
 from polanon_desktop.self_test import Client
 from polanon_desktop.server import Server
 from polanon_desktop.session import Engine, Session
@@ -32,6 +33,22 @@ def _own_temporary_files(tmp_path, monkeypatch):
     folder = tmp_path / "tmp"
     folder.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(folder))
+
+
+@pytest.fixture(autouse=True)
+def _own_data(tmp_path, monkeypatch):
+    """Nor may it touch the conversations and the keys of whoever runs the tests."""
+    monkeypatch.setattr(storage, "usual_folder", lambda: tmp_path / "usual")
+    monkeypatch.setattr(storage, "system_store", lambda: None)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    """An invented provider, in the place of every real one."""
+    running = FakeAI()
+    redirected(monkeypatch, running)
+    yield running
+    running.close()
 
 
 @pytest.fixture(scope="session")

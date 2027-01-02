@@ -26,7 +26,7 @@ import socketserver
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
@@ -35,6 +35,8 @@ from urllib.parse import unquote
 
 from polanon_desktop import _connections
 from polanon_desktop._workspace import Workspace
+from polanon_desktop.chat import ChatError
+from polanon_desktop.chat_api import ChatApi, Events
 from polanon_desktop.session import (
     Engine,
     Session,
@@ -42,6 +44,7 @@ from polanon_desktop.session import (
     TextTooLongError,
     TooManyFilesError,
 )
+from polanon_desktop.vault import Vault
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +52,8 @@ TOKEN_HEADER = "X-PolAnon-Token"  # noqa: S105 - the header's name, not a token
 CASE_HEADER = "X-PolAnon-Case"
 FILE_ID_HEADER = "X-PolAnon-File"
 FILE_NAME_HEADER = "X-PolAnon-Name"
-#: How many times the program has connected to another computer; the page shows it.
+CHAT_HEADER = "X-PolAnon-Chat"
+#: How many times the program tried to reach another computer than the AI that is set up.
 CONNECTIONS_HEADER = "X-PolAnon-Connections"
 
 MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -61,6 +65,8 @@ MAX_TICKET_BYTES = 1024
 STATUS_WAIT = 20.0
 #: How long a silent connection is kept.
 IDLE_SECONDS = 120
+#: How long what is left of a refused request is thrown away, so that the answer arrives.
+LINGER_SECONDS = 1.0
 #: How long the address given to the default browser works. A browser that is not running yet can
 #: take half a minute to open on a slow computer.
 TICKET_SECONDS = 60.0
@@ -74,6 +80,16 @@ CONTENT_SECURITY_POLICY = (
 )
 
 _STATIC = Path(__file__).parent / "static"
+#: The files of the page that are in apps/ui.
+_SHARED = (
+    "tool.css",
+    "tool.js",
+    "engine-http.js",
+    "chat.css",
+    "chat.js",
+    "chat-text.js",
+    "markdown.js",
+)
 _TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -102,9 +118,7 @@ def _pages(language: str) -> dict[str, Path]:
         "": _STATIC / ("en.html" if language == "en" else "index.html"),
         "app.css": _STATIC / "app.css",
         "icon.svg": _STATIC / "icon.svg",
-        "tool.css": ui / "tool.css",
-        "tool.js": ui / "tool.js",
-        "engine-http.js": ui / "engine-http.js",
+        **{name: ui / name for name in _SHARED},
     }
 
 
@@ -171,7 +185,13 @@ class Server:
     """The server of one run of the app, with its engine and the case that is open."""
 
     def __init__(
-        self, *, language: str = "pl", load: Callable[[], Engine] = Engine, port: int = 0
+        self,
+        *,
+        language: str = "pl",
+        load: Callable[[], Engine] = Engine,
+        port: int = 0,
+        data: Path | None = None,
+        vault: Vault | None = None,
     ) -> None:
         """Listen on 127.0.0.1 and start loading the engine in the background.
 
@@ -179,6 +199,9 @@ class Server:
             language: "pl" or "en", the language of the page.
             load: makes the engine; a test gives one of its own.
             port: 0 for a free port the system picks.
+            data: the folder for the settings and the conversations; without one they are in the
+                temporary folder of the run, and go with it.
+            vault: where the keys are kept; in memory by default.
         """
         self.pages = _pages(language)
         self._language = language
@@ -195,6 +218,13 @@ class Server:
         self._closed = False
         self._http = _HTTPServer(("127.0.0.1", port), _Handler)
         self._workspace = Workspace()
+        self.chat = ChatApi(
+            data or self._workspace.folder / "data",
+            vault or Vault(),
+            language,
+            self._loaded_engine,
+            self._speak,
+        )
         self._http.app = self
         self.port: int = self._http.server_port
         self._threads = [
@@ -203,6 +233,23 @@ class Server:
         ]
         for thread in self._threads:
             thread.start()
+
+    def _loaded_engine(self) -> Engine:
+        if self.engine is None:
+            raise ChatError(503, "loading")
+        return self.engine
+
+    def _speak(self, language: str) -> None:
+        self._language = language
+        self.pages = _pages(language)
+
+    def page_opened(self) -> None:
+        """Leave a mark that the page's script has run: packaging/smoke.py waits for it."""
+        (self._workspace.folder / "page-opened").touch()
+
+    def upload_path(self) -> Path:
+        """A new place in the run's directory to write a file of a conversation to."""
+        return self._workspace.folder / f"chat-{secrets.token_hex(8)}"
 
     @property
     def address(self) -> str:
@@ -253,6 +300,7 @@ class Server:
             if self._closed:
                 return
             self._closed = True
+        self.chat.close()
         self._http.shutdown()
         self._http.server_close()
         self._http.hang_up()
@@ -353,12 +401,14 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _head(
-        self, status: int, kind: str, length: int, more: dict[str, str] | None = None
+        self, status: int, kind: str, length: int | None, more: dict[str, str] | None = None
     ) -> None:
+        """Write the head of an answer. Without a length the body comes in chunks."""
         self.send_response(status)
+        size = ("Transfer-Encoding", "chunked") if length is None else ("Content-Length", length)
         headers = {
             "Content-Type": kind,
-            "Content-Length": str(length),
+            size[0]: str(size[1]),
             # Nothing of the page, least of all a masked file, stays in the browser's cache.
             "Cache-Control": "no-store",
             "Content-Security-Policy": CONTENT_SECURITY_POLICY,
@@ -408,6 +458,21 @@ class _Handler(BaseHTTPRequestHandler):
             more = {"Allow": "GET, POST"} if refused.status == 405 else None
             body = json.dumps({"error": refused.word}).encode()
             self._answer(refused.status, "application/json", body, more)
+            if self.close_connection and not self._body_read and self._announces_a_body():
+                self._linger()
+
+    def _linger(self) -> None:
+        """Let the other side read the answer before a connection with an unread body is closed.
+
+        Closed at once it would be reset, and Windows then drops an answer nobody has read yet.
+        """
+        until = time.monotonic() + LINGER_SECONDS
+        with contextlib.suppress(OSError):
+            self.connection.shutdown(socket.SHUT_WR)
+            while (left := until - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                if not self.connection.recv(64 * 1024):
+                    return
 
     def _announces_a_body(self) -> bool:
         return "Transfer-Encoding" in self.headers or self.headers.get("Content-Length", "0") != "0"
@@ -454,6 +519,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._check_token()
         job = self.path.removeprefix("/api/")
+        if job.startswith("chat/"):
+            self._chat(job.removeprefix("chat/"))
+            return
         if job == "open":
             self._read_json()
             self._json(app.open_case())
@@ -478,6 +546,63 @@ class _Handler(BaseHTTPRequestHandler):
             # The message could quote the text or the document.
             logger.warning("a %s job failed (%s)", job, type(exc).__name__)
             raise _Refused(500, "failed") from None
+
+    # ---------- The chat ----------
+
+    def _chat(self, job: str) -> None:
+        """Run a job of the chat. Its refusals are words as well, with what the provider said."""
+        api = self.server.app.chat
+        try:
+            if job == "attach":
+                self._json(self._attached(api))
+                return
+            result = api.run(job, self._read_json())
+            if job == "state":
+                self.server.app.page_opened()
+            if isinstance(result, dict):
+                self._json(result)
+            else:
+                self._stream(result)
+        except (_Refused, ConnectionError, TimeoutError):
+            raise
+        except ChatError as exc:
+            if self.server.app._closed:
+                raise _Refused(503, "closed") from None
+            self._json({"error": exc.word, "said": exc.said}, exc.status)
+        except Exception as exc:
+            # The message could quote the conversation.
+            logger.warning("a %s job of the chat failed (%s)", job, type(exc).__name__)
+            raise _Refused(500, "failed") from None
+
+    def _attached(self, api: ChatApi) -> dict[str, Any]:
+        length = self._length(MAX_FILE_BYTES)
+        name = unquote(self.headers.get(FILE_NAME_HEADER, ""), errors="replace")
+        upload = self.server.app.upload_path()
+        try:
+            self._receive(upload, length)
+            return api.attach(self.headers.get(CHAT_HEADER, ""), name, upload)
+        finally:
+            upload.unlink(missing_ok=True)
+
+    def _stream(self, events: Events) -> None:
+        """Write events as they come, a line of JSON each."""
+        try:
+            # Started before anything is written: from here on closing them ends the conversation's
+            # turn, also when the page is gone.
+            event: dict[str, Any] | None = next(events, None)
+            self._head(200, "application/x-ndjson; charset=utf-8", None)
+            while event is not None:
+                line = json.dumps(event, ensure_ascii=False).encode("utf-8", "replace") + b"\n"
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
+                event = next(events, None)
+            self.wfile.write(b"0\r\n\r\n")
+        except Exception:
+            # Half an answer was written already: no other can follow it.
+            self.close_connection = True
+            if not isinstance(events, Generator):
+                raise
+            events.close()
+            raise ConnectionAbortedError from None
 
     # ---------- Bodies ----------
 
@@ -544,19 +669,23 @@ class _Handler(BaseHTTPRequestHandler):
         name = unquote(self.headers.get(FILE_NAME_HEADER, ""), errors="replace")
         upload = session.upload_path()
         try:
-            with upload.open("wb") as target:
-                left = length
-                while left:
-                    piece = self.rfile.read(min(left, 1024 * 1024))
-                    if not piece:
-                        self.close_connection = True
-                        raise _Refused(400, "cut_short")
-                    target.write(piece)
-                    left -= len(piece)
-            self._body_read = True
+            self._receive(upload, length)
             self._json(session.add_file(file_id, name, upload))
         finally:
             upload.unlink(missing_ok=True)
+
+    def _receive(self, upload: Path, length: int) -> None:
+        """Write the body of a request to a file."""
+        with upload.open("wb") as target:
+            left = length
+            while left:
+                piece = self.rfile.read(min(left, 1024 * 1024))
+                if not piece:
+                    self.close_connection = True
+                    raise _Refused(400, "cut_short")
+                target.write(piece)
+                left -= len(piece)
+        self._body_read = True
 
     def _remove_file(self, session: Session) -> None:
         self._json(session.remove_file(str(self._read_json().get("fid"))))
