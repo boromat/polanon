@@ -136,7 +136,9 @@ def test_every_block_has_its_copy_button(page: Page, start, browser_name) -> Non
     connect(page, "anthropic")
     page.click("#open-gateway")
     turn_on(page)
-    for provider, panel, count in (("anthropic", "claude", 5), ("openai", "others", 8)):
+    # Anthropic, connected last, is chosen already. Each choice here draws blocks not there before,
+    # so waiting for them waits for the gateway to have started again.
+    for provider, panel, count in (("openai", "others", 8), ("anthropic", "claude", 5)):
         page.select_option("#gateway-to", provider)
         expect(page.locator(f"#gateway-{panel} .snippet").first).to_be_visible(timeout=30_000)
         blocks, buttons = page.locator(".snippet code"), page.locator(".snippet .copy")
