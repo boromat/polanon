@@ -1854,7 +1854,12 @@ def _around_first_name(
             last, tags = following, second & tags  # "Anna Maria", "Jan Paweł"
 
     strong = False
+    last_first_name = last
     following = _neighbour(text, words, last, 1)
+    if following is not None and address is None and _opens_the_next(text, words, following):
+        in_front = _surname_before(text, words, position, tags, trusted)
+        if in_front is not None and _shouted(words[in_front[0]].text):
+            return in_front[0], last, None, False  # "KOWALSKI Jan NOWAK Anna"
     if following is not None:
         candidate = words[following]
         surname = surname_reading(candidate.text)
@@ -1874,6 +1879,21 @@ def _around_first_name(
             last = following
     else:
         across = _surname_across(text, words, last, tags, words[index])
+        if across is not None and address is None:
+            in_front = _surname_before(text, words, position, tags, trusted)
+            if in_front is not None and (in_front[1] or trusted):
+                # "KOWALSKI Jan, NOWAK Anna": the surname beside the name is his, and the one
+                # across the comma or the line opens the next person, if a first name follows it.
+                # If none does it is masked apart, as it was before.
+                following = _neighbour(text, words, across[0], 1)
+                next_surname = surname_reading(words[across[0]].text)
+                if (
+                    following is not None
+                    and next_surname is not None
+                    and next_surname.tags & NAME_FORMS.get(words[following].key, frozenset())
+                ):
+                    return in_front[0], last, None, False
+                return in_front[0], last, across[0], False
         if across is not None:
             surname_index, on_the_next_line = across
             strong = True
@@ -1884,7 +1904,7 @@ def _around_first_name(
 
     if (governed or (called and address is None)) and last == index:
         trusted = False  # "od Marka" alone would mask "Marka" the brand in the rest of the text
-    if last == index and cell is None and address is None:
+    if last == last_first_name and cell is None and address is None:
         before = _surname_before(text, words, position, tags, trusted)
         if before is not None:
             first, settled = before
@@ -2248,6 +2268,8 @@ def _surname_before(
         return (preceding, strong) if strong or trusted else None
     # "Klient: Żółw Maja": a surname of the list settles the first name after it too.
     listed = not trusted and _is_a_listed_surname(name, candidate, tags)
+    if _shouted_in_a_list(text, words, position, tags):
+        return preceding, True
     in_a_field = (
         (trusted or listed)
         and bool(tags & _NOMINATIVE)
@@ -2258,6 +2280,53 @@ def _surname_before(
         and _FIELD_END.match(text, name.end) is not None
     )
     return (preceding, listed) if in_a_field else None
+
+
+#: What stands before a person in a list with no label: the start of the text or of a line, maybe
+#: with a number or a bullet, or the comma or the semicolon after the person before.
+_LIST_ITEM = re.compile(
+    r"(?:(?:\A|[\r\n])[ \t\u00a0]*(?:\d{1,3}[.)][ \t\u00a0]*|[-*\u2022\u2013][ \t\u00a0]+)?"
+    r"|[,;][ \t\u00a0]*)\Z"
+)
+
+
+def _opens_the_next(text: str, words: list[_Word], index: int) -> bool:
+    """Whether a surname in capitals has a first name in Title case after it: "NOWAK Anna"."""
+    following = _neighbour(text, words, index, 1)
+    return (
+        following is not None
+        and _shouted(words[index].text)
+        and _is_title_case(words[following].text)
+        and words[following].key in NAME_FORMS
+    )
+
+
+def _shouted_in_a_list(
+    text: str, words: list[_Word], position: tuple[int, int], tags: frozenset[Tag]
+) -> bool:
+    """Whether a listed surname in capitals opens an item of a list: "ŻÓŁW Jan, WRÓBEL Anna".
+
+    The capitals beside a first name in Title case are how a list of people sets the surname
+    apart, and there it needs no label. Only a surname of the list counts, as "FAKTURA Jan" and
+    "PILNE Anna" open a line too, and only where the first names end the field.
+    """
+    index = position[0]
+    candidate, name = words[index - 1], words[index]
+    if not (
+        bool(tags & _NOMINATIVE)
+        and _shouted(candidate.text)
+        and _is_title_case(name.text)
+        and candidate.key in _LISTED_SURNAMES
+        and not _is_title(candidate)
+        and _LIST_ITEM.search(text, max(0, candidate.start - _LOOK_BACK), candidate.start)
+    ):
+        return False
+    last = index
+    while (following := _neighbour(text, words, last, 1)) is not None:
+        if words[following].key not in NAME_FORMS:
+            return False
+        last = following
+    return _FIELD_END.match(text, words[last].end) is not None
 
 
 #: Surnames without a telling ending, folded; see :mod:`polanon.guards._noun_surnames`.

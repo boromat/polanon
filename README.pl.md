@@ -1346,7 +1346,8 @@ repertorium A, znaki spraw urzędów („GK.6730.123.2024.AB”), po polskiej, a
 numery umów i polis `<NR_UMOWY_1>`, klientów, pacjentów, studentów i szkód `<NR_KLIENTA_1>` oraz
 dokumentów: kart pobytu, dowodów rejestracyjnych, legitymacji, prawa wykonywania zawodu (PWZ), recept,
 orzeczeń o niepełnosprawności, dyplomów, uprawnień zawodowych, IMEI telefonu,
-zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery kart bibliotecznych i lojalnościowych,
+zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery aktów stanu cywilnego, ze słowami przed
+numerem i bez nich („1465011/00/AU/2015/123456”), numery kart bibliotecznych i lojalnościowych,
 pracowników i liczników `<NR_KLIENTA_1>`, osobiste numery podatkowe i ubezpieczenia z USA, Kanady,
 Wielkiej Brytanii, Irlandii, Niemiec, Francji, Hiszpanii, Włoch, Holandii, Belgii, Szwajcarii,
 Szwecji, Danii, Czech, Finlandii, Portugalii, Rumunii, Bułgarii, Chorwacji, Grecji, Węgier i Ukrainy, adresy w dużej części Europy, Stanach Zjednoczonych i Kanadzie
@@ -1373,7 +1374,15 @@ wskazuje imię lub nazwisko: wewnątrz zdania i nie w nazwie miejsca, więc „w
 zostaje po „Michał Góra”. Na początku zdania, gdzie wielką literę ma każde słowo, jest maskowany
 w przypadku, od którego zdanie może się zacząć, zapisany tak, jak odmienia się nazwisko: „Kozła nie
 było” i „Dudzie wysłałem ofertę” są maskowane, tak samo „Zimą jest zimno” po „Jan Zima”, a „Kocie
-oczy” po „Jan Kot” zostają. Z dodatkiem `ner` model spaCy dokłada
+oczy” po „Jan Kot” zostają.
+Firma jest rozpoznawana także po nazwie bez formy prawnej: po „Zielony Dom sp. z o.o.” samo
+„Zielony Dom” idzie jako `<FIRMA_1:nazwa>`. Nazwa z co najmniej dwóch słów liczy się tam, gdzie ma
+wielkie litery firmy albo stoi cała wielkimi, więc „zielony dom” zostaje; nazwa z jednego słowa,
+„Budex”, tylko tam, gdzie wielka litera wskazuje nazwę, i nigdy, gdy jest zwykłym słowem, imieniem
+albo nazwą znaną wszystkim: po „Dom sp. z o.o.” żadne „Dom” nie jest maskowane. Nazwisko
+rozstrzelone, „J A N   K O W A L S K I”, i takie, w którym skan wstawił cyfry zamiast liter, „J0AN
+K0WALSKI”, są czytane jak nazwisko i wracają tak, jak były zapisane. Same inicjały, „powód J.K.”,
+zostają czytelne, chyba że model czyta w trybie paranoid. Z dodatkiem `ner` model spaCy dokłada
 miejsca poza adresem i polem formularza oraz nazwy, których nie wykrywa nic innego. Opcjonalny
 drugi etap pozwala małemu lokalnemu modelowi przejrzeć *zamaskowany* tekst pod kątem tego, co
 z kontekstu wciąż pozwala kogoś zidentyfikować. Pozostałe daty też są rozpoznawane, ale zostają
@@ -1503,8 +1512,11 @@ wspólne dla dwóch osób dostaje własny token, także od chwili, gdy druga oso
 się w rozmowie. Mapowanie trzyma nazwisko pod tym tokenem tak, jak zapisał je tekst,
 `{"<OSOBA_1:nazwisko:celownik>": "Kowalskiemu"}`, więc przywracanie oddaje je dokładnie, a nazwisko
 jest maskowane wszędzie, gdzie pojawi się później. Model może sam napisać taki token i dostanie samo
-nazwisko, odmienione. `CASED_TOKEN_PATTERN` rozpoznaje token z przypadkiem i bez oraz token
-nazwiska. Zapisy różniące się
+nazwisko, odmienione. Nazwa firmy bez formy prawnej dostaje token firmy z dopiskiem `nazwa`,
+`<FIRMA_1:nazwa>`, a mapowanie trzyma ją tak, jak zapisał ją tekst; nazwa wspólna dla dwóch firm,
+zapisana innymi literami niż pierwsza albo z końcówką, „Budexu”, dostaje własny token, tak jak
+przy stałych tokenach. `CASED_TOKEN_PATTERN` rozpoznaje token z przypadkiem i bez, token
+nazwiska oraz token firmy z `nazwa`. Zapisy różniące się
 tylko wielkością liter, rodzajem białych znaków (spacja
 niełamiąca, podział wiersza, kilka spacji z rzędu) albo niewidocznymi znakami to ta sama wartość;
 tak samo identyfikator, którego grupy zapisano osobno albo razem: wszystkie te zapisy dzielą jeden

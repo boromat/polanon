@@ -1563,3 +1563,18 @@ async def test_only_an_error_loses_the_key_and_only_a_key_that_is_a_secret():
             answer = await gw.post("/v1/chat/completions", json=asked)
             text = _streamed_text(answer) if streamed else answer.text
             assert "Czym jest lm-studio?" in text
+
+
+@pytest.mark.parametrize(
+    ("language", "name"), [("pl", "Jan Token"), ("pl", "Anna Dane"), ("en", "Jan Treat")]
+)
+async def test_a_name_that_is_a_word_of_the_gateways_own_note_does_not_stop_the_call(
+    language, name
+):
+    """The note about tokens is the gateway's, so the last check finds no value of anybody in it."""
+    provider = Provider()
+    async with client(provider, instructions=language) as gw:
+        response = await gw.post("/v1/chat/completions", json=chat(f"Dzwonił pan {name}."))
+    assert response.status_code == 200
+    assert name not in provider.sent()
+    assert name in response.json()["choices"][0]["message"]["content"]
