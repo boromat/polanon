@@ -4,9 +4,13 @@ name: Release
 # and creates a GitHub release whose notes come from CHANGELOG.md. Nothing is published before every
 # job of ci.yml has passed on the tagged commit, and what goes to PyPI is the very wheel and sdist
 # those jobs tested.
+#
+# Only a tag of the engine starts it: v, then the three numbers of its version. The apps in apps/ are
+# released under tags of their own, desktop-v1.0.0, which must never publish the engine. The first
+# pattern does not match those, and the second says so out loud, whatever the first becomes.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*", "!desktop-*"]
 
 permissions:
   contents: read

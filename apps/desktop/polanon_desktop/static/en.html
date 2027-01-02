@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>PolAnon</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="tool.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="engine-http.js" defer></script>
+  <script src="tool.js" defer></script>
+</head>
+<body>
+<main class="app">
+  <header class="wrap app-head">
+    <h1 class="app-title"><img src="icon.svg" alt="">PolAnon</h1>
+    <p class="app-lead">Paste a text or add a file. The AI gets labels instead of personal data, and you get its answer with the real data.</p>
+  </header>
+
+  <div class="wrap try-wrap" id="tool"></div>
+
+  <div class="wrap try-wrap tool-after">
+    <div class="panel">
+      <h2>What happens to your data</h2>
+      <ul class="tool-points">
+        <li><h3>It stays on this computer</h3><p>This program processes the text and the files. It does not connect to the internet, and the counter at the top shows the measurement.</p></li>
+        <li><h3>It is gone when you close it</h3><p>The files you add lie in a temporary directory, which the program deletes at the end. The table of labels is in memory alone: once closed, the data in an answer cannot be brought back.</p></li>
+        <li><h3>This is pseudonymisation, not anonymisation</h3><p>Whoever has the table of labels can bring the data back, so a text with labels is still personal data.</p></li>
+        <li><h3>Read it before you send it</h3><p>PolAnon can miss something. Hide such a word with “Hide this too”.</p></li>
+      </ul>
+    </div>
+    <ul class="try-notes">
+      <li>The data in the examples is invented.</li>
+      <li>The program is open source under GPL-3.0: github.com/boromat/polanon</li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>

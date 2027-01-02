@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polanon-desktop"
+dynamic = ["version"]
+description = "PolAnon Desktop: mask Polish personal data in text and files on your own computer, before an AI sees it."
+license = "GPL-3.0-only"
+# setup.py puts apps/LICENSE into the wheel: a pattern here cannot reach above this directory.
+license-files = []
+authors = [{ name = "BoroMat" }]
+requires-python = ">=3.11"
+# Also needs the spaCy model, which pip does not find by itself:
+#     python -m spacy download pl_core_news_md
+# Without it the app masks with the rules alone, and says so. The ocr extra is small, and lets a
+# person add scans by installing tesseract alone.
+dependencies = ["polanon[ner,docs,ocr]>=0.7.1"]
+
+[project.optional-dependencies]
+# A window of the system's own web view. Without it the app opens in the default browser.
+window = ["pywebview>=5.1"]
+dev = ["pytest>=8", "pytest-playwright>=0.5"]
+
+[project.urls]
+Source = "https://github.com/boromat/polanon/tree/main/apps"
+
+[tool.setuptools]
+packages = ["polanon_desktop"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = { attr = "polanon_desktop.__version__" }
+
+[tool.setuptools.package-data]
+polanon_desktop = ["static/*"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN", "S105", "S106", "S603", "RUF001"]
+# http.server names the methods it calls do_GET and do_POST.
+"polanon_desktop/server.py" = ["N802", "N815", "D102"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+ignore_missing_imports = true
+# The engine beside it, whose own types are checked by its own run.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../.."
+
+[[tool.mypy.overrides]]
+module = ["polanon", "polanon.*"]
+follow_imports = "silent"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "console_errors: the browser is expected to log an error in this test",
+    "tries_another_origin: the addresses the test itself tries, which the browser may report",
+]

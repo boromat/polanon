@@ -14,7 +14,8 @@ import zipfile
 from email.parser import Parser
 from pathlib import Path
 
-#: Tracked, and of no use to someone who has the sdist: the repository's own machinery.
+#: Tracked, and of no use to someone who has the sdist: the repository's own machinery,
+#: and the apps, which have a licence and packages of their own.
 NOT_IN_THE_SDIST = (
     ".dockerignore",
     ".editorconfig",
@@ -23,6 +24,7 @@ NOT_IN_THE_SDIST = (
     ".gitignore",
     ".pre-commit-config.yaml",
     "Dockerfile",
+    "apps/",
     "deploy/",
 )
 #: Written by the build itself.
