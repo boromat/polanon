@@ -25,6 +25,8 @@ It is pseudonymisation, not anonymisation: whoever has the table of labels can b
 - **Come back to it**: conversations stay on your computer, encrypted, until you delete them.
 - **Without an AI**: the older tool, under "Without AI: copy and paste", masks a text for you to paste
   into any chat and puts the data back into the answer you paste in.
+- **Claude Code and other tools**: a gateway on your computer that masks what such a tool sends to the
+  AI you connected, and restores the answers. See [below](#the-gateway-for-other-tools).
 
 ![The first screen, where an AI is connected](desktop/docs/connect.png)
 
@@ -78,7 +80,7 @@ of its own:
 
 ```bash
 python -m venv .venv-installers && source .venv-installers/bin/activate   # Windows: .venv-installers\Scripts\activate
-pip install ".[ner,docs,ocr]"
+pip install ".[ner,docs,ocr,gateway]"
 pip install "./apps/desktop[window]" -r apps/desktop/packaging/requirements.txt   # on Linux without [window]
 python apps/desktop/packaging/build.py --package
 python apps/desktop/packaging/smoke.py apps/desktop/dist/PolAnon-Desktop-*
@@ -90,7 +92,8 @@ more, and on Linux `build.py` downloads the tool that makes the AppImage and che
 `--package` it makes and checks only the program's folder. PowerShell does not expand the `*` in the last
 line: name the files there.
 
-`smoke.py` unpacks, mounts or installs each file, starts the program with `--self-test`, opens its page,
+`smoke.py` unpacks, mounts or installs each file, starts the program with `--self-test`, which also sends a
+request through the gateway, opens its page,
 chats with an invented AI on this computer, finds the conversation after a restart and deletes it, and looks for tests, caches and the build machine's paths among the files. On Windows it installs and
 uninstalls PolAnon for real, and refuses to where it is installed already. `POLANON_CONSOLE=1` makes a
 Windows build with a console, to see what a broken one says.
@@ -106,7 +109,7 @@ From the root of the repository, with Python 3.11 or newer:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # on Windows: .venv\Scripts\activate
-pip install -e ".[ner,docs,ocr]"
+pip install -e ".[ner,docs,ocr,gateway]"
 pip install -e "apps/desktop[window]"
 python -m spacy download pl_core_news_md
 python -m polanon_desktop
@@ -173,6 +176,30 @@ and `~/.local/share/PolAnon` on Linux.
   What PolAnon recognises by itself stays hidden when you take it off your own list of words, and a
   name stays hidden in the whole conversation when one of the texts surely uses it for a person.
 
+### The gateway for other tools
+
+![The screen that connects Claude Code and other tools](desktop/docs/gateway.png)
+
+"Claude Code and other tools" in the menu runs the engine's own gateway, `polanon.gateway`, inside the
+program, and shows its address and key already written into the settings of Claude Code, n8n, Open WebUI
+and LibreChat. It is off until you turn it on, and stops when the program closes.
+
+- It serves one of the connections saved in the program at a time. Claude Code needs the one to
+  Anthropic; the others need one that speaks the OpenAI API.
+- It listens on `127.0.0.1` alone, port 8788 or another when that one is taken, and answers nobody
+  without its random key. It refuses every call a web page makes. The gateway key lies in the credential
+  store beside the API keys, and stands in clear text in the settings of the tools you paste it into. It
+  opens the gateway only. No tool and no page gets the API key.
+- It masks the messages and the results of tools that go to the AI. File names and code are masked only
+  where the engine finds personal data. A request with an image, or with anything else it cannot mask, is
+  refused. What a tool sends elsewhere by itself, such as telemetry, does not pass through it.
+- Nothing of a request is kept or logged. The screen counts requests, and that is all.
+- A Claude Pro or Max subscription is not supported. Claude Code can send a subscription's requests
+  [through a gateway](https://code.claude.com/docs/en/llm-gateway), but
+  [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) do not let other developers'
+  programs pass on a claude.ai sign-in. Whether a gateway on your own computer would be an exception they
+  do not say, so the program uses an API key only.
+
 ### The tool without an AI
 
 - The table of labels is in memory alone. A label shown once stands for the same value until the case
@@ -202,7 +229,7 @@ python -m playwright install chromium
 python -m pytest apps/desktop/tests
 ```
 
-`test_ui.py` and `test_chat_ui.py` drive the page in a browser, and the others need none. Add
+`test_ui.py`, `test_chat_ui.py` and `test_gateway_ui.py` drive the page in a browser, and the others need none. Add
 `--browser chromium --browser firefox --browser webkit` to try all three. All data in them is invented. No
 AI provider is called: `fake_ai.py` stands in for each, and the tests read what it received.
 

@@ -51,6 +51,7 @@
   var ICONS = {
     plus: "M12 5v14M5 12h14", menu: "M4 7h16M4 12h16M4 17h16", send: "M12 19V5M6 11l6-6 6 6",
     stop: "M7 7h10v10H7z", clip: "M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.500 8.500a2 2 0 0 1-3-3L14 7",
+    plug: "M9 4v5M15 4v5M6.500 9h11v3a5.500 5.500 0 0 1-11 0zM12 17.500V21",
     gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5", swap: "M8 4L4 8l4 4M4 8h12M16 12l4 4-4 4M20 16H8",
     more: "M6 12h.01M12 12h.01M18 12h.01", eye: "M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6zM12 9.500v5M9.500 12h5"
   };
@@ -163,7 +164,7 @@
 
   // ---------- The page ----------
 
-  var stage = byId("stage"), side = byId("side"), chatView = byId("chat"), settingsView = byId("settings"), toolView = byId("tool-page");
+  var stage = byId("stage"), side = byId("side"), chatView = byId("chat"), settingsView = byId("settings"), toolView = byId("tool-page"), gatewayView = byId("tools");
   var messages, list, input, sendButton, picker, chips, notes, footer, title, wordsButton, search;
 
   function buildSide() {
@@ -174,6 +175,7 @@
       h("button", { type: "button", id: "new-chat", class: "side-button side-new", on: { click: newChat } }, icon("plus"), T.newChat),
       search, h("nav", { class: "side-list", "aria-label": T.chats }, list),
       h("button", { type: "button", id: "open-tool", class: "side-button", on: { click: function () { show("tool"); } } }, icon("swap"), T.noAi),
+      h("button", { type: "button", id: "open-gateway", class: "side-button", on: { click: function () { show("gateway"); } } }, icon("plug"), T.tools),
       h("button", { type: "button", id: "open-settings", class: "side-button", on: { click: function () { show("settings"); } } }, icon("gear"), T.settings)
     ]);
     byId("tool-menu").addEventListener("click", function () { document.body.classList.toggle("side-open"); });
@@ -222,6 +224,9 @@
     chatView.hidden = view !== "chat";
     settingsView.hidden = view !== "settings" && view !== "connect";
     toolView.hidden = view !== "tool";
+    gatewayView.hidden = view !== "gateway";
+    if (view === "gateway") openGateway();
+    byId("open-gateway").setAttribute("aria-current", String(view === "gateway"));
     byId("open-tool").setAttribute("aria-current", String(view === "tool"));
     byId("open-settings").setAttribute("aria-current", String(view === "settings"));
     if (view === "settings" || view === "connect") drawSettings(view === "connect");
@@ -479,16 +484,16 @@
   }
 
   function copyButton(text) {
-    var copy = button(T.copy, "copy", async function () {
+    var label = h("span", { text: T.copy });
+    return h("button", { type: "button", class: "copy", on: { click: async function () {
       try {
         await navigator.clipboard.writeText(text);
-        copy.textContent = T.copied;
+        label.textContent = T.copied;
       } catch (error) {
-        copy.textContent = T.copyFailed;
+        label.textContent = T.copyFailed;
       }
-      setTimeout(function () { copy.textContent = T.copy; }, 1800);
-    });
-    return copy;
+      setTimeout(function () { label.textContent = T.copy; }, 1800);
+    } } }, label);
   }
 
   function drawMessage(message, last) {
@@ -1064,6 +1069,155 @@
       said, found
     ]);
     if (one.local) { said.textContent = T.detecting; look(); }
+  }
+
+  // ---------- The gateway for other tools ----------
+
+  var gateway = null, gatewayTimer = 0;
+  var G = T.gateway;
+
+  async function openGateway() {
+    gatewayView.replaceChildren();
+    try {
+      await engineReady;
+      gateway = await job("gateway");
+      drawGateway();
+    } catch (error) {
+      if (!ended) drawGateway(error);
+    }
+  }
+
+  async function changeGateway(name, fields) {
+    try {
+      gateway = await job(name, fields);
+      drawGateway();
+    } catch (error) {
+      try { gateway = await job("gateway"); } catch (again) { /* the first error is the one to tell */ }
+      drawGateway(error);
+    }
+  }
+
+  // The count goes on while the screen is open. Only that line is drawn again: a selection stays.
+  function watchGateway() {
+    clearTimeout(gatewayTimer);
+    if (gatewayView.hidden || ended || !gateway || !gateway.on) return;
+    gatewayTimer = setTimeout(async function () {
+      try {
+        var before = gateway, now = await job("gateway");
+        if (gateway !== before || gatewayView.hidden) return;
+        gateway = now;
+        if (now.on !== before.on) { drawGateway(); return; }
+        byId("gateway-count").textContent = countLine();
+      } catch (error) { return; }
+      watchGateway();
+    }, 2000);
+  }
+  function countLine() { return fill(G.count, { n: gateway.answered, bad: gateway.failed }); }
+
+  // Something to copy: one value, or several lines.
+  function snippet(heading, text, id) {
+    return h("div", { class: "snippet", id: id },
+      h("div", { class: "snippet-head" }, h("h3", { text: heading }), named(copyButton(text), heading)),
+      h("pre", { tabIndex: 0, "aria-label": heading }, h("code", { text: text })));
+  }
+  function values(heading, address, key, id) {
+    return h("div", { class: "snippet", id: id }, h("div", { class: "snippet-head" }, h("h3", { text: heading })),
+      h("dl", {}, [[G.address, address], [G.key, key]].map(function (one) {
+        return h("div", {}, h("dt", { text: one[0] }), h("dd", {}, h("code", { text: one[1] })), named(copyButton(one[1]), heading + ", " + one[0]));
+      })));
+  }
+  function named(copy, what) {
+    copy.appendChild(h("span", { class: "sr-only", text: ": " + what }));
+    return copy;
+  }
+
+  function drawGateway(error) {
+    gatewayView.replaceChildren();
+    var page = h("div", { class: "page" });
+    add(gatewayView, [h("header", { class: "bar" }, menuButton(), h("h1", { class: "chat-title", text: G.title })), page]);
+    if (error) add(page, h("p", { class: "note", role: "alert", text: problem(error) }));
+    if (gateway) add(page, [switchPanel(), gateway.on ? [claudePanel(), othersPanel()] : null]);
+    add(page, h("section", { class: "panel" }, h("h2", { text: G.limits }),
+      h("ul", { class: "points" }, G.points.map(function (point) { return h("li", { text: point }); })),
+      h("p", { class: "fine", text: T.pseudonym })));
+    watchGateway();
+  }
+
+  function switchPanel() {
+    var panel = h("section", { class: "panel" }, h("h2", { text: G.name }), h("p", { text: G.text }));
+    var options = connected();
+    if (!options.length) {
+      add(panel, [h("p", { class: "callout", text: G.none }), button(G.connect, "btn btn-small", function () { show("connect"); }, { id: "gateway-connect" })]);
+      return panel;
+    }
+    var pick = h("select", { id: "gateway-to", class: "field" }, options.map(function (one) {
+      return h("option", { value: one.id, text: T.providers[one.id][0] + " (" + one.origin + ")" });
+    }));
+    var known = options.some(function (one) { return one.id === gateway.provider; });
+    pick.value = known ? gateway.provider : state.ai.active;
+    var status = h("p", { id: "gateway-state", class: "gateway-state", role: "status", "data-state": gateway.on ? "ready" : "off", text: gateway.on ? fill(G.on, { port: gateway.port }) : G.off });
+    var turn = h("input", { type: "checkbox", role: "switch", id: "gateway-on" });
+    turn.checked = gateway.on;
+    function change() {
+      turn.disabled = pick.disabled = true;
+      if (!turn.checked) { changeGateway("gatewayStop"); return; }
+      status.textContent = G.starting;
+      changeGateway("gatewayStart", { provider: pick.value });
+    }
+    turn.addEventListener("change", change);
+    pick.addEventListener("change", function () { if (turn.checked) change(); });
+    add(panel, [
+      h("label", { class: "label", for: "gateway-to", text: G.to }), pick,
+      h("label", { class: "check gateway-turn" }, turn, G.turn), status,
+      gateway.on ? h("p", { id: "gateway-count", class: "fine", text: countLine() }) : null,
+      gateway.moved ? h("p", { id: "gateway-moved", class: "callout", text: fill(G.moved, { port: gateway.moved }) }) : null,
+      gateway.on ? [
+        values(G.any, origin() + "/v1", gateway.key, "gateway-any"),
+        h("p", { class: "fine", text: G.keyText + (gateway.keeps_key ? "" : " " + G.keyMemory) }),
+        button(G.newKey, "copy", async function () {
+          if (await dialog(G.newKey, [h("p", { text: G.newKeyText })], G.newKey, true)) changeGateway("gatewayKey");
+        }, { id: "gateway-key" })
+      ] : h("p", { class: "fine", id: "gateway-waiting", text: G.waiting }),
+      h("p", { class: "fine gateway-closes", text: G.closes })
+    ]);
+    return panel;
+  }
+  function origin() { return "http://127.0.0.1:" + gateway.port; }
+
+  function claudePanel() {
+    var panel = h("section", { class: "panel", id: "gateway-claude" }, h("h2", { text: G.claude }));
+    if (gateway.provider !== "anthropic") {
+      add(panel, h("p", { class: "callout", text: G.claudeNeeds }));
+    } else {
+      var env = { ANTHROPIC_BASE_URL: origin(), ANTHROPIC_AUTH_TOKEN: gateway.key };
+      var lines = function (before, equals) {
+        return Object.keys(env).map(function (name) { return before + name + equals + '"' + env[name] + '"'; }).concat("claude").join("\n");
+      };
+      add(panel, [
+        snippet(G.powershell, lines("$env:", " = "), "claude-powershell"),
+        snippet(G.shell, lines("export ", "="), "claude-shell"),
+        snippet(G.settings, JSON.stringify({ env: env }, null, 2), "claude-settings"),
+        h("p", { class: "fine", text: G.settingsText }), h("p", { class: "fine", text: G.check })
+      ]);
+    }
+    add(panel, h("p", { class: "callout", id: "gateway-subscription", text: G.subscription }));
+    return panel;
+  }
+
+  function othersPanel() {
+    var panel = h("section", { class: "panel", id: "gateway-others" }, h("h2", { text: G.others }));
+    if (gateway.provider === "anthropic") { add(panel, h("p", { class: "callout", text: G.othersNeed })); return panel; }
+    var address = origin() + "/v1", key = gateway.key;
+    var mine = connected().filter(function (one) { return one.id === gateway.provider; })[0];
+    // JSON strings are YAML strings as well.
+    var yaml = ["endpoints:", "  custom:", '    - name: "PolAnon"', "      apiKey: " + JSON.stringify(key), "      baseURL: " + JSON.stringify(address),
+      "      models:", "        default: [" + JSON.stringify(mine ? mine.model : "") + "]", "        fetch: true"].join("\n");
+    add(panel, [
+      values(G.n8n, address, key, "gateway-n8n"), values(G.webui, address, key, "gateway-webui"),
+      snippet(G.libre, yaml, "gateway-libre"),
+      snippet(G.docker, "http://host.docker.internal:" + gateway.port + "/v1", "gateway-docker")
+    ]);
+    return panel;
   }
 
   // ---------- Start ----------

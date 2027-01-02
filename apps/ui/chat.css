@@ -179,6 +179,24 @@ dialog .check { margin-top: 18px; }
 .card .card-said { margin: 12px 0 0; font-size: 14px; }
 .card-said[data-state="ok"] { color: var(--ok); }
 .card-said[data-state="error"] { color: var(--bad); }
+
+/* ---------- The gateway for other tools ---------- */
+.gateway-turn { margin-top: 16px; font-weight: 600; }
+.page .panel .gateway-state { margin: 8px 0 4px 28px; font-size: 14px; color: var(--text-2); }
+.page .panel .gateway-state[data-state="ready"] { color: var(--ok); font-weight: 600; }
+.page .panel #gateway-count { margin-left: 28px; }
+.page .panel .gateway-closes { margin: 14px 0 0; }
+.snippet { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 5px 8px 5px 14px; background: var(--bg-alt); }
+.snippet h3 { margin: 0; font-size: 14px; }
+.snippet pre { margin: 0; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
+.snippet code { font-family: var(--mono); font-size: 13px; letter-spacing: 0; }
+.snippet dl { margin: 0; padding: 4px 8px 4px 14px; }
+.snippet dl > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 0; }
+.snippet dt { flex: 0 0 9.5em; font-size: 13px; color: var(--text-2); }
+.snippet dd { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.points { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; }
+
 .ended { position: fixed; z-index: 20; inset: auto 16px 16px; margin: 0 auto; max-width: 560px; padding: 14px 18px; border-radius: 14px; background: var(--text); color: var(--bg); font-size: 15px; text-align: center; }
 .stage > .app { min-height: 100%; }
 
