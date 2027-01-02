@@ -1427,7 +1427,8 @@ def _text_and_mapping(body: dict[str, Any]) -> tuple[str, dict[str, str]]:
         )
     for token, value in mapping.items():
         # As a mapping holds them: <OSOBA_1>, with no case, and a surname written alone under its
-        # person's token, <OSOBA_1:nazwisko> or <OSOBA_1:nazwisko:celownik>.
+        # person's token, <OSOBA_1:nazwisko> or <OSOBA_1:nazwisko:celownik>, and a company's name
+        # without its legal form, <FIRMA_1:nazwa>.
         if held_type(token) is None:
             raise _RefusalError(
                 400,

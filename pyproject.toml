@@ -65,6 +65,9 @@ docs = ["pypdf>=6.21.1", "python-docx>=1.1", "openpyxl>=3.1", "lxml>=5.0"]
 # Scans and photos, read by OCR. Also needs the tesseract program with its Polish data, which pip
 # cannot install: apt install tesseract-ocr tesseract-ocr-pol, or the Windows installer.
 ocr = ["pytesseract>=0.3.9", "pillow>=10"]
+# PDF files and pictures with their values blacked out for good: polanon.docs.blackout_file, and
+# --blackout. PDFium draws the pages. Scans and pictures need the ocr extra as well.
+blackout = ["pypdf>=6.21.1", "pypdfium2>=5.0", "pillow>=10"]
 # Tests, lint and types. The recipes in examples/ are tested against the real provider SDKs when
 # those are installed (pip install anthropic openai), and skipped when they are not. ruff and mypy
 # are pinned to the versions of .pre-commit-config.yaml: a new release of either reports new things,

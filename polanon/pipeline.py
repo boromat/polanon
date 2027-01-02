@@ -23,6 +23,7 @@ from types import MappingProxyType
 from typing import Any, TypeVar
 
 from polanon._canonical import canonical
+from polanon._company_names import CompanyNames, company_name
 from polanon._detection import detect
 from polanon._inflection import (
     CASE_NAMES,
@@ -57,6 +58,7 @@ from polanon._matching import (
     place_known_values,
     place_needles,
     reading,
+    skeleton,
     surname_holder,
     token_keys,
     type_of,
@@ -66,12 +68,16 @@ from polanon._quotes import unquoted
 from polanon._view import View, detection_view
 from polanon.allowlist import Allowlist
 from polanon.guards.base import Guard
-from polanon.guards.names_pl import capital_opens_a_sentence, capital_tells_a_name
+from polanon.guards.names_pl import (
+    capital_opens_a_sentence,
+    capital_tells_a_name,
+    reads_as_a_name,
+)
 from polanon.guards.recognizers_pl import LABELLED_KRS
 from polanon.institutions import Institutions, towns_of_places, without_institutions
 from polanon.judge.base import Judge, JudgeError, JudgeFinding
 from polanon.judge.parsing import MIN_FINDING_CHARS
-from polanon.policy import ENTITY_TYPES, LABEL_TO_ENTITY, SURNAME, token_for
+from polanon.policy import COMPANY_NAME, ENTITY_TYPES, LABEL_TO_ENTITY, SURNAME, token_for
 from polanon.pseudonyms import Pseudonyms, owner_lookup
 from polanon.types import (
     ADDED_SOURCE,
@@ -137,6 +143,9 @@ class _TokenAllocator:
     is, and restoring gives it back exactly. A person the text names further on, after the
     surname, is given the next number at the surname, so the numbers still follow the reading
     order.
+
+    A company's name without its legal form, "Zielony Dom" beside "Zielony Dom sp. z o.o.", takes
+    the company's token with "nazwa" in the same way, ``<FIRMA_1:nazwa>``; see :meth:`_company`.
     """
 
     def __init__(
@@ -154,6 +163,8 @@ class _TokenAllocator:
         self._by_surname: dict[tuple[str, str], list[int]] = {}
         self._indexed = 0
         self._expected_by_surname: dict[tuple[str, str], list[int]] | None = None
+        #: The companies the text names, by their bare name as `_Held.companies` has them.
+        self._expected_companies: dict[str, list[str]] = {}
         self._pseudonyms = pseudonyms
         self._taken = (
             None if pseudonyms is None else owner_lookup(pseudonyms, self._mapping, type_of)
@@ -180,6 +191,10 @@ class _TokenAllocator:
         """
         self._read_the_mapping()
         keys = token_keys(value, entity_type)
+        company = self._company(value, entity_type, keys)
+        if company is not None:
+            self._mapping.setdefault(company, value)
+            return company
         for key in keys:
             known = self._held.by_value.get(key)
             if known is not None:
@@ -222,6 +237,8 @@ class _TokenAllocator:
         self._mapping.setdefault(token, value)
         if self._pseudonyms is None and entity_type == "PERSON":
             self._held.know_person(token, self._mapping[token])
+        if self._pseudonyms is None and entity_type == "ORG":
+            self._held.know_company(token, self._mapping[token])
         return token
 
     def _base_form(self, value: str, entity_type: str) -> tuple[str, str] | None:
@@ -248,14 +265,43 @@ class _TokenAllocator:
                 return nominative, case_name
         return None
 
-    def expect(self, values: Iterable[str]) -> None:
+    def expect(self, values: Iterable[str], companies: Iterable[str] = ()) -> None:
         """Note the people a text names, in reading order, before their tokens are handed out.
 
         A surname written before the person's whole name then finds the person; see
-        :meth:`_surname`.
+        :meth:`_surname`. So does a company's bare name the company, one of `companies`.
         """
         self._expected = list(dict.fromkeys(values))
         self._expected_by_surname = None
+        self._expected_companies = {}
+        for value in dict.fromkeys(companies):
+            name = company_name(value)
+            if name is not None:
+                self._expected_companies.setdefault(skeleton(name), []).append(value)
+
+    def _company(self, value: str, entity_type: str, keys: list[tuple[str, str]]) -> str | None:
+        """Return the token of the one company whose name without the legal form `value` is.
+
+        None where two companies go by the name, "Zielony Dom sp. z o.o." and "Zielony Dom S.A.",
+        and where the mapping holds the name in another letter case already: the name then takes a
+        token of its own, so that each spelling restores as it was written. One the mapping held
+        as a value before the whole name came keeps its token.
+        """
+        if self._pseudonyms is not None or entity_type != "ORG":
+            return None
+        read = reading(value)
+        known = next((self._held.by_value[key] for key in keys if key in self._held.by_value), None)
+        if known is not None and reading(self._mapping[known]) == read:
+            return None
+        name = skeleton(read)
+        held = self._held.companies.get(name, ())
+        expected = self._expected_companies.get(name, [])
+        firms = {canonical(self._mapping[token], entity_type) for token in held}
+        if len(firms.union(canonical(firm, entity_type) for firm in expected)) != 1:
+            return None
+        token = held[0] if held else self.allocate(expected[0], entity_type)
+        company = f"{token[:-1]}:{COMPANY_NAME}>"
+        return company if reading(self._mapping.get(company, value)) == read else None
 
     def _surname(self, value: str, entity_type: str, keys: list[tuple[str, str]]) -> str | None:
         """Return the token of the one person whose surname `value` is, with its case, or None.
@@ -379,11 +425,17 @@ class _Held:
     people: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Every person's token and kept form, in the order they became known.
     persons: list[tuple[str, str]] = field(default_factory=list)
+    #: A company's name without its legal form, as the search reads it -> the companies' tokens.
+    companies: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def copy(self) -> _Held:
         """Return the same, to add the tokens of one text to."""
         return _Held(
-            self.by_value.copy(), self.counters.copy(), self.people.copy(), self.persons.copy()
+            self.by_value.copy(),
+            self.counters.copy(),
+            self.people.copy(),
+            self.persons.copy(),
+            self.companies.copy(),
         )
 
     def read(self, entries: Iterable[tuple[str, str]]) -> None:
@@ -413,6 +465,8 @@ class _Held:
             if entity_type == "PERSON":
                 self.know_person(token, value)
                 met.add(canonical(value, entity_type))
+            elif entity_type == "ORG":
+                self.know_company(token, value)
         # Sorting keeps the order of equals, so of two equal numbers the one read first is first.
         self.persons.sort(key=lambda person: _number(person[0]))
         for name in met:
@@ -428,6 +482,14 @@ class _Held:
         if match is not None and len(match.group("n")) <= _COUNTED_DIGITS:
             label, number = match.group("label"), int(match.group("n"))
             self.counters[label] = max(self.counters.get(label, 0), number)
+
+    def know_company(self, token: str, value: str) -> None:
+        """Remember a company's token by its name without the legal form, if it is looked for."""
+        name = company_name(value)
+        if name is not None:
+            tokens = self.companies.get(skeleton(name), ())
+            if token not in tokens:
+                self.companies[skeleton(name)] = (*tokens, token)
 
     def know_person(self, token: str, value: str) -> None:
         """Remember a person's token by the canonical form of its value, for the other cases.
@@ -504,7 +566,8 @@ def mask_known_values(text: str, mapping: Mapping[str, str]) -> str:
     its person's token, ``<OSOBA_1:nazwisko:celownik>``, is replaced with that token.
 
     The parts of a value :func:`anonymize` masks on their own are masked here too: "Kowalski" after
-    "Jan Kowalski" becomes ``<OSOBA_1:nazwisko>``, and so do its cases, a login made of the surname
+    "Jan Kowalski" becomes ``<OSOBA_1:nazwisko>``, and so do its cases, "Zielony Dom" after
+    "Zielony Dom sp. z o.o." ``<FIRMA_1:nazwa>``, a login made of the surname
     and the handle of a profile's link, under the token of the value they are of. A surname two
     people of the mapping share takes the token of the first of them, since none is allocated.
 
@@ -535,7 +598,7 @@ def known_values_in(text: str, mapping: Mapping[str, str]) -> list[tuple[int, in
 
     A part of a value and a form of a surname come with the token of the value.
     """
-    known, forms, opening, surnames = _values_with_parts(tuple(mapping.items()))
+    known, forms, opening, surnames, companies = _values_with_parts(tuple(mapping.items()))
     haystack = Haystack.of(text, detection_view(text))
     logins = [_needle(login, token) for login, token in logins_of(text, surnames)]
     values = longest_first(
@@ -550,14 +613,29 @@ def known_values_in(text: str, mapping: Mapping[str, str]) -> list[tuple[int, in
         for part in _sheltered(match)
     ]
     matches = place_needles(text, haystack, values, occupied).matches
-    for found, reads_as_a_name in (
+    for found, told in (
         (forms, capital_tells_a_name),
         (opening, capital_opens_a_sentence),
     ):
         taken = occupied + [(start, end) for start, end, _ in matches]
-        matches += form_matches(haystack, found, taken, reads_as_a_name)
+        matches += form_matches(haystack, found, taken, told)
+    matches = _with_companies(haystack, companies, occupied, matches)
     matches += _krs_with_other_zeros(text, mapping, occupied, matches)
     return sorted(matches)
+
+
+def _with_companies(
+    haystack: Haystack,
+    companies: CompanyNames,
+    tokens: list[tuple[int, int]],
+    matches: list[tuple[int, int, str]],
+) -> list[tuple[int, int, str]]:
+    """Return `matches` with the bare names of the companies, in place of what one of them holds."""
+    found = companies.found_in(haystack, tokens, [(start, end) for start, end, _ in matches])
+    if not found:
+        return matches
+    covered = Ranges((start, end) for start, end, _ in found)
+    return [match for match in matches if not covered.overlaps(match[0], match[1])] + found
 
 
 def _krs_with_other_zeros(
@@ -609,7 +687,11 @@ def tokens_of_whole_values_in(text: str, mapping: Mapping[str, str]) -> set[str]
     return payloads_placed(
         text,
         Haystack.of(text, detection_view(text)),
-        _held(mapping),
+        [
+            (value, token)
+            for value, token in _held(mapping)
+            if held_type(token) != "ORG" or surname_holder(token) is None
+        ],
         # A password typed as "<ADMIN_2024>" is read as text where it is the value looked for.
         lambda value: around(value.strip()) if value.strip() in written else sheltered,
     )
@@ -642,6 +724,7 @@ def _values_with_parts(
     Mapping[str, str],
     Mapping[str, str],
     Mapping[str, tuple[int, str]],
+    CompanyNames,
 ]:
     """Return what hides the values of a mapping's `entries` in a text, for any text.
 
@@ -649,15 +732,26 @@ def _values_with_parts(
     place: the values with their tokens, then the parts that identify on their own, "Kowalski" of
     "Jan Kowalski", and the handle of a profile's link, with the token of the value they are of.
     The forms, "Wróbla" of "Paweł Wróbel", come as :func:`~polanon._known_parts.form_keys` gives
-    them, those that open a sentence after the others. Last are the surnames that
-    :func:`~polanon._known_parts.logins_of` finds the logins of a text with.
+    them, those that open a sentence after the others. Then come the surnames that
+    :func:`~polanon._known_parts.logins_of` finds the logins of a text with, and last the names of
+    the companies without their legal forms.
 
     Kept until :func:`forget`: the last check reads every text of a call against one mapping.
     """
     held = _held(dict(entries))
     # A surname that became two people's keeps a token of its own too, which is the one to write.
     held.sort(key=lambda pair: surname_holder(pair[1]) is not None)
-    values = list(held)
+    companies = CompanyNames()
+    for value, token in held:
+        name = company_name(value) if held_type(token) == "ORG" else None
+        if name is not None:
+            companies.add(name, token)
+    values = []
+    for value, token in held:
+        if held_type(token) == "ORG" and _is_a_bare_name(value, token, companies):
+            companies.add(value, token, instead=surname_holder(token) is None)
+        else:
+            values.append((value, token))
     forms: dict[str, str] = {}
     opening: dict[str, str] = {}
     people: dict[str, str] = {}  # a person's name or a part of one -> the token
@@ -678,7 +772,17 @@ def _values_with_parts(
             forms.setdefault(key, whose)
         for key in opening_keys:
             opening.setdefault(key, whose)
-    return NeedleIndex(needles(values)), forms, opening, surnames_of(people)
+    return NeedleIndex(needles(values)), forms, opening, surnames_of(people), companies
+
+
+def _is_a_bare_name(value: str, token: str, companies: CompanyNames) -> bool:
+    """Whether a company the mapping holds is another one's name without the legal form.
+
+    It is looked for as such a name is, where it reads as one: as a value "Zielony Dom" would mask
+    every "zielony dom" of the next message. It has the company's token with "nazwa", or one of its
+    own where two companies go by the name.
+    """
+    return surname_holder(token) is not None or companies.holds(value)
 
 
 @lru_cache(maxsize=1024)
@@ -708,7 +812,18 @@ def _token_of_a_part(token: str, written: str, mapping: Mapping[str, str]) -> st
     number longer than the counter gives, carries no case.
     """
     match = TOKEN_RE.fullmatch(token)
-    if match is None or type_of(token) != "PERSON" or len(match["n"]) > _COUNTED_DIGITS:
+    if match is None or len(match["n"]) > _COUNTED_DIGITS:
+        return token
+    if type_of(token) == "ORG":
+        name = company_name(mapping.get(token, token))
+        # With an ending glued to it at most, "Budexu"; the whole name is longer by its form.
+        bare = name is not None and len(reading(written)) <= len(name) + _LONGEST_ENDING
+        return (
+            f"{token[:-1]}:{COMPANY_NAME}>"
+            if bare and not _whole(token, written, mapping)
+            else token
+        )
+    if type_of(token) != "PERSON":
         return token
     value = mapping.get(token, token)
     spelled = " ".join(written.split()).casefold()
@@ -721,6 +836,17 @@ def _token_of_a_part(token: str, written: str, mapping: Mapping[str, str]) -> st
     forms = surname_cases(value)
     cases = [case for key in keys for case in forms.get(key, ())]
     return _surname_token(token, cases) if cases else token
+
+
+#: The longest case ending glued to a company's name, "owi".
+_LONGEST_ENDING = 3
+
+
+def _whole(token: str, written: str, mapping: Mapping[str, str]) -> bool:
+    """Whether `written` is the whole value of a company's token."""
+    entity_type = "ORG"
+    keys = token_keys(mapping.get(token, token), entity_type)
+    return not set(keys).isdisjoint(token_keys(written, entity_type))
 
 
 def _surname_token(token: str, cases: Iterable[str | None]) -> str:
@@ -909,7 +1035,8 @@ def _substitute(text: str, spans: list[Span], allocator: _TokenAllocator) -> _Ma
     cursor = 0
     written = 0
     allocator.expect(
-        text[span.start : span.end] for span in sorted(spans) if span.entity_type == "PERSON"
+        (text[span.start : span.end] for span in sorted(spans) if span.entity_type == "PERSON"),
+        (text[span.start : span.end] for span in sorted(spans) if span.entity_type == "ORG"),
     )
     for span in sorted(spans):
         plain_masked.append(written)
@@ -965,6 +1092,8 @@ class _Known:
     readings: set[str] = field(default_factory=set)
     #: The values of type ``LOCATION``, for :func:`~polanon.institutions.towns_of_places`.
     places: list[str] = field(default_factory=list)
+    #: The names of the companies without their legal forms, found where they read as names.
+    companies: CompanyNames = field(default_factory=CompanyNames)
     #: The values as they are searched for: those of the mapping, which every text of a call
     #: shares, and those added since, of which a text holds nearly all.
     index: NeedleIndex = field(default_factory=NeedleIndex)
@@ -979,6 +1108,7 @@ class _Known:
             self.surnames.copy(),
             self.readings.copy(),
             self.places.copy(),
+            self.companies.copy(),
             self.index,
             self.added.copy(),
         )
@@ -994,6 +1124,8 @@ class _Known:
 
     def holds(self, value: str, entity_type: str) -> bool:
         """Whether the value is known already, in this letter case where it matters."""
+        if entity_type == "ORG" and self.companies.holds(value):
+            return True
         return (value.strip(), folds(entity_type)) in self.values
 
     def add(self, value: str, entity_type: str) -> None:
@@ -1017,6 +1149,10 @@ class _Known:
     def remember(self, value: str, entity_type: str, *, trusted: bool) -> None:
         """Add a value with the parts of it that identify on their own, and with its forms."""
         self.add(value, entity_type)
+        if entity_type == "ORG":
+            name = company_name(value)
+            if name is not None:
+                self.companies.add(name, entity_type)
         for part in known_parts(value, entity_type, trusted=trusted):
             self.add(part, entity_type)
         for part in person_parts(value, entity_type):
@@ -1064,7 +1200,11 @@ def _known_from(mapping: Mapping[str, str]) -> _Known:
     known = _Known() if grown is None else grown[1].copy()
     for token, value in entries[0 if grown is None else len(grown[0]) :]:
         entity_type = held_type(token)
-        if entity_type is not None and value != token:
+        if entity_type is None or value == token:
+            continue
+        if entity_type == "ORG" and _is_a_bare_name(value, token, known.companies):
+            known.companies.add(value, entity_type)
+        else:
             known.remember(value, entity_type, trusted=False)
     known.settle()
     others = [held for held in before if held is not grown]
@@ -1108,7 +1248,8 @@ def _mask_stage1(
     The parts of a value that point to the same thing on their own are known values too: the
     surname of a person, the handle in a link to a profile. The forms of a surname, its cases the
     stem gives, are masked as whole words where a capital tells a name, and at the start of a
-    sentence in a case one may open with. See :mod:`polanon._known_parts`.
+    sentence in a case one may open with. See :mod:`polanon._known_parts`. So is a company's name
+    without its legal form, where it reads as a name: see :mod:`polanon._company_names`.
 
     A token the mapping already holds is left whole: neither a detection nor a known value cuts
     into it, and a detection that runs past it keeps what lies outside.
@@ -1134,11 +1275,13 @@ def _mask_stage1(
     merged = _resolved(detected, text)
 
     known = _known_from(existing_mapping)
+    merged = _told_as_companies(merged, text, known)
     absorbed = _absorbed(merged, detected, text, tokens, haystack)
     for span in merged + absorbed:
         value = text[span.start : span.end]
         trusted = span.score >= _TRUSTED_SCORE
-        known.remember(value, span.entity_type, trusted=trusted)
+        if span.entity_type != "ORG" or not known.companies.holds(value):
+            known.remember(value, span.entity_type, trusted=trusted)
     # What the forms and the towns add is a value of its own, masked in the next message wherever it
     # stands, and so it is here: "Wróbla", told a name in "aneks dla Wróbla", went out in the
     # "Oferta Wróbla" of the line below.
@@ -1193,6 +1336,12 @@ def _placed(
     )
     held = Ranges(tokens)
     matches = [found for found in placement.matches if not held.overlaps(found[0], found[1])]
+    standing = [(span.start, span.end) for span in merged]
+    for start, end, kind in known.companies.found_in(
+        haystack, tokens, standing + [(start, end) for start, end, _ in matches]
+    ):
+        matches = [one for one in matches if not (start <= one[0] and one[1] <= end)]
+        matches.append((start, end, kind))
     covered = Ranges((start, end) for start, end, _ in matches)
     kept = [span for span in merged if not covered.overlaps(span.start, span.end)]
     occurrences = matches + [
@@ -1211,6 +1360,36 @@ def _placed(
     # JSON, lost to a company and left "n", masked from then on in every "\n" of the call.
     stray = _stray_pieces(spans, found, text)
     return [span for span in spans if (span.start, span.end) not in stray]
+
+
+def _told_as_companies(merged: list[Span], text: str, known: _Known) -> list[Span]:
+    """Return `merged` with each bare name of a company a company's, and note those names.
+
+    The model reads the "Budex" of "Budex nie zapłacił" as a person as often as not, and the firm
+    of "Budex S.A." then had two tokens of two types. A word that is a name of people stays one:
+    "Kowalski" beside "Kowalski S.A." may be either. The full stop of a sentence the model took
+    with the name is left outside it, "Umowa z Zielony Dom.".
+    """
+    for span in merged:
+        name = company_name(text[span.start : span.end]) if span.entity_type == "ORG" else None
+        if name is not None:
+            known.companies.add(name, "ORG")
+    if not known.companies:
+        return merged
+    told: list[Span] = []
+    for span in merged:
+        value = text[span.start : span.end]
+        end = span.end - value.endswith(".")
+        value = text[span.start : end]
+        if (
+            span.entity_type in ("PERSON", "ORG")
+            and span.score < _TRUSTED_SCORE
+            and known.companies.holds(value, declined=True)
+            and (len(value.split()) > 1 or not reads_as_a_name(value))
+        ):
+            span = Span(span.start, end, "ORG", span.score, span.source)
+        told.append(span)
+    return told
 
 
 def _resolved(detected: list[Span], text: str) -> list[Span]:

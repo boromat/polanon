@@ -315,6 +315,7 @@ and the restored answer matter as much as the numbers.
 | A [gateway](#a-gateway-for-any-openai-compatible-tool) for tools that use the OpenAI API | `pip install "polanon[gateway,ner]"` |
 | Text out of PDF, DOCX and XLSX files, and [masked copies](#documents-pdf-docx-xlsx-and-scans) of them | `pip install "polanon[docs]"` |
 | Scans and photos too, read by OCR | `pip install "polanon[docs,ocr]"` and tesseract with its Polish data |
+| A PDF with its values [blacked out for good](#blacked-out-for-good) | `pip install "polanon[blackout]"`, and `ocr` with tesseract for scans |
 | The gateway as a Docker image, with the spaCy model inside | `docker pull ghcr.io/boromat/polanon-gateway:0.7` |
 
 Then use `default_guards()` with the model, or `default_guards(with_ner=False)` without it.
@@ -365,6 +366,7 @@ polanon --restore --mapping mapping.json --file answer.txt  # the model's answer
 polanon --json "Jan Kowalski, PESEL 50810112354"  # {"text": "...", "mapping": {...}}
 polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json  # a masked copy
 polanon --restore --file answer.docx --out answer-restored.docx --mapping mapping.json  # a file restored
+polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout  # black boxes, nothing to restore
 polanon --ner --institutions masked --file pismo.txt  # courts and offices masked as well
 polanon --skip GPS --skip KW --file pismo.txt  # GPS coordinates and land registers left readable
 ```
@@ -412,6 +414,7 @@ is not recognised, and its `2>` wraps stderr in error records. If you do pipe, r
 | `--file PATH` | read the text from a file; many times with `--out` |
 | `--out PATH` | write a masked copy of the file in its own format, or with `--restore` the file with its originals; with several `--file`, the directory for them |
 | `--neutral-names PATH` | name the copies `dokument-1.docx`, `dokument-2.txt`, and write the names of the originals to this file; with `--restore`, give them back |
+| `--blackout` | make the `--out` copy of a PDF or a picture one that [cannot be undone](#blacked-out-for-good): pictures of its pages, the values painted black |
 | `--mapping PATH` | write the mapping to this file, not to stderr; with `--restore`, read it from there |
 | `--restore` | put the originals back into masked text, with `--mapping` or `--key` |
 | `--save-key PATH` | write the mapping to a key file encrypted under a password |
@@ -570,6 +573,69 @@ pixels is not given to OCR, and a damaged file is reported as unreadable without
 needs the `ocr` extra and the tesseract program with its Polish data, which pip cannot install:
 `apt install tesseract-ocr tesseract-ocr-pol` on Debian and Ubuntu, or tesseract's installer for
 Windows with Polish ticked.
+
+### Blacked out for good
+
+A masked copy is made to be undone: its mapping restores it. For a document to be shown to somebody
+else or published there is `blackout_file`, which covers the values with black boxes and keeps
+nothing to restore them from. It takes a PDF or a picture and needs the `blackout` extra:
+
+```python
+from polanon import Anonymizer, default_guards
+from polanon.docs import blackout_file
+
+anonymizer = Anonymizer(default_guards(with_ner=False))
+
+result = blackout_file("umowa.pdf", "umowa-zaczerniona.pdf", anonymizer)
+result.entity_counts  # {"PERSON": 1, "PESEL": 1}
+result.page_counts  # {1: {"PERSON": 1, "PESEL": 1}}
+result.widened  # what was covered because it could not be read
+result.ocr_pages  # the pages OCR read: look at these most closely
+```
+
+`anonymizer.blackout_file("umowa.pdf", "umowa-zaczerniona.pdf")` is the same as a method, and
+`--blackout` on the command line, which prints the counts to stderr:
+
+```console
+$ polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout
+umowa-zaczerniona.pdf
+page 1: PERSON 1, PESEL 1
+a value that was not found is still visible: read the copy before you show it
+```
+
+A box drawn over a text that is still in the file hides nothing from a program that reads the file.
+Here each page is drawn as a picture, the boxes are painted into its pixels, and a new PDF is
+written from those pictures alone. It has no text, fonts, form fields, notes, links, attachments or
+properties, so the covered values are not in it in any form. The price is that the text of the copy
+cannot be selected or searched, and that a screen reader finds none.
+
+The file is read as one text, as for `mask_file`: a person named in full on page 1 is covered on
+page 3 by the surname alone. `mapping=` takes the mapping of other files of the case, whose values
+are covered too. The result holds counts and no originals; `with_mapping=True` adds the mapping for
+your own record, to be kept as safe as the document.
+
+**Read the copy before you show it.** A value the masking did not find stays visible. So may a code
+to be scanned, such as a QR code, a face, and what OCR misread. A box is as wide as what it covers,
+so its width, and the words around it, can still point to a person. Blacking out is a tool, not a
+promise that the document meets any law.
+
+What cannot be read is covered as well, or has the file refused, and `result.widened` says so with
+the number of the page:
+
+| On the page | Without OCR | With OCR |
+|---|---|---|
+| A picture, or a drawing that may be letters, such as a logo | covered whole, `picture_not_read` | the page is read, and the values in it covered |
+| The same, over more than half of the page: a scan, also one with a text layer under it | the file is refused, `ocr_unavailable` | likewise |
+| A word OCR is not sure of | | covered, `ocr_unsure` |
+| A page OCR reads no word of | | its pictures are covered, and the whole page where it has no text, `ocr_read_nothing` |
+| Characters whose font does not say which letters they are | their line is covered, `unreadable_text` | the same, unless OCR reads them |
+| A value whose place cannot be told | its line is covered, or else the page, `value_not_located` | likewise |
+
+Pages are drawn with 200 dots per inch; `dpi=` takes 72 to 600. A page of text takes about 0.1 to
+0.2 MB. A file of more than 500 pages is refused as `unpacks_too_large`, a page of more than 50
+million pixels as `image_too_large`, and a damaged file or one with a password as `unreadable`.
+Nothing is written then. A PDF's pages are drawn by PDFium, which serves one thread at a time, so
+blackouts started at once run one after another.
 
 ## Streaming
 
@@ -1065,7 +1131,8 @@ What it does with a call:
   is refused if one is still there. Names from code the masking leaves as they are, such as field
   names, ids and tools' names, are not searched.
 - A note telling the model what the tokens are joins the system message: `--instructions en`, or
-  `none` to leave it out.
+  `none` to leave it out. The note is the gateway's own text, so the search above leaves it out:
+  a client whose name is a word of it, Token or Dane, gets an answer like anyone else.
 - `--paranoid` masks every name the spaCy model finds, as `mode="paranoid"` does. By default
   what it finds in English prose, code and identifiers is left out, since an agent's prompt,
   tools and logs are full of English words the Polish model takes for names.
@@ -1318,7 +1385,8 @@ references (znak sprawy, "GK.6730.123.2024.AB"), after their labels in Polish, E
 the numbers of contracts and insurance policies `<NR_UMOWY_1>`, of customers, patients, students and
 claims `<NR_KLIENTA_1>`, and of documents: residence cards, vehicle registration certificates,
 student and professional cards, prescriptions, disability certificates, diplomas, professional
-licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the numbers of library and
+licences, a doctor's PWZ, a telephone's IMEI, foreign passports and IDs `<NR_DOKUMENTU_1>`, the number of an
+entry in the civil registry, with words before it or without ("1465011/00/AU/2015/123456"), the numbers of library and
 loyalty cards, employees and meters `<NR_KLIENTA_1>`, the personal tax and insurance numbers of the
 US, Canada, the UK, Ireland, Germany, France, Spain, Italy, the Netherlands, Belgium, Switzerland,
 Sweden, Denmark, Czechia, Finland, Portugal, Romania, Bulgaria, Croatia, Greece, Hungary and Ukraine, addresses in much of Europe, the United States and Canada
@@ -1345,6 +1413,14 @@ name, so "w Zielonej Górze" stays after "Michał Góra". At the start of a sent
 word has a capital, it is masked in a case a sentence may open with, written as the surname
 declines: "Kozła nie było" and "Dudzie wysłałem ofertę" are masked, and so is "Zimą jest zimno"
 after "Jan Zima", while "Kocie oczy" stays after "Jan Kot".
+A company is known by its name without the legal form too: after "Zielony Dom sp. z o.o.", "Zielony
+Dom" goes out as `<FIRMA_1:nazwa>`. A name of two words or more counts where it has the company's
+capitals or is all in capitals, so "zielony dom" stays; a name of one word, "Budex", only where its
+capital tells a name, and never one that is a common word, a first name or a name everybody knows:
+after "Dom sp. z o.o." no "Dom" is masked. A name written letter by letter,
+"J A N   K O W A L S K I", and one with digits a scan put in for letters, "J0AN K0WALSKI", are read
+as the name and come back as written. Initials alone, "powód J.K.", stay readable, unless the model
+reads in paranoid mode.
 With the `ner` extra, a spaCy model adds the places outside an address or a form field and the
 names nothing else marks. An optional second stage lets a small local model review the *masked*
 text for what still identifies someone
@@ -1471,7 +1547,11 @@ surname two people share keeps a token of its own, also from the moment a second
 joins the conversation. The mapping keeps the surname under that token as the text wrote it,
 `{"<OSOBA_1:nazwisko:celownik>": "Kowalskiemu"}`, so restoring gives it back exactly and the surname
 is masked wherever it comes later. A model may write such a token itself and gets the surname alone,
-declined. `CASED_TOKEN_PATTERN` matches a token with a case or without, and a surname's token.
+declined. A company's name without its legal form takes the company's token with `nazwa`,
+`<FIRMA_1:nazwa>`, and the mapping holds it as written; where two companies go by one name, in
+another letter case than the first and with an ending, "Budexu", it keeps a token of its own, as it
+does with stable tokens. `CASED_TOKEN_PATTERN` matches a token with a case or without, a surname's
+token and a company's with `nazwa`.
 Spellings that differ only in letter
 case, in the kind of whitespace (a no-break space, a line break, a run of spaces) or in invisible
 characters are the same value, and so are an identifier's groups written apart or together: they

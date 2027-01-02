@@ -198,7 +198,8 @@ tokens reach the provider, and puts the originals back into the answer, also whi
   pass, and masks, leaves out or refuses the rest: see
   [Masked copies of Office files](#masked-copies-of-office-files), which also names what stays. A
   scan is masked as well as OCR reads it: a PESEL it misreads fails its checksum and goes out as
-  read, unless its label stands right before it.
+  read, unless its label stands right before it. A copy nobody can restore is another function: see
+  [Blacked-out copies](#blacked-out-copies).
 - **A PESEL that lost its zero, with no label beside it.** Excel drops the zeros in front of a PESEL it
   reads as a number. After the word "PESEL" or under it in a table such a number is masked. Without
   the word ten digits are masked only when they give a birth in 2000-2009, are no NIP and do not
@@ -411,6 +412,44 @@ can change the file, can write a known token into the address of a link, and the
 once the file is restored. Look at the links of a file you do not trust before you follow one. A
 restored value is never a formula in a workbook; in a CSV file, which cannot say that a cell is text,
 a spreadsheet may read one as a formula, and a warning in the log says when.
+
+## Blacked-out copies
+
+`polanon.docs.blackout_file` and `--blackout` write a copy for somebody who must never have the
+values. What is promised is about the file: **a value that was covered is not in the copy**, in no
+form. That holds by the way the copy is made, and no step has to find and remove what would give a
+value away. Each page is drawn as a picture, the boxes are painted black in its pixels, and a new
+PDF is written from those pixels alone. The code that writes it is given nothing else, so the copy
+cannot hold a text layer, a font, a form field, a note, a link, an attachment, a script, an earlier
+version of the file, or a property such as its author. A picture given as the source loses the notes
+of its camera or program the same way.
+
+The place of a value comes from PDFium, which also draws the page, so a character is covered where
+it is drawn. The text is read a second time by pypdf, as `mask_file` reads it: a value only that
+reading finds is looked up on the page, and the page is black where it is not there. What the page
+shows that is no character of its text is read by OCR, or covered whole, or has the file refused:
+pictures, letters drawn as lines, text drawn through a pattern or a mask, characters whose font does
+not say which letters they are. The README lists [what becomes of
+each](https://github.com/boromat/polanon/blob/main/README.md#blacked-out-for-good), and the result
+names every place where more was covered than a value.
+
+What the copy can still show:
+
+- **A value no guard recognised**, as in any masked text. Read the copy before it is shown.
+- **What OCR misread or passed over.** A word it is unsure of is covered. One it misread and is sure
+  of is not, nor is handwriting beside print it did read. The result lists the pages OCR read.
+- **What is no text**: a face, a stamp's shape, and a bar code or a QR code, which a phone reads.
+  Without OCR a picture of one is covered with every other picture; one drawn as plain squares is
+  not, and with OCR neither is.
+- **Characters a font gives wrong letters for.** A PDF can show "Kowalski" and say it is
+  "Lpxbmtlj". No guard recognises that, and a page that gives a letter for every character is not
+  read by OCR.
+- **The width and the place of a box**, and the words around it. A short box after "Pan" is a short
+  name. A box covers a whole line of a value and its font's full height, so the letters' own shapes
+  do not show.
+- **The name of the file** you give the copy.
+
+The mapping is not kept unless `with_mapping=True` asks for it, and is never written to the copy.
 
 ## The gateway
 

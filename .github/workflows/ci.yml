@@ -142,16 +142,16 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      # Most tests stand in for tesseract. One reads a scan with the program itself.
+      # Most tests stand in for tesseract. Two read a scan with the program itself.
       - name: Install tesseract with its Polish data
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-pol
 
       # The extra with its OCR half, without spaCy: documents are masked with the rules. Pillow
       # comes with the ocr extra and builds the scans the tests read.
       - name: Install
-        run: pip install -e ".[dev,docs,ocr]"
+        run: pip install -e ".[dev,docs,ocr,blackout]"
 
-      - name: See that the test of a real scan is not skipped
+      - name: See that the tests of a real scan are not skipped
         run: python -c "from polanon.docs import ocr_available as ready; assert ready()"
 
       # The main job reads pypdf, python-docx and openpyxl as untyped, since it has none of them.
@@ -212,7 +212,7 @@ jobs:
       - name: Install
         run: |
           python .github/oldest.py | tee oldest.txt
-          pip install -e ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" \
+          pip install -e ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr,blackout]" \
             anthropic openai "numpy<2" --constraint oldest.txt
 
       # Only the spaCy model is missing here. A package too old to be of use is often taken for one
@@ -303,7 +303,7 @@ jobs:
       - name: Install the wheel with its extras
         run: |
           wheel="$(ls dist/polanon-*.whl)"
-          pip install "${wheel}[ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" \
+          pip install "${wheel}[ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr,blackout]" \
             pytest pytest-asyncio pyyaml anthropic openai
           python -m spacy download pl_core_news_md
 
@@ -384,7 +384,7 @@ jobs:
           cd "$RUNNER_TEMP/sdist"
           python -m venv "$RUNNER_TEMP/from-sdist"
           "$RUNNER_TEMP/from-sdist/bin/pip" install \
-            ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr]" anthropic openai
+            ".[dev,ner,arbiter,judge,haystack,gateway,keyfile,docs,ocr,blackout]" anthropic openai
           "$RUNNER_TEMP/from-sdist/bin/python" -m spacy download pl_core_news_md
           "$RUNNER_TEMP/from-sdist/bin/python" -m pytest -p no:cacheprovider -rs --junitxml=tests.xml
           python "$GITHUB_WORKSPACE/.github/skipped.py" tests.xml workflows

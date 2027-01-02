@@ -286,3 +286,62 @@ def has_xfa(reader: Any) -> bool:
     """Whether a file holds a form of the XFA kind, whose text no page of the PDF has."""
     form = reader.trailer["/Root"].get_object().get("/AcroForm")
     return form is not None and "/XFA" in form.get_object()
+
+
+def draws_by_pattern(page: Any) -> bool:
+    """Whether a page shows letters or a picture as the pattern of a surface, or through a mask.
+
+    Nothing on the page then tells them from a plain surface, and no text of it holds them.
+    """
+    seen: set[int] = set()
+    looks = [page.get("/Resources")]
+    for reference in page.get("/Annots") or ():
+        annotation = reference.get_object()
+        drawn = annotation.get("/AP") if hasattr(annotation, "get") else None
+        normal = drawn.get_object().get("/N") if drawn is not None else None
+        for drawing in _streams(normal.get_object() if normal is not None else None):
+            looks.append(drawing.get("/Resources"))
+    return any(_by_pattern(resources, seen, 0) for resources in looks)
+
+
+def _streams(drawing: Any) -> Iterator[Any]:
+    """The drawing of a field or a note, or each of those it has for its states."""
+    if hasattr(drawing, "get_data"):
+        yield drawing
+    elif hasattr(drawing, "values"):
+        yield from (one.get_object() for one in drawing.values() if hasattr(one, "get_object"))
+
+
+#: A picture written into the drawing itself.
+_INLINE_PICTURE = re.compile(rb"(?<!\S)BI\s")
+
+
+def _by_pattern(resources: Any, seen: set[int], depth: int) -> bool:
+    if resources is None or depth > _DEEPEST:
+        return False
+    resources = resources.get_object()
+    if id(resources) in seen:
+        return False
+    seen.add(id(resources))
+
+    def named(key: str) -> Iterator[Any]:
+        group = resources.get(key)
+        if group is not None:
+            yield from (one.get_object() for one in group.get_object().values())
+
+    drawings = [one for one in named("/Pattern") if one.get("/PatternType") == 1]
+    for state in named("/ExtGState"):
+        mask: Any = state.get("/SMask")
+        mask = mask.get_object() if mask is not None else None
+        if hasattr(mask, "get") and mask.get("/G") is not None:
+            drawings.append(mask["/G"].get_object())
+    for drawing in drawings:
+        own = drawing.get("/Resources")
+        own = own.get_object() if own is not None else {}
+        if own.get("/Font") or own.get("/XObject") or _INLINE_PICTURE.search(drawing.get_data()):
+            return True
+    return any(
+        _by_pattern(one.get("/Resources"), seen, depth + 1)
+        for one in named("/XObject")
+        if one.get("/Subtype") == "/Form"
+    )

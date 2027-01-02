@@ -14,7 +14,7 @@ import warnings
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 logger = logging.getLogger(__name__)
 
@@ -150,3 +150,39 @@ def _refuse_if_too_large(image: Any) -> None:
 def _require_available() -> None:
     if not ocr_available():
         raise RuntimeError(_INSTALL)
+
+
+class Word(NamedTuple):
+    """A word OCR read: its text, how sure of it tesseract is of 100, its line and its place."""
+
+    text: str
+    confidence: float
+    line: tuple[int, int, int]
+    box: tuple[int, int, int, int]
+
+
+def ocr_words(image: Any) -> list[Word]:
+    """Return the words recognised in a picture with the place of each, in reading order.
+
+    A place is the left, top, right and bottom of the word, in pixels.
+
+    Raises:
+        RuntimeError: when OCR is not installed.
+        ImageTooLargeError: for a picture with more than :data:`MAX_OCR_PIXELS` pixels.
+    """
+    _require_available()
+
+    import pytesseract
+
+    _refuse_if_too_large(image)
+    data = pytesseract.image_to_data(image, lang=LANGUAGES, output_type="dict")
+    words = []
+    for index, given in enumerate(data["text"]):
+        text = str(given).strip()
+        if text:
+            left, top = int(data["left"][index]), int(data["top"][index])
+            right, bottom = left + int(data["width"][index]), top + int(data["height"][index])
+            line = tuple(int(data[key][index]) for key in ("block_num", "par_num", "line_num"))
+            confidence = float(data["conf"][index])
+            words.append(Word(text, confidence, line, (left, top, right, bottom)))  # type: ignore[arg-type]
+    return words

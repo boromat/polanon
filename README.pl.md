@@ -324,6 +324,7 @@ odpowiedź liczą się tak samo jak numery.
 | [Bramka](#bramka-dla-każdego-narzędzia-zgodnego-z-api-openai) dla narzędzi korzystających z API OpenAI | `pip install "polanon[gateway,ner]"` |
 | Tekst z plików PDF, DOCX i XLSX oraz ich [zamaskowane kopie](#dokumenty-pdf-docx-xlsx-i-skany) | `pip install "polanon[docs]"` |
 | Do tego skany i zdjęcia, odczytywane przez OCR | `pip install "polanon[docs,ocr]"` oraz tesseract z polskimi danymi |
+| PDF z wartościami [zaczernionymi na trwałe](#trwałe-zaczernienie) | `pip install "polanon[blackout]"`, a do skanów także `ocr` z tesseractem |
 | Bramka jako obraz Dockera, z modelem spaCy w środku | `docker pull ghcr.io/boromat/polanon-gateway:0.7` |
 
 Następnie użyj `default_guards()` z modelem albo `default_guards(with_ner=False)` bez niego.
@@ -375,6 +376,7 @@ polanon --restore --mapping mapping.json --file answer.txt  # przywrócona odpow
 polanon --json "Jan Kowalski, PESEL 50810112354"  # {"text": "...", "mapping": {...}}
 polanon --file umowa.docx --out umowa-zamaskowana.docx --mapping mapping.json  # zamaskowana kopia
 polanon --restore --file answer.docx --out answer-restored.docx --mapping mapping.json  # przywrócony plik
+polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout  # czarne pola, nic do przywrócenia
 polanon --ner --institutions masked --file pismo.txt  # sądy i urzędy także zamaskowane
 polanon --skip GPS --skip KW --file pismo.txt  # współrzędne GPS i księgi wieczyste zostają jawne
 ```
@@ -425,6 +427,7 @@ opakowuje stderr w rekordy błędów. Jeśli mimo to używasz potoku, najpierw w
 | `--file PATH` | czyta tekst z pliku; wiele razy z `--out` |
 | `--out PATH` | zapisuje zamaskowaną kopię pliku w jego formacie albo, z `--restore`, plik z oryginałami; przy kilku `--file` to katalog na nie |
 | `--neutral-names PATH` | nazywa kopie `dokument-1.docx`, `dokument-2.txt`, a nazwy oryginałów zapisuje w tym pliku; z `--restore` przywraca je |
+| `--blackout` | robi z kopii `--out` pliku PDF albo obrazu taką, której [nie da się cofnąć](#trwałe-zaczernienie): obrazy stron z wartościami zamalowanymi na czarno |
 | `--mapping PATH` | zapisuje mapowanie do tego pliku zamiast na stderr; z `--restore` czyta je stamtąd |
 | `--restore` | wstawia oryginały do zamaskowanego tekstu, z `--mapping` albo `--key` |
 | `--save-key PATH` | zapisuje mapowanie w pliku klucza zaszyfrowanym hasłem |
@@ -585,6 +588,70 @@ Tak samo z powodem `unpacks_too_large` odrzucany jest plik, który każe zbudowa
 zawiera: maskowany skoroszyt z ponad 1 000 000 komórek albo ze scaleniami i linkami na ponad 250 000
 komórek, albo z formułą wspólną, która we wszystkich komórkach daje ponad 10 milionów znaków, DOCX z ponad 2 000 000 elementów XML, DOCX czytany jako tekst z komórką szerszą niż 16 384
 kolumny oraz każdy z tych plików, gdy jego tekst ma ponad 20 milionów znaków.
+
+### Trwałe zaczernienie
+
+Zamaskowana kopia powstaje po to, żeby ją cofnąć: przywraca ją mapowanie. Dla dokumentu, który ma
+zobaczyć ktoś inny albo który ma być opublikowany, jest `blackout_file`: zakrywa wartości czarnymi
+polami i nie zostawia niczego, z czego dałoby się je przywrócić. Przyjmuje PDF albo obraz i
+potrzebuje dodatku `blackout`:
+
+```python
+from polanon import Anonymizer, default_guards
+from polanon.docs import blackout_file
+
+anonymizer = Anonymizer(default_guards(with_ner=False))
+
+result = blackout_file("umowa.pdf", "umowa-zaczerniona.pdf", anonymizer)
+result.entity_counts  # {"PERSON": 1, "PESEL": 1}
+result.page_counts  # {1: {"PERSON": 1, "PESEL": 1}}
+result.widened  # co zakryto, bo nie dało się tego odczytać
+result.ocr_pages  # strony odczytane przez OCR: im przyjrzyj się najuważniej
+```
+
+`anonymizer.blackout_file("umowa.pdf", "umowa-zaczerniona.pdf")` to ta sama funkcja jako metoda, a
+w wierszu poleceń jest `--blackout`, które wypisuje liczby na stderr:
+
+```console
+$ polanon --file umowa.pdf --out umowa-zaczerniona.pdf --blackout
+umowa-zaczerniona.pdf
+page 1: PERSON 1, PESEL 1
+a value that was not found is still visible: read the copy before you show it
+```
+
+Czarne pole narysowane na tekście, który dalej jest w pliku, niczego nie ukrywa przed programem,
+który ten plik czyta. Tutaj każda strona jest rysowana jako obraz, pola są zamalowywane w jego
+pikselach, a nowy PDF powstaje z samych tych obrazów. Nie ma w nim tekstu, czcionek, pól formularza,
+notatek, linków, załączników ani właściwości, więc zakrytych wartości nie ma w nim w żadnej postaci.
+Ceną jest to, że tekstu kopii nie da się zaznaczyć ani przeszukać, a czytnik ekranu go nie znajdzie.
+
+Plik jest czytany jako jeden tekst, tak jak w `mask_file`: osoba nazwana w pełni na stronie 1 jest
+zakryta na stronie 3, gdzie stoi samo nazwisko. `mapping=` przyjmuje mapowanie z innych plików
+sprawy, których wartości też zostaną zakryte. Wynik zawiera liczby, a nie oryginały;
+`with_mapping=True` dodaje mapowanie do twojej własnej dokumentacji: chroń je tak jak sam dokument.
+
+**Przeczytaj kopię, zanim ją pokażesz.** Wartość, której maskowanie nie znalazło, zostaje widoczna.
+Widoczny może zostać też kod do zeskanowania, na przykład QR, twarz oraz to, co OCR źle odczytał.
+Pole jest tak szerokie jak to, co zakrywa, więc jego szerokość i słowa wokół niego dalej mogą
+wskazywać osobę. Zaczernienie to narzędzie, a nie obietnica, że dokument spełnia wymagania prawa.
+
+To, czego nie da się odczytać, też jest zakrywane albo powoduje odrzucenie pliku, a
+`result.widened` mówi o tym razem z numerem strony:
+
+| Na stronie | Bez OCR | Z OCR |
+|---|---|---|
+| Obraz albo rysunek, który może być literami, na przykład logo | zakryty w całości, `picture_not_read` | strona jest czytana, a wartości na niej zakrywane |
+| To samo na ponad połowie strony: skan, także z warstwą tekstu pod spodem | plik jest odrzucany, `ocr_unavailable` | tak samo |
+| Słowo, którego OCR nie jest pewien | | zakryte, `ocr_unsure` |
+| Strona, na której OCR nie odczytał żadnego słowa | | zakryte jej obrazy, a gdy nie ma tekstu, cała strona, `ocr_read_nothing` |
+| Znaki, o których czcionka nie mówi, jakie to litery | zakryty ich wiersz, `unreadable_text` | tak samo, chyba że odczyta je OCR |
+| Wartość, której miejsca nie da się ustalić | zakryty jej wiersz albo cała strona, `value_not_located` | tak samo |
+
+Strony są rysowane z rozdzielczością 200 punktów na cal; `dpi=` przyjmuje od 72 do 600. Strona
+tekstu zajmuje około 0,1 do 0,2 MB. Plik dłuższy niż 500 stron jest odrzucany jako
+`unpacks_too_large`, strona większa niż 50 milionów pikseli jako `image_too_large`, a plik
+uszkodzony albo z hasłem jako `unreadable`. Nic nie jest wtedy zapisywane. Strony pliku PDF rysuje
+PDFium, które obsługuje jeden wątek naraz, więc zaczernienia uruchomione jednocześnie idą po kolei.
 
 ## Strumieniowanie
 
@@ -1348,7 +1415,8 @@ repertorium A, znaki spraw urzędów („GK.6730.123.2024.AB”), po polskiej, a
 numery umów i polis `<NR_UMOWY_1>`, klientów, pacjentów, studentów i szkód `<NR_KLIENTA_1>` oraz
 dokumentów: kart pobytu, dowodów rejestracyjnych, legitymacji, prawa wykonywania zawodu (PWZ), recept,
 orzeczeń o niepełnosprawności, dyplomów, uprawnień zawodowych, IMEI telefonu,
-zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery kart bibliotecznych i lojalnościowych,
+zagranicznych paszportów i dowodów `<NR_DOKUMENTU_1>`, numery aktów stanu cywilnego, ze słowami przed
+numerem i bez nich („1465011/00/AU/2015/123456”), numery kart bibliotecznych i lojalnościowych,
 pracowników i liczników `<NR_KLIENTA_1>`, osobiste numery podatkowe i ubezpieczenia z USA, Kanady,
 Wielkiej Brytanii, Irlandii, Niemiec, Francji, Hiszpanii, Włoch, Holandii, Belgii, Szwajcarii,
 Szwecji, Danii, Czech, Finlandii, Portugalii, Rumunii, Bułgarii, Chorwacji, Grecji, Węgier i Ukrainy, adresy w dużej części Europy, Stanach Zjednoczonych i Kanadzie
@@ -1375,7 +1443,15 @@ wskazuje imię lub nazwisko: wewnątrz zdania i nie w nazwie miejsca, więc „w
 zostaje po „Michał Góra”. Na początku zdania, gdzie wielką literę ma każde słowo, jest maskowany
 w przypadku, od którego zdanie może się zacząć, zapisany tak, jak odmienia się nazwisko: „Kozła nie
 było” i „Dudzie wysłałem ofertę” są maskowane, tak samo „Zimą jest zimno” po „Jan Zima”, a „Kocie
-oczy” po „Jan Kot” zostają. Z dodatkiem `ner` model spaCy dokłada
+oczy” po „Jan Kot” zostają.
+Firma jest rozpoznawana także po nazwie bez formy prawnej: po „Zielony Dom sp. z o.o.” samo
+„Zielony Dom” idzie jako `<FIRMA_1:nazwa>`. Nazwa z co najmniej dwóch słów liczy się tam, gdzie ma
+wielkie litery firmy albo stoi cała wielkimi, więc „zielony dom” zostaje; nazwa z jednego słowa,
+„Budex”, tylko tam, gdzie wielka litera wskazuje nazwę, i nigdy, gdy jest zwykłym słowem, imieniem
+albo nazwą znaną wszystkim: po „Dom sp. z o.o.” żadne „Dom” nie jest maskowane. Nazwisko
+rozstrzelone, „J A N   K O W A L S K I”, i takie, w którym skan wstawił cyfry zamiast liter, „J0AN
+K0WALSKI”, są czytane jak nazwisko i wracają tak, jak były zapisane. Same inicjały, „powód J.K.”,
+zostają czytelne, chyba że model czyta w trybie paranoid. Z dodatkiem `ner` model spaCy dokłada
 miejsca poza adresem i polem formularza oraz nazwy, których nie wykrywa nic innego. Opcjonalny
 drugi etap pozwala małemu lokalnemu modelowi przejrzeć *zamaskowany* tekst pod kątem tego, co
 z kontekstu wciąż pozwala kogoś zidentyfikować. Pozostałe daty też są rozpoznawane, ale zostają
@@ -1505,8 +1581,11 @@ wspólne dla dwóch osób dostaje własny token, także od chwili, gdy druga oso
 się w rozmowie. Mapowanie trzyma nazwisko pod tym tokenem tak, jak zapisał je tekst,
 `{"<OSOBA_1:nazwisko:celownik>": "Kowalskiemu"}`, więc przywracanie oddaje je dokładnie, a nazwisko
 jest maskowane wszędzie, gdzie pojawi się później. Model może sam napisać taki token i dostanie samo
-nazwisko, odmienione. `CASED_TOKEN_PATTERN` rozpoznaje token z przypadkiem i bez oraz token
-nazwiska. Zapisy różniące się
+nazwisko, odmienione. Nazwa firmy bez formy prawnej dostaje token firmy z dopiskiem `nazwa`,
+`<FIRMA_1:nazwa>`, a mapowanie trzyma ją tak, jak zapisał ją tekst; nazwa wspólna dla dwóch firm,
+zapisana innymi literami niż pierwsza albo z końcówką, „Budexu”, dostaje własny token, tak jak
+przy stałych tokenach. `CASED_TOKEN_PATTERN` rozpoznaje token z przypadkiem i bez, token
+nazwiska oraz token firmy z `nazwa`. Zapisy różniące się
 tylko wielkością liter, rodzajem białych znaków (spacja
 niełamiąca, podział wiersza, kilka spacji z rzędu) albo niewidocznymi znakami to ta sama wartość;
 tak samo identyfikator, którego grupy zapisano osobno albo razem: wszystkie te zapisy dzielą jeden

@@ -118,7 +118,9 @@ The next message of the same thread:
   declines the name back.
 - A person's surname written alone takes the person's token with `nazwisko` after the colon, and
   its case after that when it needs one: "Kowalskiemu" after "Jan Kowalski" is
-  `<OSOBA_1:nazwisko:celownik>`. The mapping keeps such a surname under that token.
+  `<OSOBA_1:nazwisko:celownik>`. The mapping keeps such a surname under that token. So does a
+  company's name without its legal form, with `nazwa`: "Zielony Dom" after "Zielony Dom sp. z
+  o.o." is `<FIRMA_1:nazwa>`.
 - A token the mapping holds, written in the text, stays as it is: the user copied it from the
   chat. Token-shaped text the mapping does not hold, such as `<PESEL_7>`, is the user's own
   placeholder: it stays as it is and joins the mapping standing for itself,
@@ -171,7 +173,8 @@ A JSON object of tokens and the values they stand for. A key is a token without 
 label in capital letters and `_`, `_`, a number, `>`, such as `<OSOBA_1>`, or
 `<OSOBA_482193047556>` from a server that gives stable tokens; or a person's surname written
 alone, under the person's token with `:nazwisko` and the surname's case if it has one,
-`<OSOBA_1:nazwisko>` or `<OSOBA_1:nazwisko:celownik>`. A value is the text the token stands for,
+`<OSOBA_1:nazwisko>` or `<OSOBA_1:nazwisko:celownik>`; or a company's name without its legal form,
+under the company's token with `:nazwa`, `<FIRMA_1:nazwa>`. A value is the text the token stands for,
 never empty. A server refuses any other mapping with `400 invalid_request`. A client need not read
 the keys: it keeps them as they came and sends them back.
 
@@ -221,7 +224,7 @@ A client treats a code it does not know by its status.
 This is version 1, served at `/polanon/mask` and `/polanon/restore`.
 
 - Within version 1 a server may add fields to its answers, error codes and endpoints, and give
-  tokens of a new form, as `<OSOBA_1:nazwisko>` came in. A client ignores fields it does not
+  tokens of a new form, as `<OSOBA_1:nazwisko>` and `<FIRMA_1:nazwa>` came in. A client ignores fields it does not
   know, and keeps and sends back a mapping's keys whatever their form.
 - A server refuses a request field it does not know with `400 invalid_request`, so a client
   never takes a field it sent for one that took effect: a field that changes what is masked,

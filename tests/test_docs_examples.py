@@ -256,6 +256,8 @@ def brought(page, code, monkeypatch, request, folder):
         space = first_example(page) if page.startswith("README") else space
     if "from polanon.docs" in code:
         needs_documents()
+    if "blackout_file" in code:
+        pytest.importorskip("pypdfium2")
     if "polanon.keyfile" in code:
         pytest.importorskip("cryptography")
         space["password"] = "zmyślone hasło do testu"
@@ -404,6 +406,8 @@ def polanon_command(words, monkeypatch, capfd):
         pytest.importorskip("cryptography")
     if any(word.endswith((".docx", ".xlsx", ".pdf")) for word in arguments):
         needs_documents()
+    if "--blackout" in arguments:
+        pytest.importorskip("pypdfium2")
     capfd.readouterr()
     try:
         status = cli.main(arguments)
