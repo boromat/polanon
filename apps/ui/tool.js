@@ -10,6 +10,8 @@
 //   maxText       characters in the text field, no limit by default
 //   typingPause   milliseconds without a key before the text is masked, 120 by default
 //   strings       { pl: {...}, en: {...} }, texts that replace the ones below
+//   compact       true leaves the working parts alone: no numbers of steps, no examples and their
+//                 mock answer, no hints. Labels, warnings and errors stay. False by default
 //
 // The engine sends { type: "ready", version, features }, and features is optional: "keep" shows
 // "Don't hide this", "ner" says whether the language model is on, "ocr" that scans are read,
@@ -35,6 +37,7 @@
   var MAX_FILE_BYTES = (own && own.maxFileBytes) || 25 * 1024 * 1024;
   var MAX_TEXT = (own && own.maxText) || Infinity;
   var TYPING_PAUSE = (own && own.typingPause) || 120;
+  var COMPACT = !!(own && own.compact);
   var ACCEPT = ".docx,.xlsx,.xlsm,.pdf,.csv,.tsv,.txt,.md,.json";
   var ACCEPT_OCR = ",.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp";
 
@@ -296,8 +299,14 @@
   function sr(text) { return h("span", { "class": "sr-only", text: text }); }
 
   function title(number, content) {
-    return h("h2", { "class": "panel-title" }, [h("span", { "class": "n", "aria-hidden": "true", text: String(number) }), content]);
+    var step = h("span", { "class": "n", "aria-hidden": "true", text: String(number) });
+    return h("h2", { "class": "panel-title" }, COMPACT ? [content] : [step, content]);
   }
+
+  // A line that explains a field. In the compact form nothing explains, so nothing is described either.
+  function hint(id, text) { return h("p", { "class": "panel-note", id: id, text: text }); }
+  function full(parts) { return COMPACT ? [] : parts; }
+  function described(el, id) { if (!COMPACT) el.setAttribute("aria-describedby", id); return el; }
 
   var firstExample = Object.keys(EXAMPLES)[0];
   var state = h("p", { "class": "try-state", id: "try-state", role: "status", "data-state": "loading" }, [
@@ -308,8 +317,8 @@
   var privateNote = h("p", { "class": "try-private", id: "try-private", text: T.private.replace("{n}", literal("0")) });
   var modeNote = h("p", { "class": "tool-mode", id: "try-mode", role: "status", hidden: true });
 
-  var input = h("textarea", { "class": "try-input", id: "try-input", rows: "4", spellcheck: "false", autocomplete: "off", "aria-describedby": "try-input-hint" });
-  input.value = EXAMPLES[firstExample];
+  var input = described(h("textarea", { "class": "try-input", id: "try-input", rows: "4", spellcheck: "false", autocomplete: "off" }), "try-input-hint");
+  input.value = COMPACT ? "" : EXAMPLES[firstExample];
   var chips = Object.keys(EXAMPLES).map(function (key) {
     return h("button", { type: "button", "data-example": key, "aria-pressed": key === firstExample ? "true" : "false", text: T.exampleNames[key] });
   });
@@ -328,71 +337,66 @@
   var noneNote = h("p", { "class": "panel-note", id: "try-none", hidden: true, text: T.none });
   var previews = h("div", { "class": "tool-previews", id: "try-previews" });
   var outputs = h("div", { id: "try-outputs" }, [maskedOut, noneNote, previews]);
-  var termInput = h("input", { type: "text", "class": "tool-term", id: "try-term", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: T.hidePlaceholder, "aria-describedby": "try-hide-hint" });
+  var termInput = described(h("input", { type: "text", "class": "tool-term", id: "try-term", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: T.hidePlaceholder }), "try-hide-hint");
   var hideBtn = h("button", { type: "submit", "class": "btn btn-small", id: "try-hide", text: T.hide });
   var hideNote = h("p", { "class": "panel-note tool-error", id: "try-hide-note", role: "alert", hidden: true });
   var hideForm = h("form", { "class": "tool-hide", id: "try-hide-form" }, [
     h("label", { "class": "try-subtitle", "for": "try-term", text: T.hideTitle }),
     h("div", { "class": "tool-hide-row" }, [termInput, hideBtn]),
-    hideNote,
-    h("p", { "class": "panel-note", id: "try-hide-hint", text: T.hideHint })
-  ]);
+    hideNote
+  ].concat(full([hint("try-hide-hint", T.hideHint)])));
   var termsTitle = h("h3", { "class": "try-subtitle", id: "try-terms-title", hidden: true, text: T.hidden });
   var termList = h("ul", { "class": "tool-terms", id: "try-terms", "aria-labelledby": "try-terms-title", hidden: true });
-  var keepInput = h("input", { type: "text", "class": "tool-term", id: "try-keep", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: T.keepPlaceholder, "aria-describedby": "try-keep-hint" });
+  var keepInput = described(h("input", { type: "text", "class": "tool-term", id: "try-keep", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: T.keepPlaceholder }), "try-keep-hint");
   var keepBtn = h("button", { type: "submit", "class": "btn btn-small", id: "try-keep-btn", text: T.keep });
   var keepNote = h("p", { "class": "panel-note tool-error", id: "try-keep-note", role: "alert", hidden: true });
   var keepForm = h("form", { "class": "tool-hide", id: "try-keep-form", hidden: true }, [
     h("label", { "class": "try-subtitle", "for": "try-keep", text: T.keepTitle }),
     h("div", { "class": "tool-hide-row" }, [keepInput, keepBtn]),
-    keepNote,
-    h("p", { "class": "panel-note", id: "try-keep-hint", text: T.keepHint })
-  ]);
+    keepNote
+  ].concat(full([hint("try-keep-hint", T.keepHint)])));
   var keptTitle = h("h3", { "class": "try-subtitle", id: "try-kept-title", hidden: true, text: T.kept });
   var keptList = h("ul", { "class": "tool-terms", id: "try-kept", "aria-labelledby": "try-kept-title", hidden: true });
-  var tableTitle = h("h3", { "class": "try-subtitle", id: "try-table-title", hidden: true }, [T.tableTitle + " ", h("span", { text: T.tableWhere })]);
+  var tableTitle = h("h3", { "class": "try-subtitle", id: "try-table-title", hidden: true }, [T.tableTitle].concat(full([" ", h("span", { text: T.tableWhere })])));
   var tbody = h("tbody");
   var table = h("table", { "class": "tokens", id: "try-table", "aria-labelledby": "try-table-title", hidden: true }, [
     h("thead", {}, [h("tr", {}, [h("th", { scope: "col", text: T.token }), h("th", { scope: "col", text: T.value })])]), tbody
   ]);
 
-  var answer = h("textarea", { "class": "try-input", id: "try-answer", rows: "3", spellcheck: "false", autocomplete: "off", placeholder: T.answerPlaceholder, "aria-describedby": "try-answer-hint" });
-  var answerHint = h("p", { "class": "panel-note", id: "try-answer-hint", text: T.answerMock });
+  var answer = described(h("textarea", { "class": "try-input", id: "try-answer", rows: "3", spellcheck: "false", autocomplete: "off", placeholder: T.answerPlaceholder }), "try-answer-hint");
+  var answerHint = hint("try-answer-hint", T.answerMock);
   var restoredOut = h("div", { "class": "try-text", id: "try-restored" });
   var copyRestoredBtn = h("button", { type: "button", "class": "copy", id: "try-copy-restored", disabled: "" }, [T.copy, sr(T.copyRestored)]);
   var live = h("p", { "class": "sr-only", id: "try-live", "aria-live": "polite" });
 
   root.textContent = "";
   [
-    h("div", { "class": "try-top" }, [state, startBtn]),
-    privateNote,
+    h("div", { "class": "try-top" }, [state, startBtn])
+  ].concat(full([privateNote]), [
     modeNote,
     h("div", { "class": "panel" }, [
       h("div", { "class": "panel-head" }, [
-        title(1, h("label", { "for": "try-input", text: T.step1 })),
-        h("div", { "class": "chips", role: "group", "aria-label": T.examples }, chips),
-        clearBtn
-      ]),
-      input,
-      h("p", { "class": "panel-note", id: "try-input-hint", text: T.inputHint }),
-      fileInput, drop, fileNote, fileList
-    ]),
+        title(1, h("label", { "for": "try-input", text: T.step1 }))
+      ].concat(full([h("div", { "class": "chips", role: "group", "aria-label": T.examples }, chips)]), [clearBtn])),
+      input
+    ].concat(full([hint("try-input-hint", T.inputHint)]), [fileInput, drop, fileNote, fileList])),
     h("div", { "class": "panel" }, [
       h("div", { "class": "panel-head" }, [title(2, T.step2), count, copyBtn]),
       outputs, hideForm, termsTitle, termList, tableTitle, table, keepForm, keptTitle, keptList
     ]),
     h("div", { "class": "panel" }, [
       h("div", { "class": "panel-head" }, [title(3, h("label", { "for": "try-answer", text: T.step3 }))]),
-      answer, answerHint,
+      answer
+    ].concat(full([answerHint]), [
       h("div", { "class": "panel-head tool-subhead" }, [h("h3", { "class": "try-subtitle", text: T.youSee }), copyRestoredBtn]),
       restoredOut
-    ]),
+    ])),
     live
-  ].forEach(function (el) { root.appendChild(el); });
+  ]).forEach(function (el) { root.appendChild(el); });
 
   // ---------- State ----------
   var worker = null, isReady = false, features = {}, jobId = 0, lastMask = 0, lastRestore = 0, lastFiles = 0;
-  var mapping = {}, maskedText = "", restoredText = "", exampleMode = true, answerTouched = false;
+  var mapping = {}, maskedText = "", restoredText = "", exampleMode = !COMPACT, answerTouched = false;
   var files = [];        // { id, name, pending, error, out, count, preview, cut }
   var downloads = {};    // a job's id -> the name to save its file under
   // The jobs whose results the page waits for. Until they are here, what it shows may be old.
@@ -773,7 +777,7 @@
   function applyFeatures(given) {
     features = given;
     keepForm.hidden = !features.keep;
-    modeNote.hidden = features.ner === undefined;
+    modeNote.hidden = features.ner === undefined || (COMPACT && features.ner);
     if (features.ner !== undefined) {
       modeNote.textContent = features.ner ? T.nerOn : T.nerOff;
       modeNote.setAttribute("data-ner", features.ner ? "on" : "off");

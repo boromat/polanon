@@ -145,6 +145,7 @@
     maxFileBytes: 100 * MB,
     maxText: 200000,  // MAX_TEXT_CHARS of session.py
     typingPause: 350,
+    compact: true,
     strings: {
       pl: {
         clear: "Wyczyść wszystko",
