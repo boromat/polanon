@@ -16,7 +16,7 @@ requires-python = ">=3.11"
 # Without it the app masks with the rules alone, and says so. The ocr extra is small, and lets a
 # person add scans by installing tesseract alone.
 dependencies = [
-    "polanon[ner,docs,ocr]>=0.7.1",
+    "polanon[ner,docs,ocr,gateway]>=0.7.1",
     # The conversations are encrypted, and the key to them is in the system's credential store.
     "cryptography>=42",
     "keyring>=25",

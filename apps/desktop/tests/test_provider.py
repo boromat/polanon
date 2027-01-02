@@ -326,7 +326,7 @@ def test_an_encrypted_answer_comes_and_can_be_cancelled(fake, encrypted, monkeyp
     import ssl
 
     at, pem = encrypted
-    monkeypatch.setattr(ai, "_trusted", lambda: ssl.create_default_context(cafile=str(pem)))
+    monkeypatch.setattr(ai, "trusted", lambda: ssl.create_default_context(cafile=str(pem)))
     connection = replace(connected(), at=at)
     assert said(answer(connection)) == "Rozumiem: Cześć"
     fake.hold.clear()

@@ -66,10 +66,15 @@ def _hook(event: str, arguments: tuple[Any, ...]) -> None:
     raise PermissionError("PolAnon connects to no other computer than the AI you set up")
 
 
+def allow(host: str, port: int) -> None:
+    """Let this thread reach `host` at `port` for as long as it lives."""
+    _allowed.place = (host, port)
+
+
 @contextmanager
 def expected(host: str, port: int) -> Iterator[None]:
     """Let this thread look up `host` and connect to `port` of it."""
-    _allowed.place = (host, port)
+    allow(host, port)
     try:
         yield
     finally:

@@ -69,8 +69,8 @@ class _Handler(BaseHTTPRequestHandler):
         fake = self.server.fake
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         fake.requests.append((self.command, self.path, dict(self.headers), body))
-        given = self.headers.get("Authorization")
-        if fake.status == 200 and fake.key and given != f"Bearer {fake.key}":
+        given = self.headers.get("Authorization") or self.headers.get("x-api-key")
+        if fake.status == 200 and fake.key and given not in (f"Bearer {fake.key}", fake.key):
             self._json(401, {"error": {"message": f"wrong key {given}"}})
             return None
         if fake.status != 200:
@@ -103,7 +103,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         asked = json.loads(body)
         text = fake.reply(asked["messages"][-1]["content"])
-        anthropic = self.path.endswith("/messages")
+        anthropic = self.path.partition("?")[0].endswith("/messages")
         if not fake.streams:
             block = {"type": "text", "text": text}
             whole = {"type": "message", "content": [block], "stop_reason": "end_turn"}

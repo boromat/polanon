@@ -131,7 +131,10 @@ analysis = Analysis(
     datas=datas,
     hiddenimports=[
         MODEL,
-        *collect_submodules("polanon", filter=lambda name: ".gateway" not in name),
+        *collect_submodules("polanon"),
+        # uvicorn finds its loop and its protocol by name.
+        "uvicorn.loops.asyncio",
+        "uvicorn.protocols.http.h11_impl",
         *collect_submodules("spacy_legacy"),
         *collect_submodules("spacy_loggers"),
         # Found by name when the program runs: where each system keeps its secrets.

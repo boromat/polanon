@@ -138,6 +138,30 @@ class _InventedAI(BaseHTTPRequestHandler):
         self._answer("text/event-stream", lines.encode())
 
 
+def _gateway_problems(client: Client) -> list[str]:
+    """Send what another tool would through the gateway, to the same invented AI."""
+    gateway = client.job("chat/gatewayStart", provider="custom")
+    body = {"model": "invented", "stream": True, "messages": [{"role": "user", "content": _TEXT}]}
+    headers = {"Authorization": f"Bearer {gateway['key']}", "Content-Type": "application/json"}
+    connection = http.client.HTTPConnection("127.0.0.1", gateway["port"], timeout=120)
+    try:
+        connection.request("POST", "/v1/chat/completions", json.dumps(body).encode(), headers)
+        lines = connection.getresponse().read().decode().splitlines()
+    finally:
+        connection.close()
+        client.job("chat/gatewayStop")
+    events = [json.loads(line[6:]) for line in lines if line.startswith("data: {")]
+    said = "".join(
+        choice["delta"].get("content") or "" for e in events for choice in e.get("choices", [])
+    )
+    found = []
+    if not _InventedAI.received or any(s in _InventedAI.received[-1] for s in _SECRETS):
+        found.append("the AI did not get a masked message through the gateway")
+    if said != _TEXT:
+        found.append("the answer did not come back through the gateway with the real data")
+    return found
+
+
 def _chat_problems(client: Client) -> list[str]:
     """Connect an invented AI on this computer, and talk to it."""
     found = []
@@ -151,6 +175,7 @@ def _chat_problems(client: Client) -> list[str]:
         ready = client.job("chat/prepare", text=_TEXT, **to)
         fields = json.dumps({**to, "prepared": ready["prepared"]}).encode()
         answer = client.request("POST", "/api/chat/send", fields)[2]
+        found += _gateway_problems(client)
         provider.shutdown()
     events = [json.loads(line) for line in answer.splitlines()]
     if not _InventedAI.received or any(s in _InventedAI.received[-1] for s in _SECRETS):

@@ -19,6 +19,7 @@ from polanon import token_instructions
 from polanon_desktop import provider as ai
 from polanon_desktop.accounts import Accounts
 from polanon_desktop.chat import ChatError, Chats, Conversation
+from polanon_desktop.gateway import ToolsGateway
 from polanon_desktop.masker import tokens_in
 from polanon_desktop.session import Engine
 from polanon_desktop.storage import History, Settings, remove_folder
@@ -50,9 +51,14 @@ class ChatApi:
         self.settings = Settings(folder)
         self.accounts = Accounts(self.settings, vault)
         self.chats = Chats(self.settings, History(folder, vault), language)
+        self.gateway = ToolsGateway(self.settings, vault, self.accounts, engine)
 
     def close(self) -> None:
-        """Break off what is being written, keep what came of it, and close the history."""
+        """Break off what is being written, keep what came of it, and close the history.
+
+        The gateway stops as well, so no tool is served by a program without a window.
+        """
+        self.gateway.close()
         self.chats.stop_all()
         until = time.monotonic() + 3
         while self.chats.writing() and time.monotonic() < until:
@@ -155,6 +161,7 @@ class ChatApi:
             self._word(body, "base"),
             self._word(body, "model"),
         )
+        self.gateway.account_changed(self._word(body, "provider"))
         return self._state({})
 
     def _use(self, body: Body) -> dict[str, Any]:
@@ -163,6 +170,7 @@ class ChatApi:
 
     def _forget(self, body: Body) -> dict[str, Any]:
         self.accounts.forget(self._word(body, "provider"))
+        self.gateway.account_changed(self._word(body, "provider"))
         return self._state({})
 
     def _detect(self, body: Body) -> dict[str, Any]:
@@ -190,12 +198,30 @@ class ChatApi:
             api.close()
 
     def _forget_everything(self, body: Body) -> dict[str, Any]:
+        self.gateway.forget()
         self.chats.clear()
         self.accounts.forget_all()
         if not remove_folder(self._folder):
             raise ChatError(500, "not_deleted")
         self.settings.forget()
         return self._state({})
+
+    # ---------- The gateway for other tools ----------
+
+    def _gateway_view(self, body: Body) -> dict[str, Any]:
+        return self.gateway.view()
+
+    def _gateway_start(self, body: Body) -> dict[str, Any]:
+        self.gateway.start(self._word(body, "provider"), self.chats.language)
+        return self.gateway.view()
+
+    def _gateway_stop(self, body: Body) -> dict[str, Any]:
+        self.gateway.stop()
+        return self.gateway.view()
+
+    def _gateway_key(self, body: Body) -> dict[str, Any]:
+        self.gateway.change_key()
+        return self.gateway.view()
 
     # ---------- Conversations ----------
 
@@ -329,6 +355,10 @@ JOBS: dict[str, Callable[[ChatApi, Body], dict[str, Any] | Events]] = {
     "forget": ChatApi._forget,
     "forgetEverything": ChatApi._forget_everything,
     "detect": ChatApi._detect,
+    "gateway": ChatApi._gateway_view,
+    "gatewayStart": ChatApi._gateway_start,
+    "gatewayStop": ChatApi._gateway_stop,
+    "gatewayKey": ChatApi._gateway_key,
     "list": ChatApi._list,
     "new": ChatApi._new,
     "open": ChatApi._open,

@@ -176,15 +176,25 @@ class Accounts:
         Raises:
             ChatError: for a provider that is not connected, or a model it does not have.
         """
-        provider = self._provider(name)
+        self._provider(name)
         mine = self._all().get(name)
         if mine is None:
             raise ChatError(409, "not_connected")
         known = {entry.get("id"): entry.get("max") for entry in mine.get("models", [])}
         if model not in known:
             raise ChatError(400, "no_model")
-        connection = self._connection(provider, "", str(mine.get("base", "")))
-        return connection, int(known[model] or 0)
+        return self.saved(name), int(known[model] or 0)
+
+    def saved(self, name: str) -> ai.Connection:
+        """A provider as it was connected, with its key.
+
+        Raises:
+            ChatError: for a provider that is not connected, or whose key is gone.
+        """
+        provider, mine = self._provider(name), self._all().get(name)
+        if mine is None:
+            raise ChatError(409, "not_connected")
+        return self._connection(provider, "", str(mine.get("base", "")))
 
     def _write(self, name: str, value: Any) -> None:
         try:

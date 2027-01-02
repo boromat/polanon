@@ -226,7 +226,7 @@ def _break(opened: socket.socket) -> None:
             socket.close(opened.detach())
 
 
-def _trusted() -> ssl.SSLContext:
+def trusted() -> ssl.SSLContext:
     """The certificates the system trusts, and Mozilla's list beside them.
 
     The Python inside a packaged program looks for the system's where the build machine had them.
@@ -249,7 +249,7 @@ def _open(
     if not at.secure and not at.here:
         raise ProviderError("plain_http")
     client = (
-        http.client.HTTPSConnection(at.host, at.port, timeout=CONNECT_SECONDS, context=_trusted())
+        http.client.HTTPSConnection(at.host, at.port, timeout=CONNECT_SECONDS, context=trusted())
         if at.secure
         else http.client.HTTPConnection(at.host, at.port, timeout=CONNECT_SECONDS)
     )
